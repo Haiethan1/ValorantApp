@@ -23,7 +23,7 @@ When HenrikDev returns a value the code doesn't know, it falls back to `Unknown`
 2. `ImageURLFromAgent`: add a full-artwork URL (existing ones use the Valorant Fandom wiki
    `*_Artwork_Full.png`). Ask the user if you can't verify a URL.
 3. `Id` (Discord emoji): the user must upload the agent icon as a custom emoji to the emoji server
-   (guild `1251242809684529286`) and give you the `<:name:id>` string. Until then, leave it out;
+   (guild id in docs/hosting.local.md) and give you the `<:name:id>` string. Until then, leave it out;
    the fallback shows the agent's name.
 4. Optional: add `Images/Agents/<Name>_icon.webp` plus a matching `<Content Include=...>` /
    `<None Remove=...>` pair in `ValorantApp.csproj` to keep the folder complete (currently unused at runtime).

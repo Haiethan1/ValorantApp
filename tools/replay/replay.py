@@ -55,7 +55,18 @@ def run(cmd, **kw):
 
 
 def inside_repo(path):
-    return os.path.abspath(path).startswith(REPO + os.sep)
+    repo = os.path.normcase(os.path.realpath(REPO))
+    target = os.path.normcase(os.path.realpath(path))
+    return target == repo or target.startswith(repo.rstrip(os.sep) + os.sep)
+
+
+def kill_and_wait(proc):
+    if proc is not None and proc.poll() is None:
+        proc.kill()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 def ref_supports_replay(ref):
@@ -174,8 +185,7 @@ def create_synthetic_db(out_bin, work, now):
         app.stdin.flush()
         app.wait(30)
     finally:
-        if app.poll() is None:
-            app.kill()
+        kill_and_wait(app)
         log.close()
     run([sys.executable, "-I", os.path.join(REPO, "tools", "replay", "make_synthetic_db.py"), db, "--now", now])
     return db
@@ -200,8 +210,7 @@ def replay_side(name, out_bin, db, now, work):
     try:
         first = fake.stdout.readline().split()
         if len(first) < 2:
-            fake.kill()
-            fake.wait(10)
+            kill_and_wait(fake)
             fake_log.close()
             with open(fake_log_path, encoding="utf-8") as f:
                 tail = f.read()[-2000:]
@@ -222,9 +231,8 @@ def replay_side(name, out_bin, db, now, work):
         app.stdin.flush()
         app.wait(30)
     finally:
-        if app is not None and app.poll() is None:
-            app.kill()
-        fake.kill()
+        kill_and_wait(app)
+        kill_and_wait(fake)
         if log is not None:
             log.close()
         fake_log.close()
@@ -271,7 +279,9 @@ def main():
     if not ref_supports_replay(args.base):
         msg = f"SKIPPED: base `{args.base}` predates replay support (manual test mode), nothing to compare."
         print(msg)
-        write_summary(f"### Replay\n{msg}")
+        if args.ci:
+            print(f"::warning::Replay skipped: base `{args.base}` predates replay support (manual test mode), nothing to compare.")
+        write_summary(f"### Replay (skipped)\n{msg}")
         return 0
 
     try:

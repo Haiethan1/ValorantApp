@@ -31,4 +31,8 @@ __pycache__/
 logs*.txt
 apilogs*.txt
 myDatabase.db
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
 nohup.out
