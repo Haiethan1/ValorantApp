@@ -7,15 +7,12 @@ This file covers code-level debt. When an item gets an issue, link it and remove
 - [ ] **Secrets & config redesign:** move secrets out of `App.config` into user-secrets (dev) and a
   prod secrets file outside the deploy dir, and replace `Debugger.IsAttached` with `VALORANTAPP_ENV`.
   Full plan: [plans/secrets-and-config.md](plans/secrets-and-config.md). Issue: #141.
-- [ ] **Validation skill** (`.claude/skills/validate`): a repeatable way for agents to verify changes
-  beyond `dotnet build`/`dotnet test`. To design:
-  - Tiers: build + unit tests → tests against a copy of the prod SQLite DB → dev bot run in the dev
-    Discord server (debugger / `Development` env).
+- [ ] **Validation, remaining pieces.** Done: skill `verify` + `tools/agent/verify.py` (build, tests, test-weakening guard,
+  synthetic replay, verdict block) and a Stop hook running the quick tier. Still open:
   - Seeding a local dev DB (owner's test user + channel mapping) without touching prod.
-  - How an agent can safely exercise slash commands and recap embeds (possibly a "dry-run" mode that
-    renders embeds to console/files instead of posting).
+  - A safe way for agents to exercise slash commands end to end (embeds already render to files in test mode via
+    `JsonLinesNotifier`; slash commands don't).
   - More HenrikDev JSON fixtures in `ValorantAppTests/MockJsonResponse/` for new modes and content.
-  - What the owner must check by hand, and how agents ask for it.
 
 ## Bugs / broken
 - **Quarantined test:** `MatchTest_Premier_Success` (`ValorantAppTests/HenrikApiTests.cs`, marked `[Ignore]`)
