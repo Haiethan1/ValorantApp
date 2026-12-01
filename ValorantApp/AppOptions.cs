@@ -60,7 +60,12 @@ namespace ValorantApp
             }
 
             string? testModeValue = Get(TestModeVar);
-            bool testMode = testModeValue is "1" || string.Equals(testModeValue, "true", StringComparison.OrdinalIgnoreCase);
+            bool testMode = testModeValue?.ToLowerInvariant() switch
+            {
+                null or "0" or "false" => false,
+                "1" or "true" => true,
+                _ => throw new InvalidOperationException($"{TestModeVar} has invalid value '{testModeValue}'. Expected 1, true, 0, false, or empty."),
+            };
 
             if (!testMode)
             {

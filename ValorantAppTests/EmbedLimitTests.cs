@@ -399,7 +399,8 @@ namespace ValorantAppTests
         [TestMethod]
         public async Task MatchRecap_10Players_LongestAgentAndMapNames_RespectsLimits()
         {
-            DateTime matchTime = new(DateTime.UtcNow.Year, DateTime.UtcNow.Month, DateTime.UtcNow.Day, DateTime.UtcNow.Hour, DateTime.UtcNow.Minute, 0, DateTimeKind.Utc);
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            DateTime matchTime = new(2026, 11, 23, 11, 30, 0, DateTimeKind.Utc);
             long epoch = new DateTimeOffset(matchTime).ToUnixTimeSeconds();
             string gameStartPatched = matchTime.ToString("dddd, MMMM d, yyyy h:mm tt", CultureInfo.InvariantCulture);
 
@@ -452,7 +453,7 @@ namespace ValorantAppTests
                 string matchesJson = root.ToString(Newtonsoft.Json.Formatting.None);
 
                 var handler = new StubHttpMessageHandler(matchesJson);
-                var (program, notifier) = CreateProgram(TimeProvider.System, handler);
+                var (program, notifier) = CreateProgram(clock, handler);
 
                 await program.RunPollTickAsync();
 

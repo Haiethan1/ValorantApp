@@ -15,20 +15,16 @@ namespace ValorantApp.DiscordBot
     public class DiscordBotSlashCommands : InteractionModuleBase<SocketInteractionContext>
     {
         private DiscordSocketClient _client;
-        private InteractionService _interaction;
         private IServiceProvider _servicesProvider;
-        private readonly IHttpClientFactory _httpClientFactory;
         private ILogger<ValorantApp> _logger;
         private readonly LinkCommandService _linkCommands;
         private readonly MmrCommandService _mmrCommands;
-        public DiscordBotSlashCommands(DiscordSocketClient client, InteractionService interaction, IServiceProvider servicesProvider, IHttpClientFactory httpClientFactory, ILogger<ValorantApp> logger, LinkCommandService linkCommands, MmrCommandService mmrCommands)
+        public DiscordBotSlashCommands(DiscordSocketClient client, IServiceProvider servicesProvider, ILogger<ValorantApp> logger, LinkCommandService linkCommands, MmrCommandService mmrCommands)
         {
             _linkCommands = linkCommands;
             _mmrCommands = mmrCommands;
             _client = client;
-            _interaction = interaction;
             _servicesProvider = servicesProvider;
-            _httpClientFactory = httpClientFactory;
             _logger = logger;
         }
 
@@ -121,7 +117,7 @@ namespace ValorantApp.DiscordBot
 
             // Bot application owner, so no user id is hardcoded here.
             IApplication app = await Context.Client.GetApplicationInfoAsync();
-            if (Context.User.Id != app.Owner.Id)
+            if (Context.User.Id != app?.Owner?.Id && Context.User.Id != app?.Team?.OwnerUserId)
             {
                 await RespondErrorAsync("Only the bot owner can use this command.");
                 return;

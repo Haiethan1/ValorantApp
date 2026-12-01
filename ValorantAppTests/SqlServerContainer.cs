@@ -29,6 +29,7 @@ namespace ValorantAppTests
         private static MsSqlContainer? _container;
         private static string? _connectionString;
         private static string? _startError;
+        private static string? _fatalError;
         private static readonly object StartLock = new();
 
         /// <summary>Connection string to the test database inside the container (null until started).</summary>
@@ -91,17 +92,27 @@ namespace ValorantAppTests
         {
             lock (StartLock)
             {
-                if (_connectionString is null && _startError is null)
+                if (_connectionString is null && _startError is null && _fatalError is null)
                 {
                     try
                     {
                         Start();
                     }
+                    catch (ContainerStartException ex)
+                    {
+                        Exception inner = ex.InnerException!;
+                        _startError = inner.GetType().Name + ": " + inner.Message;
+                    }
                     catch (Exception ex)
                     {
-                        _startError = ex.GetType().Name + ": " + ex.Message;
+                        _fatalError = ex.GetType().Name + ": " + ex.Message;
                     }
                 }
+            }
+
+            if (_fatalError is not null)
+            {
+                Assert.Fail(_fatalError);
             }
 
             if (_startError is not null)
@@ -117,8 +128,17 @@ namespace ValorantAppTests
 
         private static void Start()
         {
-            var container = new MsSqlBuilder().WithImage(Image).Build();
-            container.StartAsync().GetAwaiter().GetResult();
+            MsSqlContainer container;
+            try
+            {
+                container = new MsSqlBuilder().WithImage(Image).Build();
+                container.StartAsync().GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                throw new ContainerStartException(ex);
+            }
+
             _container = container;
 
             string masterConnection = container.GetConnectionString();
@@ -127,10 +147,23 @@ namespace ValorantAppTests
             string schemaDir = Path.Combine(AppContext.BaseDirectory, "SqlServerSchema");
             foreach (string script in Directory.GetFiles(schemaDir, "*.sql").OrderBy(f => f, StringComparer.Ordinal))
             {
-                ApplyScript(masterConnection, File.ReadAllText(script));
+                string scriptName = Path.GetFileName(script);
+                try
+                {
+                    ApplyScript(masterConnection, File.ReadAllText(script));
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException($"Failed to apply SQL Server schema script '{scriptName}': {ex.Message}", ex);
+                }
             }
 
             _connectionString = new SqlConnectionStringBuilder(masterConnection) { InitialCatalog = Database }.ConnectionString;
+        }
+
+        private sealed class ContainerStartException : Exception
+        {
+            public ContainerStartException(Exception inner) : base(inner.Message, inner) { }
         }
 
         /// <summary>Runs a script that uses GO batch separators (as SSMS does) on one connection, so USE carries over.</summary>

@@ -56,7 +56,9 @@ namespace ValorantAppTests
 
             var (fallbackStart, fallbackEnd) = EpisodeActExtension.GetStartAndEndDates(e1a2, e1a1);
             Assert.AreEqual(e1a1.StartDate, fallbackStart);
-            Assert.IsTrue((DateTime.UtcNow - fallbackEnd).TotalSeconds < 5);
+            Assert.IsTrue(
+                Math.Abs((DateTime.UtcNow - fallbackEnd).TotalSeconds) < 5,
+                $"Expected fallbackEnd ({fallbackEnd:O}) to be within 5s of UTC now.");
         }
 
         [DataTestMethod]

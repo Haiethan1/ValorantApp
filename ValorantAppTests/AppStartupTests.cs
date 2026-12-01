@@ -71,6 +71,32 @@ namespace ValorantAppTests
         }
 
         [DataTestMethod]
+        [DataRow("0")]
+        [DataRow("false")]
+        [DataRow("FALSE")]
+        [DataRow("")]
+        [DataRow("   ")]
+        public void TestMode_AcceptsOffValues(string value)
+        {
+            AppOptions options = Parse((AppOptions.TestModeVar, value));
+
+            Assert.IsFalse(options.TestMode);
+        }
+
+        [DataTestMethod]
+        [DataRow("yes")]
+        [DataRow("on")]
+        [DataRow("2")]
+        [DataRow("tru")]
+        public void TestMode_InvalidValue_Throws(string value)
+        {
+            Assert.ThrowsException<InvalidOperationException>(() => Parse((AppOptions.TestModeVar, value)));
+
+            var vars = ValidTestMode().Where(v => v.Item1 != AppOptions.TestModeVar).Append((AppOptions.TestModeVar, value)).ToArray();
+            Assert.ThrowsException<InvalidOperationException>(() => Parse(vars));
+        }
+
+        [DataTestMethod]
         [DataRow(AppOptions.HenrikUrlVar)]
         [DataRow(AppOptions.SqlitePathVar)]
         [DataRow(AppOptions.RecordPathVar)]

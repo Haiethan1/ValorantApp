@@ -43,14 +43,17 @@ namespace ValorantApp.Database.Extensions
             using (SqliteConnection connection = new(connectionString))
             {
                 connection.Open();
+                using SqliteTransaction transaction = connection.BeginTransaction();
 
-                using SqliteCommand deleteStats = new("DELETE FROM MatchStats WHERE match_id = @match_id", connection);
+                using SqliteCommand deleteStats = new("DELETE FROM MatchStats WHERE match_id = @match_id", connection, transaction);
                 deleteStats.Parameters.AddWithValue("@match_id", matchId);
                 deleteStats.ExecuteNonQuery();
 
-                using SqliteCommand deleteMatch = new("DELETE FROM Matches WHERE match_id = @match_id", connection);
+                using SqliteCommand deleteMatch = new("DELETE FROM Matches WHERE match_id = @match_id", connection, transaction);
                 deleteMatch.Parameters.AddWithValue("@match_id", matchId);
                 matchesDeleted = deleteMatch.ExecuteNonQuery();
+
+                transaction.Commit();
             }
 
             if (SqlServerEnabled)
