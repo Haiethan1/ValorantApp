@@ -12,7 +12,9 @@ How to prove a change works in this repo. Design and rationale: [plans/e2e-valid
 python -I tools/agent/verify.py                 # full: build, all tests, test-weakening guard, synthetic replay
 python -I tools/agent/verify.py --tier quick    # build + tests minus SqlServer (~35 s), what the Stop hook runs
 ```
-Prints a verdict block for the PR description. Skill: `.claude/skills/verify`. The commands below are what it runs.
+Prints a verdict block for the PR description: PASS (0), FAIL (1), ERROR (2) or INCOMPLETE (3, e.g. Docker not running
+for the SqlServer tests). Skill: `.claude/skills/verify` (also documents the Stop hook). The commands below are what it
+runs. The tools have their own regression tests: `python -I -m unittest discover -s tools/agent -p "test_*.py"`.
 
 ## Commands
 ```bash
@@ -158,10 +160,11 @@ The local real-data run (above) is still worth doing before deploys and for risk
 
 ## Test-weakening guard
 ```bash
-python -I tools/agent/check_test_weakening.py --base develop      # base vs the working tree; exit 1 if anything found
+python -I tools/agent/check_test_weakening.py --base develop      # merge-base(develop, HEAD) vs the working tree
 ```
-Lists removed or rewritten assertions, new `[Ignore]`/`Assert.Inconclusive`, net-removed test methods/data rows,
-deleted test files, and changed snapshots. The `test-guard` CI job runs it on every PR and only warns: a finding can be
+Exit 0 = clean, 1 = findings, 2 = error. Lists removed or rewritten assertions (moved or renamed ones don't count),
+new `[Ignore]`/`Assert.Inconclusive` (including `[TestMethod, Ignore]`), net-removed test methods/data rows, deleted
+test files, and re-approved or deleted snapshots. Untracked new test files are included. The `test-guard` CI job runs it on every PR and only warns: a finding can be
 intended (quarantining a known bug, an intended output change), but the PR description must say why. It is a text
 heuristic, so it can't see a weakened fixture or a widened tolerance in a helper. Review those by hand.
 

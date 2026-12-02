@@ -121,8 +121,9 @@ jobs:
           name: coverage-report
           path: ./TestResults/**/coverage.cobertura.xml
 
-  # Test-weakening guard (tools/agent/check_test_weakening.py): flags removed/rewritten assertions, new [Ignore]s and
-  # deleted tests. Warns only; a reviewer decides whether each finding is intended.
+  # Agent tooling: regression tests for tools/agent, then the test-weakening guard (flags removed/rewritten assertions,
+  # new [Ignore]s, deleted tests, re-approved snapshots). The guard warns only; a reviewer decides whether each finding
+  # is intended.
   test-guard:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -131,6 +132,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Agent tool regression tests
+        run: python3 -I -m unittest discover -s tools/agent -p "test_*.py" -v
 
       - name: Test-weakening guard
         run: python3 -I tools/agent/check_test_weakening.py --base "origin/${{ github.base_ref }}" --head HEAD --ci

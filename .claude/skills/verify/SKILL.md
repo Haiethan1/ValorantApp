@@ -26,14 +26,25 @@ python -I tools/agent/verify.py --tier quick         # build + tests without the
 | owner | replay on a real DB copy (`tools/replay/replay.py --db`), dev-bot run in Discord | Risky changes and visible behavior changes. Ask the user and give exact steps. Never fetch prod data yourself. |
 
 ## Reading the verdict
-- **FAIL** (build, tests, replay harness error): not done. Fix it without weakening tests.
+- **PASS** (exit 0): every check that applies ran and passed.
+- **FAIL** (exit 1: build, tests, replay harness error): not done. Fix it without weakening tests.
+- **INCOMPLETE** (exit 3): something that should have run didn't (SqlServer tests without Docker, guard error, base
+  not found, `--no-replay`). Not done. Fix the cause, or say plainly in the PR what wasn't run and why.
+- **ERROR** (exit 2): harness problem, e.g. no dotnet.
 - **Guard findings**: each needs a reason in the PR description (an intended behavior change, or a known bug quarantined
-  with an issue link). Otherwise restore the test.
+  with an issue link). Otherwise restore the test. Re-approved or deleted snapshots count as findings.
 - **Replay DIFFERENT**: list every changed post in the PR and say why it's intended. A refactor must be IDENTICAL.
 - Paste the whole block into the PR description. Don't summarize it as "tests pass".
 
 ## Stop hook
-`.claude/settings.json` runs `verify.py --hook` when Claude stops. It skips instantly when no code changed since the
-last green run. Otherwise it runs the quick tier and blocks the stop with the failures (up to 3 attempts on the same
-state, then it lets you stop and says the change is NOT verified). Tests that pass while the suite was weakened block
-once and ask for a justification. State lives in `.git/verify-hook.json` (per worktree). Delete it to reset.
+`.claude/settings.json` runs `verify.py --hook` when Claude stops:
+- It allows the stop instantly when no code file differs from `merge-base(origin/develop, HEAD)` (override the base with
+  the `VERIFY_BASE` env var), or when the exact code state already passed. The state is a fingerprint of every tracked
+  and untracked code file, so commits, branch switches and fresh clones can't make unverified code look verified.
+- Otherwise it runs the quick tier. A failure blocks the stop and shows you the failures.
+- Tests that pass while the suite got weaker (guard findings) block once per set of findings and ask for a justification.
+- At most 3 blocks per user turn. After that it allows the stop with a "NOT verified" warning, and later turns don't
+  rerun that same failing state.
+- Build and test time limits stay under the hook's 600 s budget. A timeout counts as a failure.
+- State lives in the worktree's git dir (`verify-hook.json`). Delete it to reset.
+- Regression tests for the hook and the guard: `python -I -m unittest discover -s tools/agent -p "test_*.py"` (CI runs them).
