@@ -613,19 +613,19 @@ namespace ValorantAppTests
         #region 5. Account Not Found (404 Error Envelope)
 
         [TestMethod]
-        public void AccountNotFound_ViaTryParse_DoesNotThrowAndReturnsNullWithErrorMessage()
+        public void AccountNotFound_ViaTryParse_ParsesErrorsArray()
         {
             string raw404 = LoadRecordedFixture("account_notfound.json");
 
-            // HenrikDev's 404 response has errors: [{"code": 22, ...}] (an array).
-            // ValorantApp's JsonObjectHenrik defines Errors as ErrorsJson? (single object).
-            // Characterizing behavior: TryParse catches the JsonSerializationException,
-            // records the error message, and returns null without throwing.
             var parsed = raw404.TryParse<JsonObjectHenrik<AccountJson>>(out string errorMessage);
 
-            Assert.IsNull(parsed, "TryParse should return null when errors array cannot map to single ErrorsJson object");
-            Assert.IsFalse(string.IsNullOrEmpty(errorMessage), "TryParse should capture deserialization error message");
-            StringAssert.Contains(errorMessage, "Cannot deserialize the current JSON array", "Error should characterize array vs object mismatch on Errors");
+            Assert.IsNotNull(parsed, "errors array must deserialize: " + errorMessage);
+            Assert.IsNull(parsed.Data);
+            Assert.IsNotNull(parsed.Errors);
+            Assert.AreEqual(1, parsed.Errors.Count);
+            Assert.AreEqual(22, parsed.Errors[0].Code);
+            Assert.AreEqual("Account not found", parsed.Errors[0].Message);
+            Assert.AreEqual(404, parsed.Errors[0].Status);
         }
 
         [TestMethod]
@@ -651,6 +651,77 @@ namespace ValorantAppTests
             var result = await api.AccountQuery()!;
 
             Assert.IsNull(result, "HenrikApi.AccountQuery() must cleanly return null when response status is 404");
+        }
+
+        [TestMethod]
+        public async Task AccountNotFound_ViaHenrikApiAccountQuery_LogsErrorCodeAndMessageToApiLogOnly()
+        {
+            var (logs, scopes) = await RunAccountQueryAndCaptureLogs(LoadRecordedFixture("account_notfound.json"), HttpStatusCode.NotFound);
+
+            Assert.AreEqual(1, logs.Count, "exactly one line: " + string.Join(" | ", logs.Select(l => l.Message)));
+            Assert.AreEqual(Microsoft.Extensions.Logging.LogLevel.Warning, logs[0].Level);
+            StringAssert.Contains(logs[0].Message, "code 22: Account not found");
+            StringAssert.Contains(logs[0].Message, "404");
+            StringAssert.Contains(logs[0].Message, "v1/account/UnknownUser/0000");
+            Assert.IsTrue(scopes.Any(sc => sc is IDictionary<string, object> d && d.ContainsKey("ApiLog")), "must be written inside the ApiLog scope (API log only)");
+        }
+
+        [TestMethod]
+        public async Task ErrorResponse_WithNullCode_StillLogsMessage()
+        {
+            var (logs, _) = await RunAccountQueryAndCaptureLogs("{\"errors\":[{\"code\":null,\"message\":\"Boom\",\"status\":null,\"details\":null}]}", HttpStatusCode.InternalServerError);
+
+            Assert.AreEqual(1, logs.Count);
+            StringAssert.Contains(logs[0].Message, "Boom");
+            Assert.IsFalse(logs[0].Message.Contains("  "), "no double spaces");
+        }
+
+        [TestMethod]
+        public async Task ErrorResponse_WithoutErrorsArray_FallsBackToReasonPhrase()
+        {
+            var (logs, _) = await RunAccountQueryAndCaptureLogs("<html>Bad Gateway</html>", HttpStatusCode.BadGateway, "Bad Gateway");
+
+            Assert.AreEqual(1, logs.Count);
+            Assert.AreEqual(Microsoft.Extensions.Logging.LogLevel.Warning, logs[0].Level);
+            StringAssert.Contains(logs[0].Message, "HTTP 502 Bad Gateway - v1/account/");
+            Assert.IsFalse(logs[0].Message.Contains("  "), "no double spaces");
+        }
+
+        private static async Task<(List<(Microsoft.Extensions.Logging.LogLevel Level, string Message)> Logs, List<object> Scopes)> RunAccountQueryAndCaptureLogs(
+            string body, HttpStatusCode status, string? reason = null)
+        {
+            var handler = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(status)
+            {
+                ReasonPhrase = reason,
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+            });
+            var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+            var factoryMock = new Mock<IHttpClientFactory>();
+            factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+
+            var logs = new List<(Microsoft.Extensions.Logging.LogLevel, string)>();
+            var scopes = new List<object>();
+            var loggerMock = new Mock<Microsoft.Extensions.Logging.ILogger<BaseValorantProgram>>();
+            loggerMock.Setup(l => l.BeginScope(It.IsAny<It.IsAnyType>()))
+                .Returns(new InvocationFunc(i => { scopes.Add(i.Arguments[0]); return NullScope.Instance; }));
+            loggerMock.Setup(l => l.Log(
+                    It.IsAny<Microsoft.Extensions.Logging.LogLevel>(),
+                    It.IsAny<Microsoft.Extensions.Logging.EventId>(),
+                    It.IsAny<It.IsAnyType>(),
+                    It.IsAny<Exception?>(),
+                    (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()))
+                .Callback(new InvocationAction(i => logs.Add(((Microsoft.Extensions.Logging.LogLevel)i.Arguments[0], i.Arguments[2].ToString()!))));
+
+            var api = new HenrikApi("UnknownUser", "0000", "na", TrackedPuuid, factoryMock.Object, loggerMock.Object);
+            var result = await api.AccountQuery()!;
+            Assert.IsNull(result);
+            return (logs, scopes);
+        }
+
+        private sealed class NullScope : IDisposable
+        {
+            public static readonly NullScope Instance = new();
+            public void Dispose() { }
         }
 
         #endregion
