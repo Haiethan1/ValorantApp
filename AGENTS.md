@@ -71,6 +71,27 @@ docs/                        project knowledge for humans and agents
 - Timezone handling: stored match times are UTC. Daily report fires at 11:00 UTC.
 - Some heatmap commands are gated to the owner's Discord ID (hardcoded). They're unfinished.
 
+## Agent loop rules
+These keep autonomous work honest. A passing check only means the outputs matched. It doesn't mean the fix is good enough to ship.
+- **Never weaken the suite to get green.** Don't delete or loosen an assertion, add `[Ignore]`/`Assert.Inconclusive`, or
+  re-approve a snapshot unless the issue calls for that behavior change, and say why in the PR description.
+  `python -I tools/agent/check_test_weakening.py --base develop` lists every such change (CI runs it on PRs).
+- **A bug fix ships with a test that fails on the old code.** Prefer extending an existing E2E/snapshot/contract test.
+- **Preserve current behavior unless the issue says otherwise.** Don't guess at intended behavior. If the code and the
+  issue disagree, stop and ask in the PR/issue rather than picking one.
+- **No hardcoded stand-ins for missing plumbing** (copied data, magic IDs, special cases keyed to a fixture). If the
+  right fix needs something that doesn't exist yet, say so and stop.
+- **Definition of done:** `python -I tools/agent/verify.py` (skill `verify`) says PASS, every guard finding and replay
+  difference is explained, and its verdict block is in the PR description. It needs Docker running for the SqlServer
+  tests (docs/testing.md#prerequisites). A Stop hook runs the quick tier automatically when code changed.
+- **Blocked on the owner? Say so in one line.** If only the owner can unblock you (an upload, a decision, access you
+  don't have), stop, explain what you need and why, and end your message with `NEEDS-OWNER: <exactly what you need>`.
+  The Stop hook still runs its check. If the check fails, it lets you stop and tells the owner the change is not
+  verified. Never use it to skip a failure you could fix. An INCOMPLETE verdict because Docker isn't running is not a
+  blocker and doesn't need NEEDS-OWNER: say it in the PR description (CI runs the SqlServer tests).
+- **Turn corrections into checks.** When the owner corrects you, propose where that lesson belongs: a rule here, a test,
+  or an analyzer/CI check. Prefer the check.
+
 ## Conventions
 - Branches & commits: `VAL-<github issue #>` (e.g. branch `VAL-64`, commit `VAL-64: Added ...`).
   Non-issue work uses a descriptive branch name as prefix (e.g. `presentationReady: ...`).

@@ -32,6 +32,9 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - name: Agent tool regression tests (tools/agent)
+        run: python3 -I -m unittest discover -s tools/agent -p "test_*.py" -v
+
       - name: Restore
         run: dotnet restore ValorantApp.sln
 
@@ -120,6 +123,21 @@ jobs:
         with:
           name: coverage-report
           path: ./TestResults/**/coverage.cobertura.xml
+
+  # Test-weakening guard (tools/agent/check_test_weakening.py): flags removed/rewritten assertions, new [Ignore]s,
+  # deleted tests and re-approved snapshots. Warns only; a reviewer decides whether each finding is intended.
+  # (Its own regression tests run in build-and-test.)
+  test-guard:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Test-weakening guard
+        run: python3 -I tools/agent/check_test_weakening.py --base "origin/${{ github.base_ref }}" --head HEAD --ci
 
   # Old-vs-new replay on a generated fake database (tools/replay, docs/testing.md). Builds the PR's base and head, runs
   # both offline in test mode, and reports whether any Discord post would change: IDENTICAL, or DIFFERENT with the diff
