@@ -722,12 +722,12 @@ namespace ValorantApp.Valorant
         /// Sends one recap embed for a match to a channel. Handles one or many tracked users: each user gets a player field.
         /// Thumbnail is the agent for a single user and the map for several.
         /// </summary>
-        private async Task<bool> SendMatchRecap(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
+        private async Task SendMatchRecap(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
         {
             if (baseValorantMatches == null || baseValorantMatches.Count == 0)
             {
-                Logger.LogWarning($"{nameof(SendScheduledMessage)}: Match stats or channel is null, stopping send.");
-                return false;
+                Logger.LogWarning($"{nameof(SendScheduledMessage)}: Match list is null or empty, stopping send.");
+                return;
             }
 
             bool isSingleUser = baseValorantMatches.Count == 1;
@@ -760,8 +760,6 @@ namespace ValorantApp.Valorant
                 ? $"{nameof(SendScheduledMessage)}: Successfully sending user data for {baseValorantMatches[0].UserInfo.Val_username}#{baseValorantMatches[0].UserInfo.Val_tagname}"
                 : $"{nameof(SendScheduledMessage)}: Successfully sending users data for match id {setupMatches.Match_Id}");
             await _notifier.SendEmbedAsync(channelId, userUpdated, embed);
-
-            return true;
         }
 
         private static void SetUpPlayerField(EmbedBuilder embed, MatchStats stats, Matches matches, ValorantUsers userInfo)
