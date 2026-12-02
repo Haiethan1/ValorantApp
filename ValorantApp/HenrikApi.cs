@@ -50,6 +50,7 @@ namespace ValorantApp
 
             if (!response.IsSuccessStatusCode)
             {
+                await LogErrorResponseAsync(response, endpoint, nameof(AccountQuery));
                 return null;
             }
 
@@ -65,6 +66,7 @@ namespace ValorantApp
 
             if (!response.IsSuccessStatusCode)
             {
+                await LogErrorResponseAsync(response, endpoint, nameof(Mmr));
                 return null;
             }
 
@@ -80,6 +82,7 @@ namespace ValorantApp
 
             if (!response.IsSuccessStatusCode)
             {
+                await LogErrorResponseAsync(response, endpoint, nameof(MmrHistory));
                 return null;
             }
 
@@ -105,11 +108,33 @@ namespace ValorantApp
 
             if (!response.IsSuccessStatusCode)
             {
+                await LogErrorResponseAsync(response, endpoint, nameof(Match));
                 return null;
             }
 
             LogRateLimitWarningAndErrors(response.Headers);
             return ParseAndLogJson<JsonObjectHenrik<List<MatchJson>>>(response.Content.ReadAsStringAsync().Result, endpoint, nameof(Match));
+        }
+
+        // Reads HenrikDev's error envelope (errors: [{code, message, status, details}]) so the log says why a call failed.
+        // Callers still return null afterwards (unchanged behavior).
+        private async Task LogErrorResponseAsync(HttpResponseMessage response, string endpoint, string caller)
+        {
+            string detail = "";
+            try
+            {
+                string body = await response.Content.ReadAsStringAsync();
+                var parsed = body.TryParse<JsonObjectHenrik<object>>(out _);
+                if (parsed?.Errors != null && parsed.Errors.Count > 0)
+                {
+                    detail = string.Join("; ", parsed.Errors.Select(e => $"code {e.Code}: {e.Message}"));
+                }
+            }
+            catch (Exception)
+            {
+                // Best-effort: never let reading the reason change the call's outcome.
+            }
+            Logger.LogError($"{caller}: HTTP {(int)response.StatusCode} {detail} - {endpoint}");
         }
 
         private T ParseAndLogJson<T>(string json, string endpoint, string caller)

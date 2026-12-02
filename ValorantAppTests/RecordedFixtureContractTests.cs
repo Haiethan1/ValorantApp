@@ -1,4 +1,4 @@
-using Discord;
+﻿using Discord;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -624,19 +624,19 @@ namespace ValorantAppTests
         #region 5. Account Not Found (404 Error Envelope)
 
         [TestMethod]
-        public void AccountNotFound_ViaTryParse_DoesNotThrowAndReturnsNullWithErrorMessage()
+        public void AccountNotFound_ViaTryParse_ParsesErrorsArray()
         {
             string raw404 = LoadRecordedFixture("account_notfound.json");
 
-            // HenrikDev's 404 response has errors: [{"code": 22, ...}] (an array).
-            // ValorantApp's JsonObjectHenrik defines Errors as ErrorsJson? (single object).
-            // Characterizing behavior: TryParse catches the JsonSerializationException,
-            // records the error message, and returns null without throwing.
             var parsed = raw404.TryParse<JsonObjectHenrik<AccountJson>>(out string errorMessage);
 
-            Assert.IsNull(parsed, "TryParse should return null when errors array cannot map to single ErrorsJson object");
-            Assert.IsFalse(string.IsNullOrEmpty(errorMessage), "TryParse should capture deserialization error message");
-            StringAssert.Contains(errorMessage, "Cannot deserialize the current JSON array", "Error should characterize array vs object mismatch on Errors");
+            Assert.IsNotNull(parsed, "errors array must deserialize: " + errorMessage);
+            Assert.IsNull(parsed.Data);
+            Assert.IsNotNull(parsed.Errors);
+            Assert.AreEqual(1, parsed.Errors.Count);
+            Assert.AreEqual(22, parsed.Errors[0].Code);
+            Assert.AreEqual("Account not found", parsed.Errors[0].Message);
+            Assert.AreEqual(404, parsed.Errors[0].Status);
         }
 
         [TestMethod]
@@ -662,6 +662,35 @@ namespace ValorantAppTests
             var result = await api.AccountQuery()!;
 
             Assert.IsNull(result, "HenrikApi.AccountQuery() must cleanly return null when response status is 404");
+        }
+
+        [TestMethod]
+        public async Task AccountNotFound_ViaHenrikApiAccountQuery_LogsErrorCodeAndMessage()
+        {
+            string raw404 = LoadRecordedFixture("account_notfound.json");
+            var handler = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.NotFound)
+            {
+                Content = new StringContent(raw404, System.Text.Encoding.UTF8, "application/json")
+            });
+            var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+            var factoryMock = new Mock<IHttpClientFactory>();
+            factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+
+            var messages = new List<string>();
+            var loggerMock = new Mock<Microsoft.Extensions.Logging.ILogger<BaseValorantProgram>>();
+            loggerMock.Setup(l => l.Log(
+                    It.IsAny<Microsoft.Extensions.Logging.LogLevel>(),
+                    It.IsAny<Microsoft.Extensions.Logging.EventId>(),
+                    It.IsAny<It.IsAnyType>(),
+                    It.IsAny<Exception?>(),
+                    (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()))
+                .Callback(new InvocationAction(i => messages.Add(i.Arguments[2].ToString()!)));
+
+            var api = new HenrikApi("UnknownUser", "0000", "na", TrackedPuuid, factoryMock.Object, loggerMock.Object);
+            await api.AccountQuery()!;
+
+            Assert.IsTrue(messages.Any(m => m.Contains("code 22") && m.Contains("Account not found") && m.Contains("404")),
+                "log should include status, code and message; got: " + string.Join(" | ", messages));
         }
 
         #endregion
