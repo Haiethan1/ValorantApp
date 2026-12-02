@@ -421,18 +421,9 @@ namespace ValorantAppTests
             Modes modeEnum = ModesExtension.ModeFromString(matchesRow.Mode.Safe());
             Assert.AreNotEqual(Modes.Unknown, modeEnum, $"Mode '{matchesRow.Mode}' in {filename} resolved to Modes.Unknown");
 
-            // Map enum resolution:
-            // "Summit" (in matches_competitive.json) is 2026 content not in MapsEnum; assert current behavior (Unknown)
-            // Other maps (Sunset, Abyss, Bind, Icebox) must resolve to known enum values
+            // Map enum resolution: every recorded map (incl. Summit, added in VAL-145) must resolve to a known enum value
             Maps mapEnum = MapsExtension.MapFromString(matchesRow.Map.Safe());
-            if (matchesRow.Map == "Summit")
-            {
-                Assert.AreEqual(Maps.Unknown, mapEnum, "Current behavior: map 'Summit' resolves to Maps.Unknown until enum is updated");
-            }
-            else
-            {
-                Assert.AreNotEqual(Maps.Unknown, mapEnum, $"Map '{matchesRow.Map}' in {filename} resolved to Maps.Unknown");
-            }
+            Assert.AreNotEqual(Maps.Unknown, mapEnum, $"Map '{matchesRow.Map}' in {filename} resolved to Maps.Unknown");
 
             // Tracked player agent enum resolution: must map to known enum value
             Agents agentEnum = AgentsExtension.AgentFromString(matchStatsRow.Character);
@@ -440,14 +431,12 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        [Ignore("Stale game content: Map 'Summit' in recorded matches_competitive.json is not defined in Maps enum")]
         public void ProcessingContract_StaleGameContent_SummitMap_ShouldMapToKnownMap()
         {
             Assert.AreNotEqual(Maps.Unknown, MapsExtension.MapFromString("Summit"), "Map 'Summit' should have a dedicated member in Maps enum");
         }
 
         [TestMethod]
-        [Ignore("Stale game content: Agent 'Hush' in recorded matches_deathmatch.json is not defined in Agents enum")]
         public void ProcessingContract_StaleGameContent_HushAgent_ShouldMapToKnownAgent()
         {
             Assert.AreNotEqual(Agents.Unknown, AgentsExtension.AgentFromString("Hush"), "Agent 'Hush' should have a dedicated member in Agents enum");

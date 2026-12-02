@@ -150,6 +150,8 @@ namespace ValorantAppTests
         /// </summary>
         private static readonly HashSet<Agents> EmojiPending = new()
         {
+            Agents.Miks, // VAL-145
+            Agents.Hush, // VAL-145
         };
 
         [TestMethod]

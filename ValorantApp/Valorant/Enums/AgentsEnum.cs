@@ -89,7 +89,13 @@ namespace ValorantApp.Valorant.Enums
         Waylay,
 
         [Description("Veto")]
-        Veto
+        Veto,
+
+        [Description("Miks")]
+        Miks,
+
+        [Description("Hush")]
+        Hush
     }
 
     public static class AgentsExtension
@@ -150,6 +156,9 @@ namespace ValorantApp.Valorant.Enums
                 Agents.Tejo => "https://static.wikia.nocookie.net/valorant/images/c/cc/Tejo_Artwork_Full.png/revision/latest/scale-to-width-down/1000?cb=20250107192526",
                 Agents.Waylay => "https://static.wikia.nocookie.net/valorant/images/4/4f/Waylay_Artwork_Full.png/revision/latest/scale-to-width-down/1000?cb=20250304181227",
                 Agents.Veto => "https://static.wikia.nocookie.net/valorant/images/0/04/Veto_Artwork_Full.png/revision/latest/scale-to-width-down/1000?cb=20251007182704",
+                // valorant-api.com full portraits (same asset HenrikDev returns in match JSON)
+                Agents.Miks => "https://media.valorant-api.com/agents/7c8a4701-4de6-9355-b254-e09bc2a34b72/fullportrait.png",
+                Agents.Hush => "https://media.valorant-api.com/agents/ddd5a15c-4fbe-42fa-3789-11a55ca5ee04/fullportrait.png",
                 _ => "",
             };
         }
