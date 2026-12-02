@@ -1064,6 +1064,33 @@ namespace ValorantApp.Valorant
                 .WithColor(Color.DarkBlue);
 
         /// <summary>
+        /// Splits report fields into embed pages. A new page starts at 20 fields, or when the next field would
+        /// push the embed past <see cref="MaxEmbedTotalLength"/> characters.
+        /// </summary>
+        internal static List<EmbedBuilder> BuildReportPages(string title, string description, IEnumerable<EmbedFieldBuilder> fields)
+        {
+            List<EmbedBuilder> pages = [];
+            EmbedBuilder embed = NewReportEmbed(title, description, 1);
+
+            foreach (EmbedFieldBuilder field in fields)
+            {
+                int fieldLength = (field.Name?.Length ?? 0) + (field.Value?.ToString()?.Length ?? 0);
+                if (embed.Fields.Count > 0 && (embed.Fields.Count >= 20 || embed.Length + fieldLength > MaxEmbedTotalLength))
+                {
+                    pages.Add(embed);
+                    embed = NewReportEmbed(title, description, pages.Count + 1);
+                }
+                embed.AddField(field);
+            }
+
+            if (embed.Fields.Count > 0)
+            {
+                pages.Add(embed);
+            }
+            return pages;
+        }
+
+        /// <summary>
         /// Sends a message to all users
         /// Embeds cap at 25 fields. If there are more than 20, create a new embed (or page with pagination)
         /// TODO: Add pagination here
@@ -1083,25 +1110,9 @@ namespace ValorantApp.Valorant
                     .Select(x => x.Value.Item2)
                     .ToList();
 
-                    int pageNumber = 1;
-                    EmbedBuilder embed = NewReportEmbed(title, description, pageNumber);
-
-                    foreach (EmbedFieldBuilder field in fieldByChannels)
+                    foreach (EmbedBuilder page in BuildReportPages(title, description, fieldByChannels))
                     {
-                        // Start a new page at 20 fields, or when this field would push the embed past Discord's total character cap
-                        int fieldLength = (field.Name?.Length ?? 0) + (field.Value?.ToString()?.Length ?? 0);
-                        if (embed.Fields.Count > 0 && (embed.Fields.Count >= 20 || embed.Length + fieldLength > MaxEmbedTotalLength))
-                        {
-                            await _notifier.SendEmbedAsync(channelId, null, embed);
-                            pageNumber++;
-                            embed = NewReportEmbed(title, description, pageNumber);
-                        }
-                        embed.AddField(field);
-                    }
-
-                    if (embed.Fields.Count > 0)
-                    {
-                        await _notifier.SendEmbedAsync(channelId, null, embed);
+                        await _notifier.SendEmbedAsync(channelId, null, page);
                     }
                 }
                 catch (Exception ex)
