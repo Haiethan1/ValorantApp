@@ -142,6 +142,29 @@ namespace ValorantAppTests
             }
         }
 
+        /// <summary>
+        /// Agents whose Discord custom emoji hasn't been uploaded yet. They use the name fallback (Id() returns the
+        /// agent's name) until the owner uploads the icon to the emoji server and the real `<:name:id>` is added to
+        /// AgentsExtension.Id. Then remove the agent from this set (a test below fails if you forget).
+        /// Adding an agent here is how a new agent ships before its emoji exists (update-game-content skill).
+        /// </summary>
+        private static readonly HashSet<Agents> EmojiPending = new()
+        {
+        };
+
+        [TestMethod]
+        public void Agents_EmojiPending_UseNameFallbackUntilUploaded()
+        {
+            foreach (Agents agent in EmojiPending)
+            {
+                Assert.AreNotEqual(Agents.Unknown, agent, "Unknown is not a pending agent");
+                string id = agent.Id().Trim();
+                Assert.IsFalse(id.StartsWith("<:"),
+                    $"Agent {agent} now has a custom emoji ({id}): remove it from EmojiPending");
+                Assert.AreEqual(agent.StringFromAgent(), id, $"Agent {agent} (emoji pending) should fall back to its name");
+            }
+        }
+
         [TestMethod]
         public void Agents_KnownMembers_HaveEmojiMappings()
         {
@@ -151,6 +174,10 @@ namespace ValorantAppTests
                 {
                     Assert.AreEqual("Unknown", agent.Id(), "Agents.Unknown fallback Id should be agent name");
                     continue;
+                }
+                if (EmojiPending.Contains(agent))
+                {
+                    continue; // checked by Agents_EmojiPending_UseNameFallbackUntilUploaded
                 }
 
                 string emoji = agent.Id().Trim();

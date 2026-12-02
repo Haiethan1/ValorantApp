@@ -14,7 +14,9 @@ When HenrikDev returns a value the code doesn't know, it falls back to `Unknown`
   (`GET https://api.henrikdev.xyz/valorant/v1/content`, needs the `HenrikToken` header; ask the user to run
   it, don't read the token yourself) or https://valorant-api.com/v1/agents, /v1/maps, /v1/gamemodes (no key).
 - Or search prod logs/DB for `Unknown` values.
-- Make a list (new agents, maps, modes, latest act dates) and confirm it with the user before editing.
+- Make a list (new agents, maps, modes, latest act dates). In an interactive session, confirm it with the user before
+  editing. When running unattended (an issue handed to an agent), don't stop for this: make the changes and put the
+  list, with how you verified each name/id, at the top of the PR description.
 
 ## 1. Agents: `Valorant/Enums/AgentsEnum.cs`
 1. **Append** the member at the end of `enum Agents`, after the last agent, with
@@ -23,8 +25,10 @@ When HenrikDev returns a value the code doesn't know, it falls back to `Unknown`
 2. `ImageURLFromAgent`: add a full-artwork URL (existing ones use the Valorant Fandom wiki
    `*_Artwork_Full.png`). Ask the user if you can't verify a URL.
 3. `Id` (Discord emoji): the user must upload the agent icon as a custom emoji to the emoji server
-   (guild id in docs/hosting.local.md) and give you the `<:name:id>` string. Until then, leave it out;
-   the fallback shows the agent's name.
+   (guild id in docs/hosting.local.md) and give you the `<:name:id>` string. Until then, leave it out (the
+   fallback shows the agent's name) and add the agent to `EmojiPending` in `ValorantAppTests/GameContentGuardTests.cs`.
+   This is not a blocker: ship the agent, list "emoji pending: <agent>" in the PR description, and the user uploads the
+   emoji later. When the `<:name:id>` arrives, add it to `Id` and remove the agent from `EmojiPending`.
 4. Optional: add `Images/Agents/<Name>_icon.webp` plus a matching `<Content Include=...>` /
    `<None Remove=...>` pair in `ValorantApp.csproj` to keep the folder complete (currently unused at runtime).
 
