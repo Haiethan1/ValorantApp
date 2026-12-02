@@ -248,7 +248,7 @@ namespace ValorantAppTests
                 Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(matchId, EthanPuuid));
                 Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(matchId, OreoZPuuid));
 
-                // SendMultipleInMatch sends exactly ONE combined recap embed
+                // SendMatchRecap sends exactly ONE combined recap embed
                 Assert.AreEqual(1, notifier.Sent.Count, "Exactly one combined embed should be posted");
                 var sent = notifier.Sent[0];
                 Assert.AreEqual(TestChannelId, sent.ChannelId);
