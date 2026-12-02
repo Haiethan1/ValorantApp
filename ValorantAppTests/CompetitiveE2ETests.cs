@@ -4,6 +4,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Newtonsoft.Json.Linq;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -75,7 +76,8 @@ namespace ValorantAppTests
         {
             private readonly string _matchesJson;
             private readonly string _mmrHistoryJson;
-            public List<string> RequestedUrls { get; } = new();
+            // The poller fans out one Task.Run per user, so SendAsync runs concurrently: this must be thread-safe.
+            public ConcurrentQueue<string> RequestedUrls { get; } = new();
 
             public StubHttpMessageHandler(string matchesJson, string mmrHistoryJson)
             {
@@ -86,7 +88,7 @@ namespace ValorantAppTests
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 string url = request.RequestUri?.ToString() ?? string.Empty;
-                RequestedUrls.Add(url);
+                RequestedUrls.Enqueue(url);
 
                 if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                 {
