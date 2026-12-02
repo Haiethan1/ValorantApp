@@ -116,25 +116,33 @@ namespace ValorantApp
             return ParseAndLogJson<JsonObjectHenrik<List<MatchJson>>>(response.Content.ReadAsStringAsync().Result, endpoint, nameof(Match));
         }
 
-        // Reads HenrikDev's error envelope (errors: [{code, message, status, details}]) so the log says why a call failed.
+        // Reads HenrikDev's error envelope (errors: [{code, message, status, details}]) and writes the reason to the
+        // API log only (#107: MinimalHttpLogger already warns in the normal log for every non-OK response).
+        // Falls back to the HTTP reason phrase when the body has no errors[] (HTML 502, old {status,message} body).
         // Callers still return null afterwards (unchanged behavior).
         private async Task LogErrorResponseAsync(HttpResponseMessage response, string endpoint, string caller)
         {
-            string detail = "";
+            string reason = "";
             try
             {
                 string body = await response.Content.ReadAsStringAsync();
                 var parsed = body.TryParse<JsonObjectHenrik<object>>(out _);
-                if (parsed?.Errors != null && parsed.Errors.Count > 0)
+                if (parsed?.Errors != null)
                 {
-                    detail = string.Join("; ", parsed.Errors.Select(e => $"code {e.Code}: {e.Message}"));
+                    reason = string.Join("; ", parsed.Errors
+                        .Select(e => e.Code.HasValue ? $"code {e.Code}: {e.Message}" : e.Message)
+                        .Where(m => !string.IsNullOrWhiteSpace(m)));
                 }
             }
             catch (Exception)
             {
                 // Best-effort: never let reading the reason change the call's outcome.
             }
-            Logger.LogError($"{caller}: HTTP {(int)response.StatusCode} {detail} - {endpoint}");
+            if (string.IsNullOrWhiteSpace(reason))
+            {
+                reason = string.IsNullOrWhiteSpace(response.ReasonPhrase) ? response.StatusCode.ToString() : response.ReasonPhrase;
+            }
+            Logger.ApiOnlyWarning($"{caller}: HTTP {(int)response.StatusCode} {reason} - {endpoint}");
         }
 
         private T ParseAndLogJson<T>(string json, string endpoint, string caller)

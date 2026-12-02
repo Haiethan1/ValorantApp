@@ -1,4 +1,4 @@
-﻿using Discord;
+using Discord;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -665,32 +665,74 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public async Task AccountNotFound_ViaHenrikApiAccountQuery_LogsErrorCodeAndMessage()
+        public async Task AccountNotFound_ViaHenrikApiAccountQuery_LogsErrorCodeAndMessageToApiLogOnly()
         {
-            string raw404 = LoadRecordedFixture("account_notfound.json");
-            var handler = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.NotFound)
+            var (logs, scopes) = await RunAccountQueryAndCaptureLogs(LoadRecordedFixture("account_notfound.json"), HttpStatusCode.NotFound);
+
+            Assert.AreEqual(1, logs.Count, "exactly one line: " + string.Join(" | ", logs.Select(l => l.Message)));
+            Assert.AreEqual(Microsoft.Extensions.Logging.LogLevel.Warning, logs[0].Level);
+            StringAssert.Contains(logs[0].Message, "code 22: Account not found");
+            StringAssert.Contains(logs[0].Message, "404");
+            StringAssert.Contains(logs[0].Message, "v1/account/UnknownUser/0000");
+            Assert.IsTrue(scopes.Any(sc => sc is IDictionary<string, object> d && d.ContainsKey("ApiLog")), "must be written inside the ApiLog scope (API log only)");
+        }
+
+        [TestMethod]
+        public async Task ErrorResponse_WithNullCode_StillLogsMessage()
+        {
+            var (logs, _) = await RunAccountQueryAndCaptureLogs("{\"errors\":[{\"code\":null,\"message\":\"Boom\",\"status\":null,\"details\":null}]}", HttpStatusCode.InternalServerError);
+
+            Assert.AreEqual(1, logs.Count);
+            StringAssert.Contains(logs[0].Message, "Boom");
+            Assert.IsFalse(logs[0].Message.Contains("  "), "no double spaces");
+        }
+
+        [TestMethod]
+        public async Task ErrorResponse_WithoutErrorsArray_FallsBackToReasonPhrase()
+        {
+            var (logs, _) = await RunAccountQueryAndCaptureLogs("<html>Bad Gateway</html>", HttpStatusCode.BadGateway, "Bad Gateway");
+
+            Assert.AreEqual(1, logs.Count);
+            Assert.AreEqual(Microsoft.Extensions.Logging.LogLevel.Warning, logs[0].Level);
+            StringAssert.Contains(logs[0].Message, "HTTP 502 Bad Gateway - v1/account/");
+            Assert.IsFalse(logs[0].Message.Contains("  "), "no double spaces");
+        }
+
+        private static async Task<(List<(Microsoft.Extensions.Logging.LogLevel Level, string Message)> Logs, List<object> Scopes)> RunAccountQueryAndCaptureLogs(
+            string body, HttpStatusCode status, string? reason = null)
+        {
+            var handler = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(status)
             {
-                Content = new StringContent(raw404, System.Text.Encoding.UTF8, "application/json")
+                ReasonPhrase = reason,
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
             });
             var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
             var factoryMock = new Mock<IHttpClientFactory>();
             factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
 
-            var messages = new List<string>();
+            var logs = new List<(Microsoft.Extensions.Logging.LogLevel, string)>();
+            var scopes = new List<object>();
             var loggerMock = new Mock<Microsoft.Extensions.Logging.ILogger<BaseValorantProgram>>();
+            loggerMock.Setup(l => l.BeginScope(It.IsAny<It.IsAnyType>()))
+                .Returns(new InvocationFunc(i => { scopes.Add(i.Arguments[0]); return NullScope.Instance; }));
             loggerMock.Setup(l => l.Log(
                     It.IsAny<Microsoft.Extensions.Logging.LogLevel>(),
                     It.IsAny<Microsoft.Extensions.Logging.EventId>(),
                     It.IsAny<It.IsAnyType>(),
                     It.IsAny<Exception?>(),
                     (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()))
-                .Callback(new InvocationAction(i => messages.Add(i.Arguments[2].ToString()!)));
+                .Callback(new InvocationAction(i => logs.Add(((Microsoft.Extensions.Logging.LogLevel)i.Arguments[0], i.Arguments[2].ToString()!))));
 
             var api = new HenrikApi("UnknownUser", "0000", "na", TrackedPuuid, factoryMock.Object, loggerMock.Object);
-            await api.AccountQuery()!;
+            var result = await api.AccountQuery()!;
+            Assert.IsNull(result);
+            return (logs, scopes);
+        }
 
-            Assert.IsTrue(messages.Any(m => m.Contains("code 22") && m.Contains("Account not found") && m.Contains("404")),
-                "log should include status, code and message; got: " + string.Join(" | ", messages));
+        private sealed class NullScope : IDisposable
+        {
+            public static readonly NullScope Instance = new();
+            public void Dispose() { }
         }
 
         #endregion

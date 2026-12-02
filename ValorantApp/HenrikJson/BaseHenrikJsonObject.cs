@@ -9,9 +9,9 @@
 
     public class ErrorsJson
     {
-        public int Code { get; set; }
+        public int? Code { get; set; }
         public string? Message { get; set; }
-        public int Status { get; set; }
+        public int? Status { get; set; }
         public object? Details { get; set; }
     }
 }
