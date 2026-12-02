@@ -371,15 +371,29 @@ class HookTests(unittest.TestCase):
         finally:
             other.cleanup()
 
-    def test_needs_owner_line_allows_stop_without_checking(self):
+    def test_needs_owner_line_allows_a_failing_stop_after_checking(self):
         self.repo.write("ValorantApp/Broken.cs", "class Broken {")
         self.outcome = "FAIL"
         msg = "I can't finish this.\n\nNEEDS-OWNER: upload the Miks and Hush emojis and send me the <:name:id> strings"
         self.assertEqual(self.stop(message=msg), 0)
-        self.assertEqual(self.calls, 0)
+        self.assertEqual(self.calls, 1)  # the hook still runs its own check
         self.assertIn("waiting on you: upload the Miks", self.out)
         self.assertIn("NOT verified", self.out)
         self.assertNotIn("green_fp", self.state())
+
+    def test_needs_owner_does_not_skip_the_check_when_code_passes(self):
+        # Seen in practice: agents wrote "NEEDS-OWNER: start Docker" with passing code.
+        self.repo.write("ValorantApp/New.cs", "class New {}")
+        self.assertEqual(self.stop(message="Done.\nNEEDS-OWNER: start Docker Desktop"), 0)
+        self.assertEqual(self.calls, 1)
+        self.assertNotIn("waiting on you", self.out)
+        self.assertIn("green_fp", self.state())
+
+    def test_needs_owner_does_not_excuse_unacknowledged_weakening(self):
+        self.repo.replace("ValorantAppTests/FooTests.cs", "[TestMethod]\n        public void Two",
+                          "[TestMethod, Ignore]\n        public void Two")
+        self.assertEqual(self.stop(message="NEEDS-OWNER: approve the Ignore"), 2)
+        self.assertIn("weakens the test suite", self.err)
 
     def test_needs_owner_mentioned_mid_sentence_does_not_count(self):
         self.repo.write("ValorantApp/Broken.cs", "class Broken {")

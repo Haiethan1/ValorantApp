@@ -328,10 +328,8 @@ def hook(stdin_text=""):
     if fp == st.get("green_fp"):
         save_state(st)
         return allow()
+    # NEEDS-OWNER only excuses a stop the hook's own check can't pass; it never skips the check.
     need = needs_owner(data.get("last_assistant_message"))
-    if need:
-        save_state(st)
-        return allow(f"verify hook: the agent is waiting on you: {need} The change is NOT verified.")
     if active and st.get("blocks", 0) >= HOOK_MAX_BLOCKS:
         st["gave_up_fp"] = fp
         save_state(st)
@@ -341,6 +339,9 @@ def hook(stdin_text=""):
 
     if active and st.get("fail_fp") == fp and st.get("fail_problem"):
         # Same code as the failure Claude was just shown: don't rebuild and retest, repeat the result.
+        if need:
+            save_state(st)
+            return allow(f"verify hook: the agent is waiting on you: {need} The change is NOT verified.")
         st["blocks"] = st.get("blocks", 0) + 1
         save_state(st)
         print(st["fail_problem"] + block_tail(st["blocks"], False), file=sys.stderr)
@@ -378,6 +379,10 @@ def hook(stdin_text=""):
             first = next((l for l in problem.splitlines() if l.startswith("- ") and "Failing" not in l), "")
             return allow("verify hook: this code state still fails verification (re-checked once, not blocking). "
                          "The change is NOT verified. " + first)
+    if need and not ack:
+        st["fail_fp"], st["fail_problem"] = fp, problem
+        save_state(st)
+        return allow(f"verify hook: the agent is waiting on you: {need} The change is NOT verified.")
     st["blocks"] = st.get("blocks", 0) + 1
     if ack:
         st["guard_ack"] = ack  # only once the findings are actually shown

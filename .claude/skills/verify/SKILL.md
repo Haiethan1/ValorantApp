@@ -43,8 +43,9 @@ python -I tools/agent/verify.py --tier quick         # build + tests without the
   and untracked code file, so commits, branch switches and fresh clones can't make unverified code look verified.
 - Otherwise it runs the quick tier. A failure blocks the stop and shows you the failures. Unchanged code isn't rebuilt
   or retested within a turn: the same result is repeated.
-- If only the owner can unblock you, end your message with `NEEDS-OWNER: <what you need>` on its own line. The stop
-  is allowed, and the owner is told the change is NOT verified (AGENTS.md: Agent loop rules).
+- If only the owner can unblock you, end your message with `NEEDS-OWNER: <what you need>` on its own line. The hook
+  still runs its check. If the check fails, the stop is allowed and the owner is told the change is NOT verified
+  (AGENTS.md: Agent loop rules). It never excuses unexplained test weakening, and it isn't needed when Docker is just off.
 - Stacked branch? Set its base once so the guard doesn't flag the parent PR's changes:
   `git config branch.<branch>.verifyBase <parent-branch>` (or the `VERIFY_BASE` env var). `verify.py` uses it too.
 - Tests that pass while the suite got weaker (guard findings) block once per set of findings and ask for a justification.
