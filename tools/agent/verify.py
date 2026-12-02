@@ -34,7 +34,7 @@ import xml.etree.ElementTree as ET
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 GUARD = os.path.join(HERE, "check_test_weakening.py")
-BASE = os.environ.get("VERIFY_BASE", "origin/develop")
+DEFAULT_BASE = "origin/develop"  # override: VERIFY_BASE env, or git config branch.<name>.verifyBase (stacked PRs)
 SLN = "ValorantApp.sln"
 CODE = re.compile(r"^(ValorantApp|ValorantAppTests)/.*\.(cs|csproj|json|config|sql|props|targets|resx)$"
                   r"|^ValorantApp\.sln$|^db/|^Directory\.(Build|Packages)\.(props|targets)$"
@@ -67,6 +67,20 @@ def git(*args):
     if code != 0:
         raise GitError(f"git {' '.join(args)}: {out.strip()[:300]}")
     return out
+
+
+def base_ref():
+    """The branch a change is measured against: VERIFY_BASE, else branch.<current>.verifyBase, else origin/develop."""
+    env = os.environ.get("VERIFY_BASE")
+    if env:
+        return env
+    try:
+        branch = git("branch", "--show-current").strip()
+        if branch:
+            return git("config", "--get", f"branch.{branch}.verifyBase").strip() or DEFAULT_BASE
+    except GitError:
+        pass
+    return DEFAULT_BASE
 
 
 def docker_up():
@@ -261,7 +275,7 @@ def code_fingerprint():
 
 def baseline():
     try:
-        return git("merge-base", BASE, "HEAD").strip()
+        return git("merge-base", base_ref(), "HEAD").strip()
     except GitError:
         return None
 
@@ -314,12 +328,23 @@ def hook(stdin_text=""):
     if fp == st.get("green_fp"):
         save_state(st)
         return allow()
+    need = needs_owner(data.get("last_assistant_message"))
+    if need:
+        save_state(st)
+        return allow(f"verify hook: the agent is waiting on you: {need} The change is NOT verified.")
     if active and st.get("blocks", 0) >= HOOK_MAX_BLOCKS:
         st["gave_up_fp"] = fp
         save_state(st)
         return allow(f"verify hook: gave up after {HOOK_MAX_BLOCKS} blocked stops this turn. The change is NOT verified.")
     # A new turn on a state we gave up on: check it again (it may have been a flake), but don't block on a failure.
     retry_only = not active and fp == st.get("gave_up_fp")
+
+    if active and st.get("fail_fp") == fp and st.get("fail_problem"):
+        # Same code as the failure Claude was just shown: don't rebuild and retest, repeat the result.
+        st["blocks"] = st.get("blocks", 0) + 1
+        save_state(st)
+        print(st["fail_problem"] + block_tail(st["blocks"], False), file=sys.stderr)
+        return 2
 
     res = check("quick", None, False, HOOK_TIMEOUTS)
     if res.verdict == "ERROR":
@@ -356,11 +381,32 @@ def hook(stdin_text=""):
     st["blocks"] = st.get("blocks", 0) + 1
     if ack:
         st["guard_ack"] = ack  # only once the findings are actually shown
+    else:
+        st["fail_fp"], st["fail_problem"] = fp, problem
     save_state(st)
-    tail = ("" if ack else " Fix it without weakening tests. If you can't, tell the user plainly what fails and why"
-            " instead of claiming it's done.")
-    print(problem + f"\n\nThe change is not verified (attempt {st['blocks']}/{HOOK_MAX_BLOCKS}).{tail}", file=sys.stderr)
+    print(problem + block_tail(st["blocks"], bool(ack)), file=sys.stderr)
     return 2
+
+
+NEEDS_OWNER = re.compile(r"^\s*\**NEEDS-OWNER:\**\s*(.+?)\s*$", re.MULTILINE)
+
+
+def needs_owner(message):
+    """The agent's own declaration that only the owner can unblock it (AGENTS.md: Agent loop rules)."""
+    if not message:
+        return None
+    if not isinstance(message, str):
+        message = json.dumps(message)
+    m = NEEDS_OWNER.search(message)
+    return m.group(1)[:300] if m else None
+
+
+def block_tail(blocks, guard_only):
+    tail = f"\n\nThe change is not verified (attempt {blocks}/{HOOK_MAX_BLOCKS})."
+    if not guard_only:
+        tail += (" Fix it without weakening tests. If only the owner can unblock it (an upload, a decision, access you"
+                 " don't have), stop and end your message with one line: NEEDS-OWNER: <exactly what you need>.")
+    return tail
 
 
 def main():
@@ -371,10 +417,16 @@ def main():
             pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tier", choices=["quick", "full"], default="full")
-    ap.add_argument("--base", default=BASE, help="git ref the change is measured against (full tier)")
+    ap.add_argument("--base", default=None, help="git ref the change is measured against (full tier; default: "
+                    "VERIFY_BASE, else git config branch.<name>.verifyBase, else origin/develop)")
     ap.add_argument("--no-replay", action="store_true", help="skip the synthetic replay (verdict becomes INCOMPLETE)")
     ap.add_argument("--hook", action="store_true", help="Claude Code Stop hook mode")
     a = ap.parse_args()
+    if not a.hook:
+        try:
+            a.base = a.base or base_ref()
+        except GitError:
+            a.base = DEFAULT_BASE
     if a.hook:
         return hook(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
     try:

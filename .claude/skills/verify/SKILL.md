@@ -38,10 +38,15 @@ python -I tools/agent/verify.py --tier quick         # build + tests without the
 
 ## Stop hook
 `.claude/settings.json` runs `verify.py --hook` when Claude stops:
-- It allows the stop instantly when no code file differs from `merge-base(origin/develop, HEAD)` (override the base with
-  the `VERIFY_BASE` env var), or when the exact code state already passed. The state is a fingerprint of every tracked
+- It allows the stop instantly when no code file differs from `merge-base(<base>, HEAD)` (base: `origin/develop`
+  unless overridden, see below), or when the exact code state already passed. The state is a fingerprint of every tracked
   and untracked code file, so commits, branch switches and fresh clones can't make unverified code look verified.
-- Otherwise it runs the quick tier. A failure blocks the stop and shows you the failures.
+- Otherwise it runs the quick tier. A failure blocks the stop and shows you the failures. Unchanged code isn't rebuilt
+  or retested within a turn: the same result is repeated.
+- If only the owner can unblock you, end your message with `NEEDS-OWNER: <what you need>` on its own line. The stop
+  is allowed, and the owner is told the change is NOT verified (AGENTS.md: Agent loop rules).
+- Stacked branch? Set its base once so the guard doesn't flag the parent PR's changes:
+  `git config branch.<branch>.verifyBase <parent-branch>` (or the `VERIFY_BASE` env var). `verify.py` uses it too.
 - Tests that pass while the suite got weaker (guard findings) block once per set of findings and ask for a justification.
 - At most 3 blocks per user turn. After that it allows the stop with a "NOT verified" warning. On a later turn the same
   failing state is re-checked once (a flake goes green) but never blocks again.

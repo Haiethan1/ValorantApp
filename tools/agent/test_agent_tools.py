@@ -247,7 +247,8 @@ class HookTests(unittest.TestCase):
         self.repo = Repo()
         self.v = load_verify()
         self.v.ROOT = self.repo.dir
-        self.v.BASE = "develop"
+        self.v.DEFAULT_BASE = "develop"
+        self.saved_env = os.environ.pop("VERIFY_BASE", None)
         self.calls = 0
         self.outcome = "PASS"
 
@@ -259,15 +260,17 @@ class HookTests(unittest.TestCase):
 
     def tearDown(self):
         self.repo.cleanup()
+        if self.saved_env is not None:
+            os.environ["VERIFY_BASE"] = self.saved_env
 
     def state(self):
         with open(self.v.state_path(), encoding="utf-8") as f:
             return json.load(f)
 
-    def stop(self, active=False):
+    def stop(self, active=False, message=None):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = self.v.hook(json.dumps({"stop_hook_active": active}))
+            code = self.v.hook(json.dumps({"stop_hook_active": active, "last_assistant_message": message}))
         self.out, self.err = out.getvalue(), err.getvalue()
         return code
 
@@ -311,12 +314,12 @@ class HookTests(unittest.TestCase):
         self.repo.write("ValorantApp/Broken.cs", "class Broken {")
         codes = [self.stop(active=i > 0) for i in range(4)]
         self.assertEqual(codes, [2, 2, 2, 0])
-        self.assertEqual(self.calls, 3)  # the 4th stop gives up without rerunning
+        self.assertEqual(self.calls, 1)  # unchanged code isn't retested within the turn; the 4th stop gives up
 
     def test_gave_up_state_still_failing_next_turn_rechecks_once_without_blocking(self):
         self.give_up()
         self.assertEqual(self.stop(active=False), 0)
-        self.assertEqual(self.calls, 4)
+        self.assertEqual(self.calls, 2)
         self.assertIn("NOT verified", self.out)
 
     def test_gave_up_state_that_was_a_flake_goes_green_next_turn(self):
@@ -324,7 +327,7 @@ class HookTests(unittest.TestCase):
         self.outcome = "PASS"
         self.assertEqual(self.stop(active=False), 0)
         self.assertEqual(self.stop(active=False), 0)
-        self.assertEqual(self.calls, 4)  # green is cached after the re-check
+        self.assertEqual(self.calls, 2)  # green is cached after the re-check
 
     def test_weakening_after_cap_is_shown_on_next_turn_not_silently_acked(self):
         self.give_up()
@@ -368,6 +371,47 @@ class HookTests(unittest.TestCase):
         finally:
             other.cleanup()
 
+    def test_needs_owner_line_allows_stop_without_checking(self):
+        self.repo.write("ValorantApp/Broken.cs", "class Broken {")
+        self.outcome = "FAIL"
+        msg = "I can't finish this.\n\nNEEDS-OWNER: upload the Miks and Hush emojis and send me the <:name:id> strings"
+        self.assertEqual(self.stop(message=msg), 0)
+        self.assertEqual(self.calls, 0)
+        self.assertIn("waiting on you: upload the Miks", self.out)
+        self.assertIn("NOT verified", self.out)
+        self.assertNotIn("green_fp", self.state())
+
+    def test_needs_owner_mentioned_mid_sentence_does_not_count(self):
+        self.repo.write("ValorantApp/Broken.cs", "class Broken {")
+        self.outcome = "FAIL"
+        self.assertEqual(self.stop(message="I could write NEEDS-OWNER: here but it's not its own line"), 2)
+        self.assertIn("NEEDS-OWNER: <exactly what you need>", self.err)
+
+    def test_same_failing_state_is_not_retested_within_a_turn(self):
+        self.repo.write("ValorantApp/Broken.cs", "class Broken {")
+        self.outcome = "FAIL"
+        self.assertEqual(self.stop(), 2)
+        self.assertEqual(self.stop(active=True), 2)
+        self.assertEqual(self.stop(active=True), 2)
+        self.assertEqual(self.calls, 1)
+        self.assertIn("attempt 3/3", self.err)
+        self.assertEqual(self.stop(active=True), 0)  # cap
+
+    def test_branch_verify_base_config_is_used(self):
+        self.v.DEFAULT_BASE = "no-such-ref"
+        sh(self.repo.dir, "git", "config", "branch.feature.verifyBase", "develop")
+        self.assertEqual(self.v.base_ref(), "develop")
+        self.assertEqual(self.stop(), 0)  # no code change vs develop: allowed without checking
+        self.assertEqual(self.calls, 0)
+
+    def test_verify_base_env_wins(self):
+        sh(self.repo.dir, "git", "config", "branch.feature.verifyBase", "develop")
+        os.environ["VERIFY_BASE"] = "other"
+        try:
+            self.assertEqual(self.v.base_ref(), "other")
+        finally:
+            del os.environ["VERIFY_BASE"]
+
     def test_zero_tests_is_not_a_pass(self):
         self.v.run = lambda *a, **k: (0, "")
         ok, counts, failures = self.v.tests(False, 10)
@@ -392,7 +436,7 @@ class HookTests(unittest.TestCase):
         self.assertEqual(self.stop(active=True), 0)
 
     def test_missing_base_still_checks(self):
-        self.v.BASE = "no-such-ref"
+        self.v.DEFAULT_BASE = "no-such-ref"
         self.repo.write("ValorantApp/Broken.cs", "class Broken {")
         self.outcome = "FAIL"
         self.assertEqual(self.stop(), 2)
