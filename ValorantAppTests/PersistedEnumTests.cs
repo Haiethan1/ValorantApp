@@ -64,7 +64,9 @@ namespace ValorantAppTests
                 { "Vyse", 25 },
                 { "Tejo", 26 },
                 { "Waylay", 27 },
-                { "Veto", 28 }
+                { "Veto", 28 },
+                { "Miks", 29 },
+                { "Hush", 30 }
             };
 
             AssertEnumValues<Agents>(expected);

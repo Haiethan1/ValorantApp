@@ -13,6 +13,8 @@ namespace ValorantAppTests
         [DataRow("Jett", Agents.Jett)]
         [DataRow("KAY/O", Agents.Kayo)]
         [DataRow("kay/o", Agents.Kayo)]
+        [DataRow("Miks", Agents.Miks)]
+        [DataRow("Hush", Agents.Hush)]
         [DataRow("Kayo", Agents.Unknown)] // Description is "KAY/O", so member name does not match
         [DataRow("Unknown", Agents.Unknown)]
         [DataRow("NotAnAgent", Agents.Unknown)]
@@ -36,6 +38,9 @@ namespace ValorantAppTests
         [DataRow("Ascent", Maps.Ascent)]
         [DataRow("Bind", Maps.Bind)]
         [DataRow("Corrode", Maps.Corrode)]
+        [DataRow("Summit", Maps.Summit)]
+        [DataRow("Drift", Maps.Drift)]
+        [DataRow("Glitch", Maps.Glitch)]
         [DataRow("ascent", Maps.Unknown)] // Exact case-sensitive match in switch
         [DataRow("BIND", Maps.Unknown)]
         [DataRow("InvalidMap", Maps.Unknown)]
@@ -49,6 +54,9 @@ namespace ValorantAppTests
         [DataTestMethod]
         [DataRow(Maps.Ascent, "Ascent")]
         [DataRow(Maps.Bind, "Bind")]
+        [DataRow(Maps.Summit, "Summit")]
+        [DataRow(Maps.Drift, "Drift")]
+        [DataRow(Maps.Glitch, "Glitch")]
         [DataRow(Maps.Unknown, "")]
         public void StringFromMap_ReturnsExpected(Maps map, string expected)
         {
