@@ -327,7 +327,6 @@ namespace ValorantAppTests
         /// Production code in BaseValorantProgram.SendReport chunks strictly by 20 fields without checking total character length.
         /// </summary>
         [TestMethod]
-        [Ignore("Violates Discord 6000 total characters limit: Page 1 with 20 worst-case emoji fields reaches 6237+ chars (BaseValorantProgram.SendReport)")]
         public async Task DailyReport_30TrackedUsers_WorstCaseEmojis_ExceedsTotalLengthLimit()
         {
             var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 11, 30, 0, TimeSpan.Zero));

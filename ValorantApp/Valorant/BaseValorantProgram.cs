@@ -1054,6 +1054,15 @@ namespace ValorantApp.Valorant
             return embedFieldBuildersPuuid;
         }
 
+        // Discord caps an embed at 6000 total characters; keep a margin below it.
+        private const int MaxEmbedTotalLength = 5900;
+
+        private static EmbedBuilder NewReportEmbed(string title, string description, int pageNumber) =>
+            new EmbedBuilder()
+                .WithTitle($"{title} - Page {pageNumber}")
+                .WithDescription(description)
+                .WithColor(Color.DarkBlue);
+
         /// <summary>
         /// Sends a message to all users
         /// Embeds cap at 25 fields. If there are more than 20, create a new embed (or page with pagination)
@@ -1074,33 +1083,25 @@ namespace ValorantApp.Valorant
                     .Select(x => x.Value.Item2)
                     .ToList();
 
-                    int fieldCount = 0;
                     int pageNumber = 1;
-                    EmbedBuilder embed = new EmbedBuilder()
-                        .WithTitle($"{title} - Page {pageNumber}")
-                        .WithDescription(description)
-                        .WithColor(Color.DarkBlue);
+                    EmbedBuilder embed = NewReportEmbed(title, description, pageNumber);
 
                     foreach (EmbedFieldBuilder field in fieldByChannels)
                     {
-                        embed.AddField(field);
-                        fieldCount++;
-
-                        // Check if we have reached 20 fields
-                        if (fieldCount % 20 == 0 || fieldCount == fieldByChannels.Count)
+                        // Start a new page at 20 fields, or when this field would push the embed past Discord's total character cap
+                        int fieldLength = (field.Name?.Length ?? 0) + (field.Value?.ToString()?.Length ?? 0);
+                        if (embed.Fields.Count > 0 && (embed.Fields.Count >= 20 || embed.Length + fieldLength > MaxEmbedTotalLength))
                         {
                             await _notifier.SendEmbedAsync(channelId, null, embed);
-
-                            // Re-initialize the embed for the next page if there are more fields
-                            if (fieldCount < fieldByChannels.Count)
-                            {
-                                pageNumber++;
-                                embed = new EmbedBuilder()
-                                    .WithTitle($"{title} - Page {pageNumber}")
-                                    .WithDescription(description)
-                                    .WithColor(Color.DarkBlue);
-                            }
+                            pageNumber++;
+                            embed = NewReportEmbed(title, description, pageNumber);
                         }
+                        embed.AddField(field);
+                    }
+
+                    if (embed.Fields.Count > 0)
+                    {
+                        await _notifier.SendEmbedAsync(channelId, null, embed);
                     }
                 }
                 catch (Exception ex)
