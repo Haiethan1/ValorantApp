@@ -287,14 +287,7 @@ namespace ValorantApp.Valorant
                         continue;
                     }
 
-                    if (sortedByMatchAndChannel.Count == 1)
-                    {
-                        await SendSingleMatch(sortedByMatchAndChannel.First(), channelId);
-                    }
-                    else
-                    {
-                        await SendMultipleInMatch(sortedByMatchAndChannel, channelId);
-                    }
+                    await SendMatchRecap(sortedByMatchAndChannel, channelId);
                 }
             }
 
@@ -725,55 +718,36 @@ namespace ValorantApp.Valorant
 
         #region Check Matches - Helpers Discord Message
 
-        private async Task<bool> SendSingleMatch(BaseValorantMatch baseValorantMatch, ulong channelId)
+        /// <summary>
+        /// Sends one recap embed for a match to a channel. Handles one or many tracked users: each user gets a player field.
+        /// Thumbnail is the agent for a single user and the map for several.
+        /// </summary>
+        private async Task<bool> SendMatchRecap(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
         {
-            if (baseValorantMatch == null)
+            if (baseValorantMatches == null || baseValorantMatches.Count == 0)
             {
                 Logger.LogWarning($"{nameof(SendScheduledMessage)}: Match stats or channel is null, stopping send.");
                 return false;
             }
 
-            Logger.LogInformation($"{nameof(SendScheduledMessage)}: Single user in match");
-            baseValorantMatch.LogMatch();
+            bool isSingleUser = baseValorantMatches.Count == 1;
+            Logger.LogInformation($"{nameof(SendScheduledMessage)}: {(isSingleUser ? "Single user" : "Multiple users")} in match");
 
-            string userUpdated = $"<@{baseValorantMatch.UserInfo.Disc_id}>";
-            MatchStats stats = baseValorantMatch.MatchStats;
-            Matches matches = baseValorantMatch.Matches;
-
-            EmbedBuilder embed = new EmbedBuilder()
-                .WithThumbnailUrl($"{AgentsExtension.AgentFromString(stats.Character).ImageURLFromAgent()}")
-                .WithTitle($"{ModesExtension.ModeFromString(matches.Mode.Safe().ToLower()).StringFromMode()} - {matches.Map.Safe()}");
-
-            SetUpPlayerField(embed, stats, matches, baseValorantMatch.UserInfo);
-            SetUpMatchInfo(embed, stats, matches);
-
-            Logger.LogInformation($"{nameof(SendScheduledMessage)}: Successfully sending user data for {baseValorantMatch.UserInfo.Val_username}#{baseValorantMatch.UserInfo.Val_tagname}");
-            await _notifier.SendEmbedAsync(channelId, userUpdated, embed);
-
-            return true;
-        }
-
-        private async Task<bool> SendMultipleInMatch(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
-        {
-            if (baseValorantMatches == null)
-            {
-                Logger.LogWarning($"{nameof(SendScheduledMessage)}: Match stats or channel is null, stopping send.");
-                return false;
-            }
-
-            Logger.LogInformation($"{nameof(SendScheduledMessage)}: Multiple users in match");
-
-            string userUpdated = "";
             MatchStats setupMatchStats = baseValorantMatches.First().MatchStats;
             Matches setupMatches = baseValorantMatches.First().Matches;
 
+            string thumbnailUrl = isSingleUser
+                ? $"{AgentsExtension.AgentFromString(setupMatchStats.Character).ImageURLFromAgent()}"
+                : MapsExtension.MapFromString(setupMatches.Map.Safe()).ImageUrlFromMap();
+
             EmbedBuilder embed = new EmbedBuilder()
-                .WithThumbnailUrl(MapsExtension.MapFromString(setupMatches.Map.Safe()).ImageUrlFromMap())
+                .WithThumbnailUrl(thumbnailUrl)
                 .WithTitle($"{ModesExtension.ModeFromString(setupMatches.Mode.Safe().ToLower()).StringFromMode()} - {setupMatches.Map.Safe()}");
 
+            string userUpdated = "";
             foreach (BaseValorantMatch match in baseValorantMatches)
             {
-                userUpdated += $"<@{match.UserInfo.Disc_id}> ";
+                userUpdated += isSingleUser ? $"<@{match.UserInfo.Disc_id}>" : $"<@{match.UserInfo.Disc_id}> ";
 
                 match.LogMatch();
 
@@ -782,7 +756,9 @@ namespace ValorantApp.Valorant
 
             SetUpMatchInfo(embed, setupMatchStats, setupMatches);
 
-            Logger.LogInformation($"{nameof(SendScheduledMessage)}: Successfully sending users data for match id {setupMatches.Match_Id}");
+            Logger.LogInformation(isSingleUser
+                ? $"{nameof(SendScheduledMessage)}: Successfully sending user data for {baseValorantMatches[0].UserInfo.Val_username}#{baseValorantMatches[0].UserInfo.Val_tagname}"
+                : $"{nameof(SendScheduledMessage)}: Successfully sending users data for match id {setupMatches.Match_Id}");
             await _notifier.SendEmbedAsync(channelId, userUpdated, embed);
 
             return true;
