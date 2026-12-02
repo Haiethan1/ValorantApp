@@ -32,6 +32,9 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - name: Agent tool regression tests (tools/agent)
+        run: python3 -I -m unittest discover -s tools/agent -p "test_*.py" -v
+
       - name: Restore
         run: dotnet restore ValorantApp.sln
 
@@ -121,9 +124,9 @@ jobs:
           name: coverage-report
           path: ./TestResults/**/coverage.cobertura.xml
 
-  # Agent tooling: regression tests for tools/agent, then the test-weakening guard (flags removed/rewritten assertions,
-  # new [Ignore]s, deleted tests, re-approved snapshots). The guard warns only; a reviewer decides whether each finding
-  # is intended.
+  # Test-weakening guard (tools/agent/check_test_weakening.py): flags removed/rewritten assertions, new [Ignore]s,
+  # deleted tests and re-approved snapshots. Warns only; a reviewer decides whether each finding is intended.
+  # (Its own regression tests run in build-and-test.)
   test-guard:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -132,9 +135,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Agent tool regression tests
-        run: python3 -I -m unittest discover -s tools/agent -p "test_*.py" -v
 
       - name: Test-weakening guard
         run: python3 -I tools/agent/check_test_weakening.py --base "origin/${{ github.base_ref }}" --head HEAD --ci

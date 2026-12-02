@@ -36,12 +36,13 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 GUARD = os.path.join(HERE, "check_test_weakening.py")
 BASE = os.environ.get("VERIFY_BASE", "origin/develop")
 SLN = "ValorantApp.sln"
-CODE = re.compile(r"^(ValorantApp|ValorantAppTests)/.*\.(cs|csproj|json|config|sql|props|targets)$"
-                  r"|^ValorantApp\.sln$|^db/|^Directory\.(Build|Packages)\.(props|targets)$")
+CODE = re.compile(r"^(ValorantApp|ValorantAppTests)/.*\.(cs|csproj|json|config|sql|props|targets|resx)$"
+                  r"|^ValorantApp\.sln$|^db/|^Directory\.(Build|Packages)\.(props|targets)$"
+                  r"|^(global\.json|[Nn]u[Gg]et\.[Cc]onfig|\.editorconfig)$", re.IGNORECASE)
 APP = re.compile(r"^ValorantApp/.*\.(cs|csproj|config)$")
 HOOK_MAX_BLOCKS = 3
 CLI_TIMEOUTS = {"build": 900, "test": 1500}
-HOOK_TIMEOUTS = {"build": 270, "test": 270}  # + guard 30 s: stays under the hook's 600 s limit in .claude/settings.json
+HOOK_TIMEOUTS = {"build": 240, "test": 240}  # + guard 30 s + git: stays under the hook's 600 s limit (.claude/settings.json)
 
 Result = collections.namedtuple("Result", "verdict rows notes findings")
 
@@ -104,9 +105,9 @@ def tests(include_sqlserver, timeout):
                     msg = r.find(".//t:Message", ns)
                     first = (msg.text or "").strip().splitlines()[0][:300] if msg is not None and msg.text else ""
                     failures.append(f"{r.get('testName')}: {first}")
-        ok = code == 0 and not failures
+        ok = code == 0 and not failures and counts.get("total", 0) > 0
         if not ok and not failures:
-            failures = out.splitlines()[-15:]
+            failures = (["No test results (0 tests ran or no results file)."] if code == 0 else []) + out.splitlines()[-15:]
         return ok, counts, failures
     finally:
         shutil.rmtree(res_dir, ignore_errors=True)
@@ -308,17 +309,21 @@ def hook(stdin_text=""):
             return allow()
         fp = code_fingerprint()
     except GitError as e:
-        return allow(f"verify hook: git error, change NOT verified ({e})")
+        # Can't tell what changed, and can't keep a block counter: report instead of blocking forever.
+        return allow(f"verify hook: git error, the change is NOT verified ({e})")
     if fp == st.get("green_fp"):
         save_state(st)
         return allow()
-    if not active and fp == st.get("gave_up_fp"):
+    if active and st.get("blocks", 0) >= HOOK_MAX_BLOCKS:
+        st["gave_up_fp"] = fp
         save_state(st)
-        return allow("verify hook: this code state still fails verification (gave up blocking earlier). NOT verified.")
+        return allow(f"verify hook: gave up after {HOOK_MAX_BLOCKS} blocked stops this turn. The change is NOT verified.")
+    # A new turn on a state we gave up on: check it again (it may have been a flake), but don't block on a failure.
+    retry_only = not active and fp == st.get("gave_up_fp")
 
     res = check("quick", None, False, HOOK_TIMEOUTS)
     if res.verdict == "ERROR":
-        return allow("verify hook: " + "; ".join(res.notes) + " Change NOT verified.")
+        return allow("verify hook: " + "; ".join(res.notes) + " The change is NOT verified.")
     problem, ack = None, None
     if res.verdict == "PASS":
         if base is not None:
@@ -334,6 +339,8 @@ def hook(stdin_text=""):
                                "\nIf each one is intended (the issue asks for the behavior change, or a known bug is"
                                " quarantined with an issue link), say so explicitly in your final message and the PR"
                                " description, then stop again. Otherwise restore them. (AGENTS.md: Agent loop rules)")
+            else:
+                st.pop("guard_ack", None)  # a later re-weakening must be shown again
         if problem is None:
             st.update({"green_fp": fp, "blocks": 0})
             st.pop("gave_up_fp", None)
@@ -341,14 +348,14 @@ def hook(stdin_text=""):
             return allow()
     else:
         problem = render("quick", None, res)
-    if ack:
-        st["guard_ack"] = ack
-    if st.get("blocks", 0) >= HOOK_MAX_BLOCKS:
-        st["gave_up_fp"] = fp
-        save_state(st)
-        return allow(f"verify hook: still failing after {HOOK_MAX_BLOCKS} attempts this turn; stop allowed. "
-                     "The change is NOT verified.")
+        if retry_only:
+            save_state(st)
+            first = next((l for l in problem.splitlines() if l.startswith("- ") and "Failing" not in l), "")
+            return allow("verify hook: this code state still fails verification (re-checked once, not blocking). "
+                         "The change is NOT verified. " + first)
     st["blocks"] = st.get("blocks", 0) + 1
+    if ack:
+        st["guard_ack"] = ack  # only once the findings are actually shown
     save_state(st)
     tail = ("" if ack else " Fix it without weakening tests. If you can't, tell the user plainly what fails and why"
             " instead of claiming it's done.")
@@ -370,7 +377,11 @@ def main():
     a = ap.parse_args()
     if a.hook:
         return hook(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
-    res = check(a.tier, a.base, not a.no_replay, CLI_TIMEOUTS)
+    try:
+        res = check(a.tier, a.base, not a.no_replay, CLI_TIMEOUTS)
+    except GitError as e:
+        print(f"### Verification: ERROR\n\ngit error: {e}")
+        return EXIT["ERROR"]
     print(render(a.tier, a.base, res))
     return EXIT[res.verdict]
 

@@ -28,9 +28,10 @@ import sys
 TESTS = "ValorantAppTests"
 SNAPSHOTS = TESTS + "/Snapshots/"
 ASSERT = re.compile(r"\b(Assert|CollectionAssert|StringAssert)\.\w+|\.Verify\(|\.Should\(")
-IGNORE = re.compile(r"[\[,]\s*(?:[\w.]+\.)?Ignore(?:Attribute)?\b")
+# Attribute names may follow "[" or "," or start a continuation line of a multi-line attribute list.
+IGNORE = re.compile(r"(?:^|[\[,])\s*(?:[\w.:]+\.)?Ignore(?:Attribute)?\s*(?:[\](,]|$)")
 INCONCLUSIVE = re.compile(r"\bAssert\.Inconclusive\(")
-TEST_ATTR = re.compile(r"[\[,]\s*(?:[\w.]+\.)?(?:TestMethod|DataTestMethod|DataRow)(?:Attribute)?\b")
+TEST_ATTR = re.compile(r"(?:^|[\[,])\s*(?:[\w.:]+\.)?(?:TestMethod|DataTestMethod|DataRow)(?:Attribute)?\s*(?=[\](,]|$)")
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 TICK = chr(96)
 
@@ -110,19 +111,21 @@ def scan(root, base, head="WORKTREE"):
     findings, snapshots_added, deleted = [], [], set()
     for status_line in git(root, "diff", "--name-status", *common, *rng, "--", TESTS).splitlines():
         parts = status_line.split("\t")
-        status, path = parts[0], parts[-1]
-        if path.startswith(SNAPSHOTS):
+        status, old, new = parts[0], parts[1], parts[-1]
+        if old.startswith(SNAPSHOTS) or new.startswith(SNAPSHOTS):
             if status == "A":
-                snapshots_added.append(path)
+                snapshots_added.append(new)
             elif status == "D":
-                findings.append({"file": path, "line": 0, "kind": "snapshot deleted", "code": ""})
+                findings.append({"file": old, "line": 0, "kind": "snapshot deleted", "code": ""})
+            elif status.startswith("R") and not new.startswith(SNAPSHOTS):
+                findings.append({"file": old, "line": 0, "kind": "snapshot moved out of Snapshots/ (deleted)", "code": ""})
             elif status.startswith("M") or (status.startswith("R") and status != "R100"):
-                findings.append({"file": path, "line": 0, "kind": "snapshot re-approved (changed)", "code": ""})
-        elif status == "D" and path.endswith(".cs"):
-            deleted.add(path)
+                findings.append({"file": new, "line": 0, "kind": "snapshot re-approved (changed)", "code": ""})
+        elif status == "D" and old.endswith(".cs"):
+            deleted.add(old)
     files = {p: f for p, f in parse_diff(git(root, "diff", "-U0", *common, *rng, "--", TESTS)).items()
              if p.endswith(".cs")}
-    if head == "WORKTREE":  # new files an agent hasn't staged yet count as added lines
+    if head == "WORKTREE":  # files an agent hasn't staged yet (new files, plain mv targets) count as added lines
         for p in git(root, "ls-files", "--others", "--exclude-standard", "--", TESTS).splitlines():
             if p.startswith(SNAPSHOTS):
                 snapshots_added.append(p)
@@ -132,30 +135,26 @@ def scan(root, base, head="WORKTREE"):
                         lines = fh.read().splitlines()
                 except OSError:
                     continue
-                files[p] = {"removed": [], "added": [(i + 1, t) for i, t in enumerate(lines)]}
-
-    for p in sorted(deleted):
-        f = files.get(p, {"removed": []})
-        na = sum(1 for _, t in f["removed"] if ASSERT.search(t) and not is_comment(t))
-        nt = sum(len(TEST_ATTR.findall(t)) for _, t in f["removed"] if not is_comment(t))
-        findings.append({"file": p, "line": 0, "kind": f"test file deleted ({nt} tests/rows, {na} assertions)", "code": ""})
+                files.setdefault(p, {"removed": [], "added": []})["added"] += [(i + 1, t) for i, t in enumerate(lines)]
+                deleted.discard(p)  # deleted from the index but recreated: treat as modified
 
     def live(t, rx):
         return rx.search(t) and not is_comment(t)
 
+    # Match across the whole change with counts, so moved/renamed assertions and tests cancel out.
     added_asserts = collections.Counter(norm(t) for f in files.values() for _, t in f["added"] if live(t, ASSERT))
     removed_skips = collections.Counter(norm(t) for f in files.values() for _, t in f["removed"]
                                         if live(t, IGNORE) or live(t, INCONCLUSIVE))
-    rm_tests = collections.Counter()
-    add_tests = 0
+    rm_tests, add_tests = collections.Counter(), 0
+    lost_in_deleted = collections.Counter()
     for p, f in sorted(files.items()):
-        if p in deleted:
-            continue
         for ln, t in f["removed"]:
             if live(t, ASSERT):
                 k = norm(t)
                 if added_asserts[k] > 0:
                     added_asserts[k] -= 1
+                elif p in deleted:
+                    lost_in_deleted[p] += 1
                 else:
                     findings.append({"file": p, "line": ln, "kind": "assertion removed or rewritten (old line)",
                                      "code": t.strip()})
@@ -171,6 +170,10 @@ def scan(root, base, head="WORKTREE"):
                 else:
                     kind = "[Ignore] added" if IGNORE.search(t) else "Assert.Inconclusive added"
                     findings.append({"file": p, "line": ln, "kind": kind, "code": t.strip()})
+    for p in sorted(deleted):
+        if lost_in_deleted[p]:
+            findings.append({"file": p, "line": 0, "code": "",
+                             "kind": f"test file deleted ({lost_in_deleted[p]} assertions not re-added elsewhere)"})
     net = sum(rm_tests.values()) - add_tests
     if net > 0:
         where = ", ".join(p for p, c in rm_tests.items() if c)

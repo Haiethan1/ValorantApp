@@ -155,14 +155,40 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(self.kinds(self.repo.guard()[1]), ["[Ignore] added"])
 
     def test_one_of_two_identical_assertions_removed_is_flagged(self):
-        self.repo.replace("ValorantAppTests/FooTests.cs", "            Assert.IsTrue(true);\n", "")
+        # Two identical assertions removed, one re-added elsewhere: a set-based match would see "still there".
+        self.repo.replace("ValorantAppTests/FooTests.cs", "            Assert.IsTrue(true);\n            Assert.IsTrue(true);\n", "")
+        self.repo.write("ValorantAppTests/OtherTests.cs", "class O { void M() {\n Assert.IsTrue(true);\n } }\n")
         self.assertEqual(len(self.repo.guard()[1]), 1)
+
+    def test_multiline_attribute_ignore_is_flagged(self):
+        self.repo.replace("ValorantAppTests/FooTests.cs", "[TestMethod]\n        public void Two",
+                          "[TestMethod,\n         Ignore(\"later\")]\n        public void Two")
+        self.assertEqual(self.kinds(self.repo.guard()[1]), ["[Ignore] added"])
+
+    def test_global_qualified_ignore_is_flagged(self):
+        self.repo.replace("ValorantAppTests/FooTests.cs", "[TestMethod]\n        public void Two",
+                          "[TestMethod]\n        [global::Microsoft.VisualStudio.TestTools.UnitTesting.Ignore]\n        public void Two")
+        self.assertEqual(self.kinds(self.repo.guard()[1]), ["[Ignore] added"])
+
+    def test_plain_unstaged_rename_is_not_flagged(self):
+        os.rename(self.repo.path("ValorantAppTests/FooTests.cs"), self.repo.path("ValorantAppTests/BarTests.cs"))
+        self.assertEqual(self.repo.guard(), (0, []))
+
+    def test_git_rm_then_recreated_with_ignore_is_flagged(self):
+        sh(self.repo.dir, "git", "rm", "-q", "ValorantAppTests/FooTests.cs")
+        self.repo.write("ValorantAppTests/FooTests.cs", TEST_FILE.replace(
+            "[TestMethod]\n        public void Two", "[TestMethod, Ignore]\n        public void Two"))
+        self.assertEqual(self.kinds(self.repo.guard()[1]), ["[Ignore] added"])
+
+    def test_snapshot_moved_out_of_snapshots_is_flagged(self):
+        os.makedirs(self.repo.path("ValorantAppTests/Old"), exist_ok=True)
+        sh(self.repo.dir, "git", "mv", "ValorantAppTests/Snapshots/daily.approved.json", "ValorantAppTests/Old/daily.json")
+        self.assertEqual(self.kinds(self.repo.guard()[1]), ["snapshot moved out of Snapshots/ (deleted)"])
 
     def test_deleted_test_file_is_one_finding(self):
         os.remove(self.repo.path("ValorantAppTests/FooTests.cs"))
-        f = self.repo.guard()[1]
-        self.assertEqual(len(f), 1)
-        self.assertTrue(f[0]["kind"].startswith("test file deleted (2 tests/rows, 4 assertions)"), f[0]["kind"])
+        self.assertEqual(self.kinds(self.repo.guard()[1]),
+                         ["2 test method(s)/data row(s) net removed", "test file deleted (4 assertions not re-added elsewhere)"])
 
     def test_removed_test_method_is_flagged(self):
         text = self.repo.read("ValorantAppTests/FooTests.cs")
@@ -234,6 +260,10 @@ class HookTests(unittest.TestCase):
     def tearDown(self):
         self.repo.cleanup()
 
+    def state(self):
+        with open(self.v.state_path(), encoding="utf-8") as f:
+            return json.load(f)
+
     def stop(self, active=False):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -276,15 +306,73 @@ class HookTests(unittest.TestCase):
         self.assertEqual(codes, [2, 2, 2, 0, 0])
         self.assertIn("NOT verified", self.out)
 
-    def test_gave_up_state_is_not_rerun_on_next_turn(self):
+    def give_up(self):
         self.outcome = "FAIL"
         self.repo.write("ValorantApp/Broken.cs", "class Broken {")
-        for i in range(4):
-            self.stop(active=i > 0)
-        calls = self.calls
+        codes = [self.stop(active=i > 0) for i in range(4)]
+        self.assertEqual(codes, [2, 2, 2, 0])
+        self.assertEqual(self.calls, 3)  # the 4th stop gives up without rerunning
+
+    def test_gave_up_state_still_failing_next_turn_rechecks_once_without_blocking(self):
+        self.give_up()
         self.assertEqual(self.stop(active=False), 0)
-        self.assertEqual(self.calls, calls)
+        self.assertEqual(self.calls, 4)
         self.assertIn("NOT verified", self.out)
+
+    def test_gave_up_state_that_was_a_flake_goes_green_next_turn(self):
+        self.give_up()
+        self.outcome = "PASS"
+        self.assertEqual(self.stop(active=False), 0)
+        self.assertEqual(self.stop(active=False), 0)
+        self.assertEqual(self.calls, 4)  # green is cached after the re-check
+
+    def test_weakening_after_cap_is_shown_on_next_turn_not_silently_acked(self):
+        self.give_up()
+        self.repo.replace("ValorantAppTests/FooTests.cs", "[TestMethod]\n        public void Two",
+                          "[TestMethod, Ignore]\n        public void Two")
+        self.outcome = "PASS"
+        self.assertEqual(self.stop(active=True), 0)  # still capped this turn, nothing acked
+        self.assertNotIn("guard_ack", self.state())
+        self.assertEqual(self.stop(active=False), 2)
+        self.assertIn("weakens the test suite", self.err)
+        self.assertEqual(self.stop(active=True), 0)
+
+    def test_reweakening_after_revert_blocks_again(self):
+        original = self.repo.read("ValorantAppTests/FooTests.cs")
+        weak = original.replace("[TestMethod]\n        public void Two", "[TestMethod, Ignore]\n        public void Two")
+        self.repo.write("ValorantAppTests/FooTests.cs", weak)
+        self.assertEqual(self.stop(), 2)
+        self.assertEqual(self.stop(active=True), 0)
+        self.repo.write("ValorantAppTests/FooTests.cs", original + "// touched\n")
+        self.assertEqual(self.stop(), 0)
+        self.repo.write("ValorantAppTests/FooTests.cs", weak)
+        self.assertEqual(self.stop(), 2)
+
+    def test_guard_error_blocks(self):
+        self.repo.write("ValorantApp/New.cs", "class New {}")
+        self.v.guard = lambda base, timeout=30: ("error", "boom")
+        self.assertEqual(self.stop(), 2)
+        self.assertIn("guard failed to run", self.err)
+
+    def test_cwd_selects_the_worktree_being_edited(self):
+        other = Repo()
+        try:
+            other.write("tools/agent/verify.py", "# marker\n")
+            other.write("ValorantApp/Broken.cs", "class Broken {")
+            self.outcome = "FAIL"
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = self.v.hook(json.dumps({"stop_hook_active": False, "cwd": other.path("ValorantApp")}))
+            self.assertEqual(code, 2)
+            self.assertEqual(os.path.normcase(os.path.realpath(self.v.ROOT)), os.path.normcase(os.path.realpath(other.dir)))
+        finally:
+            other.cleanup()
+
+    def test_zero_tests_is_not_a_pass(self):
+        self.v.run = lambda *a, **k: (0, "")
+        ok, counts, failures = self.v.tests(False, 10)
+        self.assertFalse(ok)
+        self.assertIn("No test results", failures[0])
 
     def test_new_turn_resets_block_counter(self):
         self.outcome = "FAIL"

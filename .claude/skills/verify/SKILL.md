@@ -43,8 +43,8 @@ python -I tools/agent/verify.py --tier quick         # build + tests without the
   and untracked code file, so commits, branch switches and fresh clones can't make unverified code look verified.
 - Otherwise it runs the quick tier. A failure blocks the stop and shows you the failures.
 - Tests that pass while the suite got weaker (guard findings) block once per set of findings and ask for a justification.
-- At most 3 blocks per user turn. After that it allows the stop with a "NOT verified" warning, and later turns don't
-  rerun that same failing state.
+- At most 3 blocks per user turn. After that it allows the stop with a "NOT verified" warning. On a later turn the same
+  failing state is re-checked once (a flake goes green) but never blocks again.
 - Build and test time limits stay under the hook's 600 s budget. A timeout counts as a failure.
 - State lives in the worktree's git dir (`verify-hook.json`). Delete it to reset.
 - Regression tests for the hook and the guard: `python -I -m unittest discover -s tools/agent -p "test_*.py"` (CI runs them).
