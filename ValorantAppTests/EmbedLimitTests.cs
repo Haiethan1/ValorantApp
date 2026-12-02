@@ -321,14 +321,14 @@ namespace ValorantAppTests
         }
 
         /// <summary>
-        /// (a) Worst-case daily report where 20 tracked users have high play time (>25% of window)
-        /// and high legshot ratio (>=20%), triggering both TouchGrass and ToeShooter animated emojis.
-        /// When 20 such fields are placed in a single embed, total character length exceeds Discord's 6000-char limit.
-        /// Production code in BaseValorantProgram.SendReport chunks strictly by 20 fields without checking total character length.
+        /// (a) Worst-case daily report: 30 tracked users with high play time and high legshot ratio, so every
+        /// field carries both TouchGrass and ToeShooter animated emojis. Verifies the end-to-end report posts
+        /// every field exactly once across ordered, titled pages that each respect Discord's limits.
+        /// (With the current emoji set 20 such fields come to ~5300 chars, so this does not force a length split;
+        /// see <see cref="BuildReportPages_FieldsOverTotalLength_SplitOnLengthWithoutDroppingFields"/> for that.)
         /// </summary>
         [TestMethod]
-        [Ignore("Violates Discord 6000 total characters limit: Page 1 with 20 worst-case emoji fields reaches 6237+ chars (BaseValorantProgram.SendReport)")]
-        public async Task DailyReport_30TrackedUsers_WorstCaseEmojis_ExceedsTotalLengthLimit()
+        public async Task DailyReport_30TrackedUsers_WorstCaseEmojis_PostsEveryFieldOnceWithinLimits()
         {
             var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 11, 30, 0, TimeSpan.Zero));
             DateTime matchTime = new(2026, 11, 23, 5, 0, 0, DateTimeKind.Utc);
@@ -374,11 +374,16 @@ namespace ValorantAppTests
 
                 await program.RunDailyCheckAsync();
 
-                Assert.AreEqual(2, notifier.Sent.Count);
-                foreach (var sent in notifier.Sent)
+                Assert.IsTrue(notifier.Sent.Count >= 2, "Worst-case report must span multiple pages");
+                for (int i = 0; i < notifier.Sent.Count; i++)
                 {
-                    AssertDiscordEmbedLimits(sent.Embed);
+                    Assert.AreEqual($"Daily Report Summary - Page {i + 1}", notifier.Sent[i].Embed.Title);
+                    AssertDiscordEmbedLimits(notifier.Sent[i].Embed);
                 }
+
+                var allFields = notifier.Sent.SelectMany(x => x.Embed.Fields).ToList();
+                Assert.AreEqual(30, allFields.Count, "Every tracked user's field must be posted exactly once");
+                Assert.AreEqual(30, allFields.Select(f => f.Name).Distinct().Count(), "No field may be duplicated at a page boundary");
             }
             finally
             {
@@ -388,6 +393,34 @@ namespace ValorantAppTests
                     CleanTrackedUser(user.Puuid, user.DiscordId, user.ChannelId);
                 }
             }
+        }
+
+        /// <summary>
+        /// Regression for #142: 20 fields of ~600 chars (~12000 total) must be split by total length, not just by the
+        /// 20-field count. Verifies page 1 has fewer than 20 fields, no field is dropped or duplicated at a page
+        /// boundary, pages are titled in order, and every page respects Discord's limits.
+        /// </summary>
+        [TestMethod]
+        public void BuildReportPages_FieldsOverTotalLength_SplitOnLengthWithoutDroppingFields()
+        {
+            var fields = Enumerable.Range(1, 25)
+                .Select(i => new EmbedFieldBuilder().WithName($"User{i:D2}").WithValue(new string('x', 600)))
+                .ToList();
+
+            var pages = BaseValorantProgram.BuildReportPages("Daily Report Summary", "desc", fields);
+
+            Assert.IsTrue(pages.Count >= 3, $"Expected a length-based split, got {pages.Count} pages");
+            Assert.IsTrue(pages[0].Fields.Count < 20, $"Page 1 has {pages[0].Fields.Count} fields; it should split on length before 20");
+            for (int i = 0; i < pages.Count; i++)
+            {
+                Assert.AreEqual($"Daily Report Summary - Page {i + 1}", pages[i].Title);
+                AssertDiscordEmbedLimits(pages[i].Build());
+            }
+
+            CollectionAssert.AreEqual(
+                fields.Select(f => f.Name).ToList(),
+                pages.SelectMany(p => p.Fields).Select(f => f.Name).ToList(),
+                "Every field must appear exactly once, in order");
         }
 
         /// <summary>
