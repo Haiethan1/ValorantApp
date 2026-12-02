@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
 using ValorantApp.GenericExtensions;
+using ValorantApp.GenericUtils;
 using ValorantApp.HenrikJson;
 using ValorantApp.Valorant.Enums;
 using ValorantApp.Valorant.Helpers;
@@ -13,25 +14,37 @@ namespace ValorantApp.Valorant
 {
     public class BaseValorantProgram
     {
-        // TODO add a db lock.
         private static readonly object DbLock = new object();
 
         private readonly IHttpClientFactory _httpClientFactory;
+        private readonly DiscordSocketClient _client;
+        private readonly ILogger<BaseValorantProgram> Logger;
 
-        public BaseValorantProgram(IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger)
+        public BaseValorantProgram(DiscordSocketClient client, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger)
         {
-            // initialize users here to something? maybe create all users??
             Users = new();
+            QueueUsers = new();
             _httpClientFactory = httpClientFactory;
+            _client = client;
             Logger = logger;
-            CreateAllUsers();
+            ReloadFromDB();
+
+            ScheduledMessageTimer = new Timer(SendScheduledMessageTimer, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(0.5));
+            DailyCheckTimer = new Timer(SendDailyCheckTimer, null, TimerUtils.TimeSpanUntilUTC(11, 0, 0), TimeSpan.FromDays(1));
         }
 
         #region Globals
 
         private ConcurrentDictionary<string, BaseValorantUser> Users { get; set; }
 
-        private ILogger<BaseValorantProgram> Logger { get; set; }
+        private Queue<string> QueueUsers { get; set; }
+
+        private static readonly object QueueUsersLock = new();
+
+        private readonly Timer ScheduledMessageTimer;
+        private readonly object SendMessageTimerLock = new();
+
+        private readonly Timer DailyCheckTimer;
 
         #endregion
 
@@ -41,7 +54,20 @@ namespace ValorantApp.Valorant
 
         public BaseValorantUser? GetValorantUser(string puuid)
         {
-            return Users.GetValueOrDefault(puuid);
+            if (Users.TryGetValue(puuid, out BaseValorantUser? valorantUser))
+            {
+                return valorantUser;
+            }
+            else
+            {
+                Logger.LogError($"Could not find Valorant user with PUUID: {puuid}");
+                return null;
+            }
+        }
+
+        public bool ContainsValorantUser(string puuid)
+        {
+            return Users.ContainsKey(puuid);
         }
 
         #endregion
@@ -71,7 +97,7 @@ namespace ValorantApp.Valorant
                         continue;
                     }
 
-                    Users.TryAdd(user.Val_puuid, new BaseValorantUser(user.Val_username, user.Val_tagname, user.Val_affinity, _httpClientFactory, Logger, user.Val_puuid));
+                    Users.TryAdd(user.Val_puuid, new BaseValorantUser(user, _httpClientFactory, Logger));
                 }
 
                 return true;
@@ -83,6 +109,7 @@ namespace ValorantApp.Valorant
             }
         }
 
+        [Obsolete]
         public bool CreateUser(string puuid)
         {
             if (Users == null)
@@ -98,7 +125,7 @@ namespace ValorantApp.Valorant
                     return false;
                 }
 
-                Users.TryAdd(valorantUser.Val_puuid, new BaseValorantUser(valorantUser.Val_username, valorantUser.Val_tagname, valorantUser.Val_affinity, _httpClientFactory, Logger, valorantUser.Val_puuid));
+                Users.TryAdd(valorantUser.Val_puuid, new BaseValorantUser(valorantUser, _httpClientFactory, Logger));
 
                 return true;
             }
@@ -111,11 +138,50 @@ namespace ValorantApp.Valorant
 
         #endregion
 
+        #region Delete users
+
+        public bool DeleteUser(string puuid)
+        {
+            BaseValorantUser? valorantUser = GetValorantUser(puuid);
+            if (valorantUser == null)
+            {
+                return false;
+            }
+
+            valorantUser.DeleteUser();
+            ReloadFromDB();
+            return true;
+        }
+
+        #endregion Delete users
+
+        #region Queue
+
+        public void EnqueueAllUsers()
+        {
+            lock (QueueUsersLock)
+            {
+                QueueUsers.Clear();
+                if (Users == null || Users.IsEmpty)
+                {
+                    return;
+                }
+
+                foreach (KeyValuePair<string, BaseValorantUser> user in Users)
+                {
+                    QueueUsers.Enqueue(user.Key);
+                }
+            }
+        }
+
+        #endregion Queue
+
         #region Reloads
 
         public void ReloadFromDB()
         {
             ReloadUsers();
+            ReloadQueue();
         }
 
         private void ReloadUsers()
@@ -124,103 +190,221 @@ namespace ValorantApp.Valorant
             CreateAllUsers();
         }
 
+        private void ReloadQueue()
+        {
+            EnqueueAllUsers();
+        }
+
         #endregion
 
         #region Check matches
 
-        public bool UpdateMatchAllUsers(out ConcurrentDictionary<string, BaseValorantMatch> userMatchStats)
+        public async void SendScheduledMessageTimer(object? state)
         {
-            userMatchStats = new ConcurrentDictionary<string, BaseValorantMatch>();
-            if (Users == null || !Users.Any())
+            StopScheduledMessageTimer();
+            try
             {
-                return false;
+                await SendScheduledMessage();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"Error: {nameof(SendScheduledMessageTimer)} - {ex.Message}");
+            }
+            finally
+            {
+                StartScheduledMessageTimer();
+            }
+        }
+
+        private async Task SendScheduledMessage()
+        {
+            Logger.LogInformation("Starting Send of scheduled messages.");
+
+            ConcurrentDictionary<string, BaseValorantMatch> usersMatchStats;
+            UpdateMatchQueueUsers(out usersMatchStats);
+
+            if (usersMatchStats == null || usersMatchStats.IsEmpty)
+            {
+                Logger.LogWarning($"{nameof(SendScheduledMessage)}: Could not find user match stats");
+                return;
             }
 
-            HashSet<string> updatedUsers = new();
-            var MatchStatsAndMMRHistories = GetAllUsersMatchStats().Result;
-            Dictionary<string, Task<MatchJson?>> matchTasks = MatchStatsAndMMRHistories.Item1;
-            Dictionary<string, MmrHistoryJson> matchHistories = MatchStatsAndMMRHistories.Item2;
-
-            foreach (BaseValorantUser user in Users.Values)
+            HashSet<string> matchIds = [];
+            foreach (BaseValorantMatch match in usersMatchStats.Values)
             {
-                if (user == null || updatedUsers.Contains(user.UserInfo.Val_puuid))
+                matchIds.Add(match.Matches.Match_Id);
+            }
+
+            foreach (string matchid in matchIds)
+            {
+                List<BaseValorantMatch> sortedByMatch = usersMatchStats.Values.Where(x => x.Matches.Match_Id == matchid).ToList();
+
+                HashSet<ulong> channelsToSend = [];
+                sortedByMatch.ForEach(x => channelsToSend.UnionWith(GetValorantUser(x.UserInfo.Val_puuid)?.ChannelIds ?? []));
+
+                foreach (ulong channelId in channelsToSend)
                 {
-                    continue;
+                    List<BaseValorantMatch> sortedByMatchAndChannel = sortedByMatch.Where(x => GetValorantUser(x.UserInfo.Val_puuid)?.IsInChannel(channelId) ?? false).ToList();
+                    sortedByMatchAndChannel.Sort((x, y) => y.MatchStats.Score.CompareTo(x.MatchStats.Score));
+
+                    if (sortedByMatchAndChannel.Count == 0)
+                    {
+                        Logger.LogError($"{nameof(SendScheduledMessage)}: Found 0 match stats for match id - {matchid}. Should never get to this.");
+                        continue;
+                    }
+
+                    if (sortedByMatchAndChannel.Count == 1)
+                    {
+                        await SendSingleMatch(sortedByMatchAndChannel.First(), channelId);
+                    }
+                    else
+                    {
+                        await SendMultipleInMatch(sortedByMatchAndChannel, channelId);
+                    }
                 }
+            }
+
+            await UpdateCurrentTierAllUsers([.. usersMatchStats.Values]);
+
+            return;
+        }
+
+        public bool UpdateMatchQueueUsers(out ConcurrentDictionary<string, BaseValorantMatch> userMatchStats)
+        {
+            lock (QueueUsersLock)
+            {
+                userMatchStats = new ConcurrentDictionary<string, BaseValorantMatch>();
+                if (Users.IsNullOrEmpty() || QueueUsers.IsNullOrEmpty())
+                {
+                    return false;
+                }
+
+                IEnumerable<string> queueUsers = QueueUsers.DequeueCount(15).ToList();
+                if (queueUsers.IsNullOrEmpty())
+                {
+                    return false;
+                }
+
                 try
                 {
-                    if (!matchTasks.ContainsKey(user.Puuid))
-                    {
-                        continue;
-                    }
-                    MatchJson? match = matchTasks[user.Puuid].Result;
+                    (Dictionary<string, Task<MatchJson?>>, Dictionary<string, MmrHistoryJson>) MatchStatsAndMMRHistories = GetQueueUsersMatchStats(queueUsers).Result;
+                    // TODO: this will skip a users match if they have multiple entries
+                    // an example of multiple entries - restarts app, 3 games have passed with different users.
+                    Dictionary<string, Task<MatchJson?>> matchTasks = MatchStatsAndMMRHistories.Item1;
+                    Dictionary<string, MmrHistoryJson> matchHistories = MatchStatsAndMMRHistories.Item2;
 
-                    if (match == null
-                        || match.Metadata?.MatchId == null)
+                    foreach (string userId in queueUsers)
                     {
-                        continue;
-                    }
-
-                    IEnumerable<BaseValorantUser> usersInMatch = CheckValorantUsersInMatch(match, updatedUsers);
-
-                    foreach (BaseValorantUser userInMatch in usersInMatch)
-                    {
-                        if (user == null
-                            || match == null
-                            || MatchStatsExtension.MatchIdExistsForUser(match.Metadata.MatchId, userInMatch.UserInfo.Val_puuid)
-                            // Just look at if match id does not exist for now.
-                            //|| DateTime.UtcNow > DateTimeOffset.FromUnixTimeSeconds(match.Metadata.Game_Start).DateTime.ToUniversalTime().AddMinutes(30)
-                            )
+                        BaseValorantUser? user = GetValorantUser(userId);
+                        if (user == null)
                         {
                             continue;
                         }
-
-                        // this should be in a loop
-                        //for (int i = 0; i < 5; i++)
-                        //{
-
-                        //}
-                        MmrHistoryJson? mmrHistory = matchHistories.ContainsKey(userInMatch.Puuid) ? matchHistories[userInMatch.Puuid] : userInMatch.GetMatchMMR(match?.Metadata.MatchId);
-
-                        if (CheckMatch(match, mmrHistory, userInMatch.UserInfo.Val_puuid, userMatchStats))
+                        try
                         {
-                            updatedUsers.Add(userInMatch.UserInfo.Val_puuid);
-                            Logger.LogInformation($"Match stats updated for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}. Match ID: {match.Metadata.MatchId}, Match Date: {match.Metadata.Game_Start_Patched.Safe()}");
+                            if (!matchTasks.ContainsKey(user.Puuid))
+                            {
+                                Logger.LogWarning($"MatchTasks not found for PUUID: {user.Puuid}");
+                                continue;
+                            }
+                            MatchJson? match = matchTasks[user.Puuid].Result;
+
+                            if (match == null
+                                || match.Metadata?.MatchId == null)
+                            {
+                                Logger.LogError($"MatchJson is null or incorrect. PUUID: {user.Puuid}");
+                                continue;
+                            }
+
+                            // Skip sending a match if it's too old. If we miss a few matches and the user hasn't played in a while,
+                            // other user's mmr history might not have this match anymore.
+                            // Not a system error, as there will be many users who haven't played in 3 days.
+                            if (DateTime.TryParse(match.Metadata.Game_Start_Patched, out DateTime gameStartPatched)
+                                && gameStartPatched < DateTime.UtcNow.AddDays(-3))
+                            {
+                                continue;
+                            }
+
+                            IEnumerable<BaseValorantUser> usersInMatch = CheckValorantUsersInMatch(match, null);
+
+                            foreach (BaseValorantUser userInMatch in usersInMatch)
+                            {
+                                if (user == null
+                                    || match == null
+                                    || MatchStatsExtension.MatchIdExistsForUser(match.Metadata.MatchId, userInMatch.UserInfo.Val_puuid)
+                                    )
+                                {
+                                    continue;
+                                }
+
+                                MmrHistoryJson? mmrHistory = matchHistories.TryGetValue(userInMatch.Puuid, out MmrHistoryJson? value) ? value : userInMatch.GetMatchMMR(match.Metadata.MatchId);
+
+                                if (CheckMatch(match, mmrHistory, userInMatch.UserInfo.Val_puuid, userMatchStats, out string errorMessage))
+                                {
+                                    Logger.LogInformation($"Match stats updated for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}. Match ID: {match.Metadata.MatchId}, Match Date: {match.Metadata.Game_Start_Patched.Safe()}");
+                                }
+                                else
+                                {
+                                    Logger.LogInformation($"Match stats did not update for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}.\n{errorMessage}");
+                                }
+                            }
                         }
-                        else
+                        catch (Exception ex)
                         {
-                            Logger.LogInformation($"Match stats did not update for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}.");
+                            Logger.LogError($"Error: {ex.Message} - when updating user {user.UserInfo.Val_username}");
                         }
                     }
                 }
-                catch (Exception ex)
+                catch (Exception e)
                 {
-                    Logger.LogError($"Error: {ex.Message} - when updating user {user.UserInfo.Val_username}");
+                    Logger.LogError($"Error: {e.Message} - in {nameof(UpdateMatchQueueUsers)}");
+                }
+                finally
+                {
+                    foreach (string queueUser in queueUsers)
+                    {
+                        QueueUsers.Enqueue(queueUser);
+                    }
                 }
             }
 
             return true;
         }
 
-        private bool CheckMatch(MatchJson? match, MmrHistoryJson? MmrHistory, string puuid, ConcurrentDictionary<string, BaseValorantMatch> userMatchStats)
+        private bool CheckMatch(MatchJson? match, MmrHistoryJson? mmrHistory, string puuid, ConcurrentDictionary<string, BaseValorantMatch> userMatchStats, out string errorMessage)
         {
+            errorMessage = string.Empty;
+
+            // TODO: add logging to check match, or return a string out error message.
             if (match == null
                 || match.Metadata?.Mode == null
                 || string.IsNullOrEmpty(puuid)
                 )
             {
+                errorMessage = "Match or metadata is null";
                 return false;
             }
 
-            MatchStats? matchStats = MatchStatsExtension.CreateFromJson(match, MmrHistory, puuid);
+            MatchPlayerJson? player = match.Players?.All_Players?.FirstOrDefault(x => x.Puuid == puuid);
+            bool isComp = ModesExtension.ModeFromString(match.Metadata?.Mode ?? "") == Modes.Competitive;
+            if (isComp
+                && mmrHistory == null
+                && (player?.CurrentTier ?? 0) != 0)
+            {
+                errorMessage = "Competitive game with a null mmr history and has a rank";
+                return false;
+            }
+
+            MatchStats? matchStats = MatchStatsExtension.CreateFromJson(match, mmrHistory, puuid);
 
             if (matchStats == null)
             {
+                errorMessage = "Failed to create MatchStats row";
                 return false;
             }
 
-            Matches? matches = null;
-            if (MatchesExtension.MatchIdExistsForUser(matchStats.Match_id))
+            Matches? matches;
+            if (MatchesExtension.MatchIdExists(matchStats.Match_id))
             {
                 matches = MatchesExtension.GetRow(matchStats.Match_id);
             }
@@ -230,125 +414,428 @@ namespace ValorantApp.Valorant
 
                 if (matches == null)
                 {
+                    errorMessage = "Failed to create Matches row";
                     return false;
                 }
                 MatchesExtension.InsertRow(matches);
+
+                // A new competitive match should insert all of the puuids into ValorantPlayers and MatchPlayers
+                if (isComp)
+                {
+                    // Insert all users
+                    InsertValorantUsersInMatch(match);
+                    // Insert all events asynchronously
+                    InsertMatchEventsAndPlayerLocations(match);
+                }
             }
 
             if (matches == null)
             {
+                errorMessage = "Failed to grab Matches row";
                 return false;
             }
 
-            userMatchStats.TryAdd(puuid, new BaseValorantMatch(matchStats, matches, Users[puuid].UserInfo, Logger));
+            // Check if the user is still in the program.
+            BaseValorantUser? valorantUser = GetValorantUser(puuid);
+            if (valorantUser == null)
+            {
+                errorMessage = "User is no longer associated. Reload user list.";
+                return false;
+            }
+
+            userMatchStats.TryAdd(puuid, new BaseValorantMatch(matchStats, matches, valorantUser.UserInfo, Logger));
             MatchStatsExtension.InsertRow(matchStats);
+
+            if (player?.Name != null && player?.Tag != null)
+            {
+                valorantUser.UpdateUser(player.Name, player.Tag);
+            }
+
             return true;
         }
 
-        private IEnumerable<BaseValorantUser> CheckValorantUsersInMatch(MatchJson? match, HashSet<string> updatedPuuids)
+        #region Check Match - Helpers
+
+        private IEnumerable<BaseValorantUser> CheckValorantUsersInMatch(MatchJson? match, HashSet<string>? updatedPuuids)
         {
             if (match == null)
             {
-                return Enumerable.Empty<BaseValorantUser>();
+                return [];
             }
 
             List<BaseValorantUser> usersInMatch = new();
+            if (updatedPuuids == null)
+            {
+                updatedPuuids = new();
+            }
 
             foreach (MatchPlayerJson matchPlayer in match.Players?.All_Players ?? Array.Empty<MatchPlayerJson>())
             {
+
                 if (matchPlayer == null
                     || matchPlayer.Puuid == null
                     || updatedPuuids.Contains(matchPlayer.Puuid)
-                    || !Users.ContainsKey(matchPlayer.Puuid)
+                    || !ContainsValorantUser(matchPlayer.Puuid)
                     )
                 {
                     continue;
                 }
 
-                usersInMatch.Add(Users[matchPlayer.Puuid]);
+                BaseValorantUser? valorantUser = GetValorantUser(matchPlayer.Puuid);
+                if (valorantUser == null)
+                {
+                    continue;
+                }
+
+                usersInMatch.Add(valorantUser);
             }
 
             return usersInMatch;
         }
 
-        private async Task<(Dictionary<string, Task<MatchJson?>>, Dictionary<string, MmrHistoryJson>)> GetAllUsersMatchStats()
+        private void InsertValorantUsersInMatch(MatchJson? match)
         {
-            //Dictionary<string,MmrHistoryJson> mmrHistories = new Dictionary<string, MmrHistoryJson>();
-            //Dictionary<string, Task<MmrHistoryJson?>> mmrHistoryTasks = new();
-            //foreach (BaseValorantUser user in Users.Values)
-            //{
-            //    mmrHistoryTasks.Add(user.Puuid, Task.Run(() => user.GetLastMatchMMR()));
-            //}
-
-            //await Task.WhenAll(mmrHistoryTasks.Values.ToArray());
-
-            //HashSet<string> usersInNewMatch = new HashSet<string>();
-
-            //foreach(KeyValuePair<string, Task<MmrHistoryJson?>> mmrHistoryTask in mmrHistoryTasks)
-            //{
-            //    MmrHistoryJson? mmr = mmrHistoryTask.Value.Result;
-            //    if (mmr == null 
-            //        || mmr.Match_id == null 
-            //        || MatchStatsExtension.MatchIdExistsForUser(mmr.Match_id, mmrHistoryTask.Key))
-            //    {
-            //        continue;
-            //    }
-            //    usersInNewMatch.Add(mmrHistoryTask.Key);
-            //    mmrHistories.Add(mmrHistoryTask.Key, mmr);
-            //}
-
-            //Dictionary<string, Task<MatchJson?>> matchTasks = new();
-            //foreach (BaseValorantUser user in Users.Values)
-            //{
-            //    if (!usersInNewMatch.Contains(user.Puuid))
-            //    {
-            //        continue;
-            //    }
-            //    matchTasks.Add(user.Puuid, Task.Run(() => user.GetLastMatch()));
-            //}
-
-            //await Task.WhenAll(matchTasks.Values.ToArray());
-            //return (matchTasks, mmrHistories);
-            Dictionary<string, Task<MatchJson?>> matchTasks = new();
-            foreach (BaseValorantUser user in Users.Values)
+            if (match?.Players?.All_Players == null
+                || match?.Metadata?.MatchId == null)
             {
-                matchTasks.Add(user.Puuid, Task.Run(() => user.GetLastMatch()));
+                return;
+            }
+
+            string matchId = match.Metadata.MatchId;
+
+            foreach (MatchPlayerJson matchPlayer in match.Players?.All_Players ?? [])
+            {
+                if (matchPlayer?.Puuid == null
+                    || matchPlayer.Character == null)
+                {
+                    continue;
+                }
+
+                byte? team = matchPlayer.Team == null ? null : (byte)TeamExtension.TeamFromString(matchPlayer.Team);
+                Agents agent = AgentsExtension.AgentFromString(matchPlayer.Character);
+
+                try
+                {
+                    ValorantPlayersExtension.InsertRow(matchPlayer.Puuid);
+                    MatchPlayersExtension.InsertRow(matchId, matchPlayer.Puuid, team, agent);
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogError($"Failed to insert player row for puuid={matchPlayer.Puuid}. {ex.Message}");
+                }
+            }
+        }
+
+        private async Task InsertMatchEventsAndPlayerLocations(MatchJson? match)
+        {
+            await Task.Run(() =>
+            {
+                if (match?.Rounds == null || match?.Metadata?.MatchId == null)
+                {
+                    return;
+                }
+
+                string matchId = match.Metadata.MatchId;
+
+                for (int i = 0; i < match.Rounds.Length; i++)
+                {
+                    MatchRoundsJson round = match.Rounds[i];
+
+                    try
+                    {
+                        if (round.Bomb_Planted == true && round.Plant_Events?.Planted_By?.Puuid != null)
+                        {
+                            MatchRoundsPlantEventsJson plantEvent = round.Plant_Events;
+                            if (MatchEventsExtension.InsertRow(matchId, i, EventType.Plant, plantEvent.Plant_Time_In_Round ?? 0, null, plantEvent.Planted_By.Puuid, null, out long plantEventIndex))
+                            {
+                                InsertPlayerLocations(plantEvent.Player_Locations_On_Plant, plantEventIndex);
+                            }
+                            else
+                            {
+                                Logger.LogWarning($"Failed to insert plant event row for match={match.Metadata?.MatchId ?? "unknown"} round={i}.");
+                            }
+                        }
+
+                        if (round.Bomb_Defused == true && round.Defuse_Events?.Defused_By?.Puuid != null)
+                        {
+                            MatchRoundsDefuseEventsJson defuseEvent = round.Defuse_Events;
+                            if (MatchEventsExtension.InsertRow(matchId, i, EventType.Defuse, defuseEvent.Defuse_Time_In_Round ?? 0, null, defuseEvent.Defused_By.Puuid, null, out long defuseEventIndex))
+                            {
+                                InsertPlayerLocations(defuseEvent.Player_Locations_On_Defuse, defuseEventIndex);
+                            }
+                            else
+                            {
+                                Logger.LogWarning($"Failed to insert defuse event row for match={match.Metadata?.MatchId ?? "unknown"} round={i}.");
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogError($"Failed to insert event row for match={match.Metadata?.MatchId ?? "unknown"} round={i}. {ex.Message}");
+                    }
+
+                    InsertKillEventsAndPlayerLocations(round.Player_Stats, i, matchId);
+                }
+            });
+
+        }
+
+        private void InsertKillEventsAndPlayerLocations(MatchRoundPlayerStatsJson[]? playerStats, int round, string matchId)
+        {
+            if (playerStats == null || playerStats.IsNullOrEmpty())
+            {
+                return;
+            }
+
+            foreach (MatchRoundPlayerStatsJson playerStat in playerStats)
+            {
+                if (playerStat.Kill_Events == null
+                    || playerStat.Kill_Events.IsNullOrEmpty()
+                    || playerStat.Player_Puuid == null)
+                {
+                    continue;
+                }
+
+                string puuid = playerStat.Player_Puuid;
+
+                foreach (RoundKillEventsJson killEvent in playerStat.Kill_Events)
+                {
+                    if (killEvent.Kill_Time_In_Round == null)
+                    {
+                        continue;
+                    }
+
+                    if (killEvent.Player_Locations_On_kill != null
+                        && killEvent.Victim_Puuid != null
+                        && killEvent.Victim_Death_Location != null)
+                    {
+                        RoundPlayerLocationOnEventJson victimLocationEvent = new()
+                        { 
+                            Location = killEvent.Victim_Death_Location,
+                            Player_Puuid = killEvent.Victim_Puuid,
+                            View_Radians = null,
+                        };
+
+                        killEvent.Player_Locations_On_kill = [.. killEvent.Player_Locations_On_kill, victimLocationEvent];
+                    }
+
+                    try
+                    {
+                        if (MatchEventsExtension.InsertRow(matchId, round, EventType.Kill, (int)killEvent.Kill_Time_In_Round, killEvent.Kill_Time_In_Match, killEvent.Killer_Puuid, killEvent.Victim_Puuid, out long eventIndex))
+                        {
+                            InsertPlayerLocations(killEvent.Player_Locations_On_kill, eventIndex);
+                        }
+                        else
+                        {
+                            Logger.LogWarning($"Failed to insert kill events row for round={round} puuid={puuid}.");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogError($"Failed to insert kill events row for round={round} puuid={puuid}. {ex.Message}");
+                    }
+                }
+            }
+        }
+
+        private void InsertPlayerLocations(RoundPlayerLocationOnEventJson[]? playerLocations, long eventIndex)
+        {
+            if (playerLocations == null || playerLocations.IsNullOrEmpty())
+            {
+                return;
+            }
+
+            foreach (RoundPlayerLocationOnEventJson playerLocation in playerLocations)
+            {
+                if (playerLocation.Player_Puuid == null
+                    || playerLocation.Location?.X == null
+                    || playerLocation.Location.Y == null)
+                {
+                    continue;
+                }
+
+                string puuid = playerLocation.Player_Puuid;
+                int x = (int)playerLocation.Location.X;
+                int y = (int)playerLocation.Location.Y;
+                double? viewRadians = playerLocation.View_Radians;
+
+                try
+                {
+                    PlayerLocationsExtension.InsertRow(eventIndex, puuid, x, y, viewRadians);
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogError($"Failed to insert player locations row for eventId={eventIndex} puuid={puuid}. {ex.Message}");
+                }
+            }
+
+        }
+
+        private async Task<(Dictionary<string, Task<MatchJson?>>, Dictionary<string, MmrHistoryJson>)> GetQueueUsersMatchStats(IEnumerable<string> users)
+        {
+            Dictionary<string, Task<MatchJson?>> matchTasks = new();
+            foreach (string userId in users)
+            {
+                BaseValorantUser? user = GetValorantUser(userId);
+                if (user == null)
+                {
+                    continue;
+                }
+
+                matchTasks.Add(user.Puuid, Task.Run(user.GetLastMatch));
             }
 
             await Task.WhenAll(matchTasks.Values.ToArray());
-            return (matchTasks, new Dictionary<string, MmrHistoryJson>() );
+            return (matchTasks, new Dictionary<string, MmrHistoryJson>());
         }
 
-        #endregion
+        #region Check Matches - Helpers Discord Message
+
+        private async Task<bool> SendSingleMatch(BaseValorantMatch baseValorantMatch, ulong channelId)
+        {
+            if (baseValorantMatch == null)
+            {
+                Logger.LogWarning($"{nameof(SendScheduledMessage)}: Match stats or channel is null, stopping send.");
+                return false;
+            }
+
+            Logger.LogInformation($"{nameof(SendScheduledMessage)}: Single user in match");
+            baseValorantMatch.LogMatch();
+
+            string userUpdated = $"<@{baseValorantMatch.UserInfo.Disc_id}>";
+            MatchStats stats = baseValorantMatch.MatchStats;
+            Matches matches = baseValorantMatch.Matches;
+
+            EmbedBuilder embed = new EmbedBuilder()
+                .WithThumbnailUrl($"{AgentsExtension.AgentFromString(stats.Character).ImageURLFromAgent()}")
+                .WithTitle($"{ModesExtension.ModeFromString(matches.Mode.Safe().ToLower()).StringFromMode()} - {matches.Map.Safe()}");
+
+            SetUpPlayerField(embed, stats, matches, baseValorantMatch.UserInfo);
+            SetUpMatchInfo(embed, stats, matches);
+
+            Logger.LogInformation($"{nameof(SendScheduledMessage)}: Successfully sending user data for {baseValorantMatch.UserInfo.Val_username}#{baseValorantMatch.UserInfo.Val_tagname}");
+            await DiscordExtensions.CheckChannelAndSendMessageAsync(_client, channelId, userUpdated, embed, Logger);
+
+            return true;
+        }
+
+        private async Task<bool> SendMultipleInMatch(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
+        {
+            if (baseValorantMatches == null)
+            {
+                Logger.LogWarning($"{nameof(SendScheduledMessage)}: Match stats or channel is null, stopping send.");
+                return false;
+            }
+
+            Logger.LogInformation($"{nameof(SendScheduledMessage)}: Multiple users in match");
+
+            string userUpdated = "";
+            MatchStats setupMatchStats = baseValorantMatches.First().MatchStats;
+            Matches setupMatches = baseValorantMatches.First().Matches;
+
+            EmbedBuilder embed = new EmbedBuilder()
+                .WithThumbnailUrl(MapsExtension.MapFromString(setupMatches.Map.Safe()).ImageUrlFromMap())
+                .WithTitle($"{ModesExtension.ModeFromString(setupMatches.Mode.Safe().ToLower()).StringFromMode()} - {setupMatches.Map.Safe()}");
+
+            foreach (BaseValorantMatch match in baseValorantMatches)
+            {
+                userUpdated += $"<@{match.UserInfo.Disc_id}> ";
+
+                match.LogMatch();
+
+                SetUpPlayerField(embed, match.MatchStats, match.Matches, match.UserInfo);
+            }
+
+            SetUpMatchInfo(embed, setupMatchStats, setupMatches);
+
+            Logger.LogInformation($"{nameof(SendScheduledMessage)}: Successfully sending users data for match id {setupMatches.Match_Id}");
+            await DiscordExtensions.CheckChannelAndSendMessageAsync(_client, channelId, userUpdated, embed, Logger);
+
+            return true;
+        }
+
+        private static void SetUpPlayerField(EmbedBuilder embed, MatchStats stats, Matches matches, ValorantUsers userInfo)
+        {
+            double legshots = 100.0 - (stats.Headshots + stats.Bodyshots);
+            EmbedFieldBuilder embedField = new()
+            {
+                Name = $"{AgentsExtension.AgentFromString(stats.Character).Id()} {userInfo.Val_username} | {((RankEmojis)(stats.Current_Tier ?? 0)).Id()}" +
+                $"{(stats.MVP ? $" {MemeEmojisEnum.Sparkles.Id()}" : "")}" +
+                $"{(legshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && legshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : "")}",
+                Value = $"Combat Score: {stats.Score / matches.Rounds_Played}, K/D/A: {stats.Kills}/{stats.Deaths}/{stats.Assists}\nHeadshot: {stats.Headshots:0.00}%, RR: {stats.Rr_change}"
+            };
+            embed.AddField(embedField);
+        }
+
+        private static void SetUpMatchInfo(EmbedBuilder embed, MatchStats matchStats, Matches matches)
+        {
+            string rounds = string.Equals(matchStats.Team, "blue", StringComparison.InvariantCultureIgnoreCase)
+                ? $"{matches.Blue_Team_Rounds_Won ?? 0} : {matches.Red_Team_Rounds_Won ?? 0}"
+                : $"{matches.Red_Team_Rounds_Won ?? 0} : {matches.Blue_Team_Rounds_Won ?? 0}";
+
+            string averageRank = string.Equals(matchStats.Team, "blue", StringComparison.InvariantCultureIgnoreCase)
+                ? $"{((RankEmojis)(matches.Blue_Team_Average_Rank ?? 0)).Id()} : {((RankEmojis)(matches.Red_Team_Average_Rank ?? 0)).Id()}"
+                : $"{((RankEmojis)(matches.Red_Team_Average_Rank ?? 0)).Id()} : {((RankEmojis)(matches.Blue_Team_Average_Rank ?? 0)).Id()}";
+
+            EmbedFieldBuilder matchInfo = new()
+            {
+                Name = "__" + " ".Repeat(40) + "__" + "\n\nMatch Stats",
+                Value = $"<t:{matches.Game_Start ?? 0}:f>, {Math.Floor(TimeSpan.FromSeconds(matches.Game_Length).TotalMinutes)} minutes\nRounds {rounds}\nAverage Ranks {averageRank}"
+            };
+            embed.AddField(matchInfo);
+
+            bool didTeamWin = string.Equals(matchStats.Team, "blue", StringComparison.InvariantCultureIgnoreCase)
+                ? matches.Blue_Team_Win ?? false
+                : !matches.Blue_Team_Win ?? false;
+            embed.WithColor(matches.Blue_Team_Rounds_Won == matches.Red_Team_Rounds_Won ? Color.DarkerGrey : didTeamWin ? Color.Green : Color.Red);
+            embed.WithUrl($"https://tracker.gg/valorant/match/{matches.Match_Id}");
+        }
+
+        #endregion Check Matches - Helpers Discord Message
+
+        #endregion Check Matches - Helpers
+
+        #endregion Check Matches
 
         #region Check users
 
         /// <summary>
         /// Updates and send a message to all valorant users if their currentTier changed.
-        /// TODO: When channel id is included in BaseValorantUsers, change param to include DiscordSocketClient instead of channel
+        /// TODO: refactor this to use the setupReport function.
         /// </summary>
         /// <param name="matches"></param>
         /// <param name="channel"></param>
-        public void UpdateCurrentTierAllUsers(ConcurrentBag<BaseValorantMatch> matches, ISocketMessageChannel channel)
+        public async Task<bool> UpdateCurrentTierAllUsers(ConcurrentBag<BaseValorantMatch> matches)
         {
             if (matches == null || matches.IsEmpty)
             {
-                return;
+                return false;
             }
+
+            Logger.LogInformation($"Starting {nameof(UpdateCurrentTierAllUsers)}");
 
             foreach (BaseValorantMatch match in matches)
             {
-                if (Users[match.UserInfo.Val_puuid].UpdateCurrentTier(match.MatchStats, match.Matches, out int previousTier))
+                BaseValorantUser? valorantUser = GetValorantUser(match.UserInfo.Val_puuid);
+                if (valorantUser == null)
                 {
-                    int currentTier = Users[match.UserInfo.Val_puuid].CurrentTier ?? 0;
-                    IEnumerable<BaseValorantMatch> seasonMatchStats = Users[match.UserInfo.Val_puuid].GetBaseValorantMatch(EpisodeActExtension.GetEpisodeActInfosForDate(DateTime.UtcNow));
+                    Logger.LogError($"{nameof(UpdateCurrentTierAllUsers)}: Could not find Valorant User {match.UserInfo.Val_username}#{match.UserInfo.Val_tagname}");
+                    continue;
+                }
+
+                Logger.LogInformation($"{nameof(UpdateCurrentTierAllUsers)}: Valorant user {valorantUser.UserInfo.Val_username}#{valorantUser.UserInfo.Val_tagname} current tier = {valorantUser.CurrentTier ?? 0}, new tier = {match.MatchStats.New_Tier ?? 0}");
+
+                if (valorantUser.UpdateCurrentTier(match.MatchStats, match.Matches, out int previousTier))
+                {
+                    int currentTier = valorantUser.CurrentTier ?? 0;
+                    IEnumerable<BaseValorantMatch> seasonMatchStats = valorantUser.GetBaseValorantMatchBySeason(EpisodeActExtension.GetEpisodeActInfosForDate(DateTime.UtcNow));
                     IEnumerable<BaseValorantMatch> seasonMatchStatsPreviousTier = seasonMatchStats.Where(x => x.MatchStats.Current_Tier?.Equals((byte)previousTier) ?? false);
 
                     string userUpdated = $"<@{match.UserInfo.Disc_id}>";
-                    string arrowIcon = currentTier - previousTier == 2 ? ":arrow_double_up:"
+                    string arrowIcon = currentTier - previousTier == 2 ? $"{MemeEmojisEnum.ArrowDoubleUp.Id()}"
                         : currentTier > previousTier
-                            ? ":arrow_up:"
-                            : ":arrow_down:";
+                            ? $"{MemeEmojisEnum.ArrowUp.Id()}"
+                            : $"{MemeEmojisEnum.ArrowDown.Id()}";
                     int kills = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Kills);
                     int deaths = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Deaths);
                     int assists = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Assists);
@@ -359,9 +846,11 @@ namespace ValorantApp.Valorant
                         .OrderByDescending(group => group.Count()) // Order groups by count in descending order
                         .FirstOrDefault()?.Key ?? "";
                     string kda = $"{kills}/{deaths}/{assists}";
-                    string averageHeadshots = seasonMatchStatsPreviousTier.Average(x => x.MatchStats.Headshots).ToString("0.##");
-                    string averageBodyshots = seasonMatchStatsPreviousTier.Average(x => x.MatchStats.Bodyshots).ToString("0.##");
-                    string clown = previousTier > currentTier ? " :clown:" : " :sunglasses:";
+                    double averageHeadshots = seasonMatchStatsPreviousTier.Average(x => x.MatchStats.Headshots);
+                    double averageBodyshots = seasonMatchStatsPreviousTier.Average(x => x.MatchStats.Bodyshots);
+                    double averageLegshots = 100.0 - (averageHeadshots + averageBodyshots);
+                    string clown = previousTier > currentTier ? $" {MemeEmojisEnum.Clown.Id()}" : $" {MemeEmojisEnum.Sunglasses.Id()}";
+                    string toeShooter = averageLegshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && averageLegshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : "";
 
                     Logger.LogInformation($@"{nameof(UpdateCurrentTierAllUsers)}: {match.UserInfo.Val_username}#{match.UserInfo.Val_tagname}
                         PreviousTier = {previousTier}
@@ -370,24 +859,257 @@ namespace ValorantApp.Valorant
                         MostSelectedAgent = {mostSelectedAgent}
                         NumberOfMatchesAtPreviousTier = {numberOfMatchesAtPreviousTier}
                         NumberOfMinutesAtPreviousTier = {numberOfMinutesAtPreviousTier}
-                        AverageHeadshots = {averageHeadshots}
-                        AverageBodyshots = {averageBodyshots}");
-
-
-
+                        AverageHeadshots = {averageHeadshots:0.##}
+                        AverageBodyshots = {averageBodyshots:0.##}");
 
                     EmbedBuilder embed = new EmbedBuilder()
                         .WithThumbnailUrl($"{AgentsExtension.AgentFromString(mostSelectedAgent).ImageURLFromAgent()}")
-                        .WithTitle($"{match.UserInfo.Val_username}#{match.UserInfo.Val_tagname}{clown}")
-                        .WithDescription($"<{((RankEmojis)previousTier).EmojiIdFromEnum()}> {arrowIcon} <{((RankEmojis)(Users[match.UserInfo.Val_puuid].CurrentTier ?? 0)).EmojiIdFromEnum()}>")
-                        .AddField($"{((RankEmojis)previousTier).ToDescriptionString()} Competitive Stats", $"Matches: {numberOfMatchesAtPreviousTier} Minutes: {numberOfMinutesAtPreviousTier}\nK/D/A: {kda}\nHeadshot: {averageHeadshots}% Bodyshot: {averageBodyshots}%");
+                        .WithTitle($"{match.UserInfo.Val_username}#{match.UserInfo.Val_tagname}{clown}{toeShooter}")
+                        .WithDescription($"{((RankEmojis)previousTier).Id()} {arrowIcon} {((RankEmojis)(valorantUser.CurrentTier ?? 0)).Id()}")
+                        .AddField($"{((RankEmojis)previousTier).ToDescriptionString()} Competitive Stats", $"Matches: {numberOfMatchesAtPreviousTier} | Minutes: {numberOfMinutesAtPreviousTier}\nK/D/A: {kda}\nHeadshot: {averageHeadshots:0.##}% | Bodyshot: {averageBodyshots:0.##}%");
 
-                    channel.SendMessageAsync(userUpdated, embed: embed.Build());
+                    HashSet<ulong> channelIds = valorantUser.ChannelIds ?? [];
+                    foreach (ulong channelId in channelIds)
+                    {
+                        await DiscordExtensions.CheckChannelAndSendMessageAsync(_client, channelId, userUpdated, embed, Logger);
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        #endregion Check users
+
+        #region Daily Check
+
+        /// <summary>
+        /// Daily timer function.
+        /// </summary>
+        /// <param name="state"></param>
+        public async void SendDailyCheckTimer(object? state)
+        {
+            Logger.LogInformation($"Starting {nameof(SendDailyCheckTimer)}");
+            try
+            {
+                EpisodeActInfos? episodeActInfos = EpisodeActExtension.GetEpisodeActInfosForEndDate(DateTime.UtcNow);
+                if (episodeActInfos == null)
+                {
+                    await SendDailyReport();
+                }
+                else
+                {
+                    await SendEpisodeActInfoReport(episodeActInfos);
+                }
+
+                await UpdateDiscordBotConfig();
+                CleanUpMatchEvents();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"Error: {nameof(SendDailyCheckTimer)} - {ex.Message}");
+            }
+        }
+
+        private async Task SendDailyReport()
+        {
+            DateTime nowUTC = DateTime.UtcNow;
+            DateTime endDateUTC = new(nowUTC.Year, nowUTC.Month, nowUTC.Day, 11, 0, 0, DateTimeKind.Utc);
+            DateTime startDateUTC = endDateUTC.AddDays(-1).AddSeconds(1);
+
+            Logger.LogInformation($"Starting {nameof(SendDailyReport)}: {startDateUTC} - {endDateUTC} UTC");
+
+            Dictionary<string, (int, EmbedFieldBuilder)> embedFieldBuildersPuuid = SetupReport(startDateUTC, endDateUTC);
+
+            await SendReport("Daily Report Summary", "Let's see who played today..", embedFieldBuildersPuuid);
+        }
+
+        private async Task SendEpisodeActInfoReport(EpisodeActInfos episodeActInfos)
+        {
+            Logger.LogInformation($"Starting {nameof(SendEpisodeActInfoReport)}: {episodeActInfos}");
+
+            Dictionary<string, (int, EmbedFieldBuilder)> embedFieldBuildersPuuid = SetupReport(episodeActInfos.StartDate, episodeActInfos.EndDate);
+
+            await SendReport($"{episodeActInfos} Report Summary", "Congratulations on another Episode/Act finished!\nGood luck on the next split!", embedFieldBuildersPuuid);
+        }
+
+        /// <summary>
+        /// Set up report fields for every user in a specified time period
+        /// </summary>
+        /// <param name="startDateUTC"></param>
+        /// <param name="endDateUTC"></param>
+        /// <returns>A dictionary of puuid, (rr change, embed field). RR change added for sorting.</returns>
+        private Dictionary<string, (int, EmbedFieldBuilder)> SetupReport(DateTime startDateUTC, DateTime endDateUTC)
+        {
+            IEnumerable<string> userPuuids = Users.Keys;
+            Dictionary<string, (int, EmbedFieldBuilder)> embedFieldBuildersPuuid = [];
+
+            foreach (string puuid in userPuuids)
+            {
+                BaseValorantUser? user = GetValorantUser(puuid);
+                if (user == null)
+                {
+                    continue;
+                }
+
+                IEnumerable<BaseValorantMatch> seasonMatchStats = user.GetBaseValorantMatch(startDateUTC, endDateUTC, true);
+                if (seasonMatchStats.IsNullOrEmpty())
+                {
+                    continue;
+                }
+
+                IEnumerable<BaseValorantMatch> sortedSeasonMatchStats = seasonMatchStats
+                    .OrderBy(matchStat => matchStat.Matches.Game_Start_Patched_UTC == null)
+                    .ThenBy(matchStat => matchStat.Matches.Game_Start_Patched_UTC);
+
+                // Field properties
+                int startingTier = sortedSeasonMatchStats.FirstOrDefault(x => (x.MatchStats.Current_Tier ?? 0) != 0)?.MatchStats.Current_Tier ?? 0;
+                int endTier = sortedSeasonMatchStats.LastOrDefault(x => (x.MatchStats.New_Tier ?? 0) != 0)?.MatchStats?.New_Tier ?? 0;
+                int rrChange = sortedSeasonMatchStats.Sum(x => x.MatchStats.Rr_change);
+                int kills = sortedSeasonMatchStats.Sum(x => x.MatchStats.Kills);
+                int deaths = sortedSeasonMatchStats.Sum(x => x.MatchStats.Deaths);
+                int assists = sortedSeasonMatchStats.Sum(x => x.MatchStats.Assists);
+                int aces = sortedSeasonMatchStats.Sum(x => x.MatchStats.Aces);
+                int numMatches = sortedSeasonMatchStats.Count();
+                int numMinutes = (int)Math.Floor(TimeSpan.FromSeconds(sortedSeasonMatchStats.Sum(x => x.Matches.Game_Length)).TotalMinutes);
+                string mostSelectedAgent = sortedSeasonMatchStats
+                        .GroupBy(match => match.MatchStats.Character) // Group matches by agent
+                        .OrderByDescending(group => group.Count()) // Order groups by count in descending order
+                        .FirstOrDefault()?.Key ?? string.Empty;
+                string kda = $"{kills}/{deaths}/{assists}";
+                double averageHeadshots = sortedSeasonMatchStats.Average(x => x.MatchStats.Headshots);
+                double averageBodyshots = sortedSeasonMatchStats.Average(x => x.MatchStats.Bodyshots);
+                double averageLegshots = 100.0 - (averageHeadshots + averageBodyshots);
+                string touchGrass = numMinutes / (endDateUTC - startDateUTC).TotalMinutes * 100 > ValorantConstants.TOUCH_GRASS_THRESHOLD_PERCENT ? $" {MemeEmojisEnum.TouchGrass.Id()}" : string.Empty;
+                string toeShooter = averageLegshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && averageLegshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : string.Empty;
+
+                Logger.LogInformation($@"{nameof(SetupReport)}: {user.UserInfo.Val_username}#{user.UserInfo.Val_tagname}
+                        StartingTier = {startingTier}
+                        EndTier = {endTier}
+                        RR = {rrChange}
+                        NumMatches = {numMatches}
+                        NumMinutes = {numMinutes}
+                        Aces = {aces}
+                        KDA = {kda}
+                        MostSelectedAgent = {mostSelectedAgent}
+                        AverageHeadshots = {averageHeadshots:0.##}
+                        AverageBodyshots = {averageBodyshots:0.##}");
+
+                EmbedFieldBuilder field = new()
+                {
+                    Name = $"{user.UserInfo.Val_username}#{user.UserInfo.Val_tagname}{touchGrass}{toeShooter}" +
+                    $" {((RankEmojis)startingTier).Id()} {MemeEmojisEnum.ArrowRight.Id()} {((RankEmojis)endTier).Id()}" +
+                    $" {(rrChange >= 0 ? "+" : string.Empty)}{rrChange} RR",
+                    Value = $"Matches: {numMatches} | Minutes: {numMinutes} | Aces: {aces}" +
+                    $"\nK/D/A: {kda} | Most Played: {AgentsExtension.AgentFromString(mostSelectedAgent).Id()}" +
+                    $"\nHeadshot: {averageHeadshots:0.##}% | Bodyshot: {averageBodyshots:0.##}%"
+                };
+
+                embedFieldBuildersPuuid.Add(puuid, (rrChange, field));
+            }
+
+            return embedFieldBuildersPuuid;
+        }
+
+        /// <summary>
+        /// Sends a message to all users
+        /// Embeds cap at 25 fields. If there are more than 20, create a new embed (or page with pagination)
+        /// TODO: Add pagination here
+        /// </summary>
+        private async Task SendReport(string title, string description, Dictionary<string, (int, EmbedFieldBuilder)> embedFieldBuildersPuuid)
+        {
+            HashSet<ulong> channelsToSend = [];
+            embedFieldBuildersPuuid.Keys.ToList().ForEach(x => channelsToSend.UnionWith(GetValorantUser(x)?.ChannelIds ?? Enumerable.Empty<ulong>()));
+
+            foreach (ulong channelId in channelsToSend)
+            {
+                try
+                {
+                    List<EmbedFieldBuilder> fieldByChannels = embedFieldBuildersPuuid
+                    .Where(x => GetValorantUser(x.Key)?.IsInChannel(channelId) ?? false)
+                    .OrderByDescending(x => x.Value.Item1)
+                    .Select(x => x.Value.Item2)
+                    .ToList();
+
+                    int fieldCount = 0;
+                    int pageNumber = 1;
+                    EmbedBuilder embed = new EmbedBuilder()
+                        .WithTitle($"{title} - Page {pageNumber}")
+                        .WithDescription(description)
+                        .WithColor(Color.DarkBlue);
+
+                    foreach (EmbedFieldBuilder field in fieldByChannels)
+                    {
+                        embed.AddField(field);
+                        fieldCount++;
+
+                        // Check if we have reached 20 fields
+                        if (fieldCount % 20 == 0 || fieldCount == fieldByChannels.Count)
+                        {
+                            await DiscordExtensions.CheckChannelAndSendMessageAsync(_client, channelId, null, embed, Logger);
+
+                            // Re-initialize the embed for the next page if there are more fields
+                            if (fieldCount < fieldByChannels.Count)
+                            {
+                                pageNumber++;
+                                embed = new EmbedBuilder()
+                                    .WithTitle($"{title} - Page {pageNumber}")
+                                    .WithDescription(description)
+                                    .WithColor(Color.DarkBlue);
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogError($"Daily report error: {ex}");
                 }
             }
         }
 
-        #endregion Check users
+        /// <summary>
+        /// Update discord config.
+        /// This should contain any statuses of the bot that are variable.
+        /// </summary>
+        /// <returns></returns>
+        public async Task UpdateDiscordBotConfig()
+        {
+            int serverCount = _client.Guilds.Count;
+            int matchesFound = MatchStatsExtension.MatchTotalCount();
+            int eventsFound = MatchEventsExtension.EventTotalCount();
+            await _client.SetGameAsync($"Matches Found {matchesFound} | {serverCount} Server{(serverCount == 1 ? 's' : string.Empty)} | Events Processed (New) {eventsFound}", type: ActivityType.CustomStatus);
+        }
+
+        /// <summary>
+        /// Delete MatchEvents rows older than 90 days
+        /// </summary>
+        /// <returns></returns>
+        public void CleanUpMatchEvents()
+        {
+            MatchEventsExtension.DeleteRows(90);
+        }
+
+        #endregion Daily Check
+
+        #region Timer Utils
+
+        private void StopScheduledMessageTimer()
+        {
+            lock (SendMessageTimerLock)
+            {
+                ScheduledMessageTimer.Change(Timeout.Infinite, Timeout.Infinite);
+            }
+        }
+
+        private void StartScheduledMessageTimer()
+        {
+            lock (SendMessageTimerLock)
+            {
+                ScheduledMessageTimer.Change(TimeSpan.FromMinutes(0.5), TimeSpan.FromMinutes(0.5));
+            }
+        }
+
+        #endregion Timer Utils
 
         #endregion
     }
