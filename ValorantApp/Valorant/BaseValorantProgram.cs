@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
+using ValorantApp.DiscordBot;
 using ValorantApp.GenericExtensions;
 using ValorantApp.GenericUtils;
 using ValorantApp.HenrikJson;
@@ -12,25 +13,46 @@ using ValorantApp.Valorant.Helpers;
 
 namespace ValorantApp.Valorant
 {
-    public class BaseValorantProgram
+    public class BaseValorantProgram : IDisposable
     {
         private static readonly object DbLock = new object();
 
         private readonly IHttpClientFactory _httpClientFactory;
-        private readonly DiscordSocketClient _client;
+        private readonly IDiscordNotifier _notifier;
+        private readonly TimeProvider _timeProvider;
         private readonly ILogger<BaseValorantProgram> Logger;
 
-        public BaseValorantProgram(DiscordSocketClient client, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger)
+        /// <summary>Current UTC time from the injected clock (the system clock in production).</summary>
+        private DateTime NowUtc => _timeProvider.GetUtcNow().UtcDateTime;
+
+        public BaseValorantProgram(IDiscordNotifier notifier, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider = null)
         {
             Users = new();
             QueueUsers = new();
             _httpClientFactory = httpClientFactory;
-            _client = client;
+            _notifier = notifier;
+            _timeProvider = timeProvider ?? TimeProvider.System;
             Logger = logger;
             ReloadFromDB();
+        }
 
-            ScheduledMessageTimer = new Timer(SendScheduledMessageTimer, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(0.5));
-            DailyCheckTimer = new Timer(SendDailyCheckTimer, null, TimerUtils.TimeSpanUntilUTC(11, 0, 0), TimeSpan.FromDays(1));
+        /// <summary>
+        /// Starts the poll and daily timers. Called once from <c>ValorantApp.RunBotAsync</c>; the constructor no longer
+        /// starts timers, so tests can build the program and drive ticks themselves. Safe to call more than once.
+        /// </summary>
+        public void Start(TimeSpan? pollInitialDelay = null, TimeSpan? pollInterval = null)
+        {
+            lock (SendMessageTimerLock)
+            {
+                if (ScheduledMessageTimer != null || _disposed)
+                {
+                    return;
+                }
+
+                _pollInterval = pollInterval ?? DefaultPollInterval;
+                ScheduledMessageTimer = new Timer(SendScheduledMessageTimer, null, pollInitialDelay ?? DefaultPollInitialDelay, _pollInterval);
+                DailyCheckTimer = new Timer(SendDailyCheckTimer, null, TimerUtils.TimeSpanUntilUTC(11, 0, 0, NowUtc), TimeSpan.FromDays(1));
+            }
         }
 
         #region Globals
@@ -41,10 +63,16 @@ namespace ValorantApp.Valorant
 
         private static readonly object QueueUsersLock = new();
 
-        private readonly Timer ScheduledMessageTimer;
+        private static readonly TimeSpan DefaultPollInitialDelay = TimeSpan.FromMinutes(1);
+        private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMinutes(0.5);
+        private TimeSpan _pollInterval = DefaultPollInterval;
+
+        private Timer? ScheduledMessageTimer;
         private readonly object SendMessageTimerLock = new();
 
-        private readonly Timer DailyCheckTimer;
+        private Timer? DailyCheckTimer;
+
+        private bool _disposed;
 
         #endregion
 
@@ -216,6 +244,12 @@ namespace ValorantApp.Valorant
             }
         }
 
+        /// <summary>
+        /// Runs one poll tick on demand (no timer involved). Exceptions propagate, unlike the timer wrapper.
+        /// Used by tests.
+        /// </summary>
+        internal Task RunPollTickAsync() => SendScheduledMessage();
+
         private async Task SendScheduledMessage()
         {
             Logger.LogInformation("Starting Send of scheduled messages.");
@@ -253,14 +287,7 @@ namespace ValorantApp.Valorant
                         continue;
                     }
 
-                    if (sortedByMatchAndChannel.Count == 1)
-                    {
-                        await SendSingleMatch(sortedByMatchAndChannel.First(), channelId);
-                    }
-                    else
-                    {
-                        await SendMultipleInMatch(sortedByMatchAndChannel, channelId);
-                    }
+                    await SendMatchRecap(sortedByMatchAndChannel, channelId);
                 }
             }
 
@@ -320,7 +347,7 @@ namespace ValorantApp.Valorant
                             // other user's mmr history might not have this match anymore.
                             // Not a system error, as there will be many users who haven't played in 3 days.
                             if (DateTime.TryParse(match.Metadata.Game_Start_Patched, out DateTime gameStartPatched)
-                                && gameStartPatched < DateTime.UtcNow.AddDays(-3))
+                                && gameStartPatched < NowUtc.AddDays(-3))
                             {
                                 continue;
                             }
@@ -691,55 +718,36 @@ namespace ValorantApp.Valorant
 
         #region Check Matches - Helpers Discord Message
 
-        private async Task<bool> SendSingleMatch(BaseValorantMatch baseValorantMatch, ulong channelId)
+        /// <summary>
+        /// Sends one recap embed for a match to a channel. Handles one or many tracked users: each user gets a player field.
+        /// Thumbnail is the agent for a single user and the map for several.
+        /// </summary>
+        private async Task SendMatchRecap(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
         {
-            if (baseValorantMatch == null)
+            if (baseValorantMatches == null || baseValorantMatches.Count == 0)
             {
-                Logger.LogWarning($"{nameof(SendScheduledMessage)}: Match stats or channel is null, stopping send.");
-                return false;
+                Logger.LogWarning($"{nameof(SendScheduledMessage)}: Match list is null or empty, stopping send.");
+                return;
             }
 
-            Logger.LogInformation($"{nameof(SendScheduledMessage)}: Single user in match");
-            baseValorantMatch.LogMatch();
+            bool isSingleUser = baseValorantMatches.Count == 1;
+            Logger.LogInformation($"{nameof(SendScheduledMessage)}: {(isSingleUser ? "Single user" : "Multiple users")} in match");
 
-            string userUpdated = $"<@{baseValorantMatch.UserInfo.Disc_id}>";
-            MatchStats stats = baseValorantMatch.MatchStats;
-            Matches matches = baseValorantMatch.Matches;
-
-            EmbedBuilder embed = new EmbedBuilder()
-                .WithThumbnailUrl($"{AgentsExtension.AgentFromString(stats.Character).ImageURLFromAgent()}")
-                .WithTitle($"{ModesExtension.ModeFromString(matches.Mode.Safe().ToLower()).StringFromMode()} - {matches.Map.Safe()}");
-
-            SetUpPlayerField(embed, stats, matches, baseValorantMatch.UserInfo);
-            SetUpMatchInfo(embed, stats, matches);
-
-            Logger.LogInformation($"{nameof(SendScheduledMessage)}: Successfully sending user data for {baseValorantMatch.UserInfo.Val_username}#{baseValorantMatch.UserInfo.Val_tagname}");
-            await DiscordExtensions.CheckChannelAndSendMessageAsync(_client, channelId, userUpdated, embed, Logger);
-
-            return true;
-        }
-
-        private async Task<bool> SendMultipleInMatch(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
-        {
-            if (baseValorantMatches == null)
-            {
-                Logger.LogWarning($"{nameof(SendScheduledMessage)}: Match stats or channel is null, stopping send.");
-                return false;
-            }
-
-            Logger.LogInformation($"{nameof(SendScheduledMessage)}: Multiple users in match");
-
-            string userUpdated = "";
             MatchStats setupMatchStats = baseValorantMatches.First().MatchStats;
             Matches setupMatches = baseValorantMatches.First().Matches;
 
+            string thumbnailUrl = isSingleUser
+                ? $"{AgentsExtension.AgentFromString(setupMatchStats.Character).ImageURLFromAgent()}"
+                : MapsExtension.MapFromString(setupMatches.Map.Safe()).ImageUrlFromMap();
+
             EmbedBuilder embed = new EmbedBuilder()
-                .WithThumbnailUrl(MapsExtension.MapFromString(setupMatches.Map.Safe()).ImageUrlFromMap())
+                .WithThumbnailUrl(thumbnailUrl)
                 .WithTitle($"{ModesExtension.ModeFromString(setupMatches.Mode.Safe().ToLower()).StringFromMode()} - {setupMatches.Map.Safe()}");
 
+            string userUpdated = "";
             foreach (BaseValorantMatch match in baseValorantMatches)
             {
-                userUpdated += $"<@{match.UserInfo.Disc_id}> ";
+                userUpdated += isSingleUser ? $"<@{match.UserInfo.Disc_id}>" : $"<@{match.UserInfo.Disc_id}> ";
 
                 match.LogMatch();
 
@@ -748,10 +756,10 @@ namespace ValorantApp.Valorant
 
             SetUpMatchInfo(embed, setupMatchStats, setupMatches);
 
-            Logger.LogInformation($"{nameof(SendScheduledMessage)}: Successfully sending users data for match id {setupMatches.Match_Id}");
-            await DiscordExtensions.CheckChannelAndSendMessageAsync(_client, channelId, userUpdated, embed, Logger);
-
-            return true;
+            Logger.LogInformation(isSingleUser
+                ? $"{nameof(SendScheduledMessage)}: Successfully sending user data for {baseValorantMatches[0].UserInfo.Val_username}#{baseValorantMatches[0].UserInfo.Val_tagname}"
+                : $"{nameof(SendScheduledMessage)}: Successfully sending users data for match id {setupMatches.Match_Id}");
+            await _notifier.SendEmbedAsync(channelId, userUpdated, embed);
         }
 
         private static void SetUpPlayerField(EmbedBuilder embed, MatchStats stats, Matches matches, ValorantUsers userInfo)
@@ -828,7 +836,7 @@ namespace ValorantApp.Valorant
                 if (valorantUser.UpdateCurrentTier(match.MatchStats, match.Matches, out int previousTier))
                 {
                     int currentTier = valorantUser.CurrentTier ?? 0;
-                    IEnumerable<BaseValorantMatch> seasonMatchStats = valorantUser.GetBaseValorantMatchBySeason(EpisodeActExtension.GetEpisodeActInfosForDate(DateTime.UtcNow));
+                    IEnumerable<BaseValorantMatch> seasonMatchStats = valorantUser.GetBaseValorantMatchBySeason(EpisodeActExtension.GetEpisodeActInfosForDate(NowUtc));
                     IEnumerable<BaseValorantMatch> seasonMatchStatsPreviousTier = seasonMatchStats.Where(x => x.MatchStats.Current_Tier?.Equals((byte)previousTier) ?? false);
 
                     string userUpdated = $"<@{match.UserInfo.Disc_id}>";
@@ -871,7 +879,7 @@ namespace ValorantApp.Valorant
                     HashSet<ulong> channelIds = valorantUser.ChannelIds ?? [];
                     foreach (ulong channelId in channelIds)
                     {
-                        await DiscordExtensions.CheckChannelAndSendMessageAsync(_client, channelId, userUpdated, embed, Logger);
+                        await _notifier.SendEmbedAsync(channelId, userUpdated, embed);
                     }
                 }
             }
@@ -892,18 +900,7 @@ namespace ValorantApp.Valorant
             Logger.LogInformation($"Starting {nameof(SendDailyCheckTimer)}");
             try
             {
-                EpisodeActInfos? episodeActInfos = EpisodeActExtension.GetEpisodeActInfosForEndDate(DateTime.UtcNow);
-                if (episodeActInfos == null)
-                {
-                    await SendDailyReport();
-                }
-                else
-                {
-                    await SendEpisodeActInfoReport(episodeActInfos);
-                }
-
-                await UpdateDiscordBotConfig();
-                CleanUpMatchEvents();
+                await RunDailyCheckAsync();
             }
             catch (Exception ex)
             {
@@ -911,9 +908,29 @@ namespace ValorantApp.Valorant
             }
         }
 
+        /// <summary>
+        /// Runs the daily job on demand (no timer involved). Exceptions propagate, unlike the timer wrapper.
+        /// Used by tests.
+        /// </summary>
+        internal async Task RunDailyCheckAsync()
+        {
+            EpisodeActInfos? episodeActInfos = EpisodeActExtension.GetEpisodeActInfosForEndDate(NowUtc);
+            if (episodeActInfos == null)
+            {
+                await SendDailyReport();
+            }
+            else
+            {
+                await SendEpisodeActInfoReport(episodeActInfos);
+            }
+
+            await UpdateDiscordBotConfig();
+            CleanUpMatchEvents();
+        }
+
         private async Task SendDailyReport()
         {
-            DateTime nowUTC = DateTime.UtcNow;
+            DateTime nowUTC = NowUtc;
             DateTime endDateUTC = new(nowUTC.Year, nowUTC.Month, nowUTC.Day, 11, 0, 0, DateTimeKind.Utc);
             DateTime startDateUTC = endDateUTC.AddDays(-1).AddSeconds(1);
 
@@ -1011,6 +1028,42 @@ namespace ValorantApp.Valorant
             return embedFieldBuildersPuuid;
         }
 
+        // Discord caps an embed at 6000 total characters; keep a margin below it.
+        private const int MaxEmbedTotalLength = 5900;
+
+        private static EmbedBuilder NewReportEmbed(string title, string description, int pageNumber) =>
+            new EmbedBuilder()
+                .WithTitle($"{title} - Page {pageNumber}")
+                .WithDescription(description)
+                .WithColor(Color.DarkBlue);
+
+        /// <summary>
+        /// Splits report fields into embed pages. A new page starts at 20 fields, or when the next field would
+        /// push the embed past <see cref="MaxEmbedTotalLength"/> characters.
+        /// </summary>
+        internal static List<EmbedBuilder> BuildReportPages(string title, string description, IEnumerable<EmbedFieldBuilder> fields)
+        {
+            List<EmbedBuilder> pages = [];
+            EmbedBuilder embed = NewReportEmbed(title, description, 1);
+
+            foreach (EmbedFieldBuilder field in fields)
+            {
+                int fieldLength = (field.Name?.Length ?? 0) + (field.Value?.ToString()?.Length ?? 0);
+                if (embed.Fields.Count > 0 && (embed.Fields.Count >= 20 || embed.Length + fieldLength > MaxEmbedTotalLength))
+                {
+                    pages.Add(embed);
+                    embed = NewReportEmbed(title, description, pages.Count + 1);
+                }
+                embed.AddField(field);
+            }
+
+            if (embed.Fields.Count > 0)
+            {
+                pages.Add(embed);
+            }
+            return pages;
+        }
+
         /// <summary>
         /// Sends a message to all users
         /// Embeds cap at 25 fields. If there are more than 20, create a new embed (or page with pagination)
@@ -1031,33 +1084,9 @@ namespace ValorantApp.Valorant
                     .Select(x => x.Value.Item2)
                     .ToList();
 
-                    int fieldCount = 0;
-                    int pageNumber = 1;
-                    EmbedBuilder embed = new EmbedBuilder()
-                        .WithTitle($"{title} - Page {pageNumber}")
-                        .WithDescription(description)
-                        .WithColor(Color.DarkBlue);
-
-                    foreach (EmbedFieldBuilder field in fieldByChannels)
+                    foreach (EmbedBuilder page in BuildReportPages(title, description, fieldByChannels))
                     {
-                        embed.AddField(field);
-                        fieldCount++;
-
-                        // Check if we have reached 20 fields
-                        if (fieldCount % 20 == 0 || fieldCount == fieldByChannels.Count)
-                        {
-                            await DiscordExtensions.CheckChannelAndSendMessageAsync(_client, channelId, null, embed, Logger);
-
-                            // Re-initialize the embed for the next page if there are more fields
-                            if (fieldCount < fieldByChannels.Count)
-                            {
-                                pageNumber++;
-                                embed = new EmbedBuilder()
-                                    .WithTitle($"{title} - Page {pageNumber}")
-                                    .WithDescription(description)
-                                    .WithColor(Color.DarkBlue);
-                            }
-                        }
+                        await _notifier.SendEmbedAsync(channelId, null, page);
                     }
                 }
                 catch (Exception ex)
@@ -1074,10 +1103,10 @@ namespace ValorantApp.Valorant
         /// <returns></returns>
         public async Task UpdateDiscordBotConfig()
         {
-            int serverCount = _client.Guilds.Count;
+            int serverCount = _notifier.GuildCount;
             int matchesFound = MatchStatsExtension.MatchTotalCount();
             int eventsFound = MatchEventsExtension.EventTotalCount();
-            await _client.SetGameAsync($"Matches Found {matchesFound} | {serverCount} Server{(serverCount == 1 ? 's' : string.Empty)} | Events Processed (New) {eventsFound}", type: ActivityType.CustomStatus);
+            await _notifier.SetStatusAsync($"Matches Found {matchesFound} | {serverCount} Server{(serverCount == 1 ? string.Empty : "s")} | Events Processed (New) {eventsFound}");
         }
 
         /// <summary>
@@ -1097,7 +1126,7 @@ namespace ValorantApp.Valorant
         {
             lock (SendMessageTimerLock)
             {
-                ScheduledMessageTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                ScheduledMessageTimer?.Change(Timeout.Infinite, Timeout.Infinite);
             }
         }
 
@@ -1105,8 +1134,26 @@ namespace ValorantApp.Valorant
         {
             lock (SendMessageTimerLock)
             {
-                ScheduledMessageTimer.Change(TimeSpan.FromMinutes(0.5), TimeSpan.FromMinutes(0.5));
+                ScheduledMessageTimer?.Change(_pollInterval, _pollInterval);
             }
+        }
+
+        /// <summary>
+        /// Stops and releases both timers (production never calls this; tests and the DI container do). A poll tick
+        /// already running finishes, and its re-arm becomes a no-op. <see cref="Start"/> does nothing afterwards.
+        /// </summary>
+        public void Dispose()
+        {
+            lock (SendMessageTimerLock)
+            {
+                _disposed = true;
+                ScheduledMessageTimer?.Dispose();
+                ScheduledMessageTimer = null;
+                DailyCheckTimer?.Dispose();
+                DailyCheckTimer = null;
+            }
+
+            GC.SuppressFinalize(this);
         }
 
         #endregion Timer Utils

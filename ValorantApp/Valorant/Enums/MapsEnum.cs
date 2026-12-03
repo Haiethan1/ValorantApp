@@ -42,6 +42,9 @@ namespace ValorantApp.Valorant.Enums
         [Description("Corrode")]
         Corrode,
 
+        [Description("Summit")]
+        Summit,
+
         #endregion
 
         #region Team Deathmatch
@@ -54,6 +57,12 @@ namespace ValorantApp.Valorant.Enums
 
         [Description("Piazza")]
         Piazza,
+
+        [Description("Drift")]
+        Drift,
+
+        [Description("Glitch")]
+        Glitch,
         #endregion
 
         #region Unknown
@@ -100,6 +109,12 @@ namespace ValorantApp.Valorant.Enums
                     return Maps.Abyss;
                 case "Corrode":
                     return Maps.Corrode;
+                case "Summit":
+                    return Maps.Summit;
+                case "Drift":
+                    return Maps.Drift;
+                case "Glitch":
+                    return Maps.Glitch;
                 default:
                     return Maps.Unknown;
             }
@@ -139,6 +154,12 @@ namespace ValorantApp.Valorant.Enums
                     return "Abyss";
                 case Maps.Corrode:
                     return "Corrode";
+                case Maps.Summit:
+                    return "Summit";
+                case Maps.Drift:
+                    return "Drift";
+                case Maps.Glitch:
+                    return "Glitch";
                 default:
                     return "";
             }
@@ -178,6 +199,13 @@ namespace ValorantApp.Valorant.Enums
                     return "https://static.wikia.nocookie.net/valorant/images/6/61/Loading_Screen_Abyss.png/revision/latest/scale-to-width-down/1000?cb=20240612152007";
                 case Maps.Corrode:
                     return "https://static.wikia.nocookie.net/valorant/images/6/6f/Loading_Screen_Corrode.png/revision/latest/scale-to-width-down/1000?cb=20250624201813";
+                // valorant-api.com splashes (HenrikDev uses the same map ids)
+                case Maps.Summit:
+                    return "https://media.valorant-api.com/maps/756da597-416b-c0f2-f47b-afbdf28670bc/splash.png";
+                case Maps.Drift:
+                    return "https://media.valorant-api.com/maps/2c09d728-42d5-30d8-43dc-96a05cc7ee9d/splash.png";
+                case Maps.Glitch:
+                    return "https://media.valorant-api.com/maps/d6336a5a-428f-c591-98db-c8a291159134/splash.png";
                 default:
                     return "";
             }
