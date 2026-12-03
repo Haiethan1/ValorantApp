@@ -1,0 +1,29 @@
+# systemd unit for the production bot on the Raspberry Pi. TEMPLATE: replace <pi-user> and <app-dir>
+# (values are in docs/hosting.local.md on the owner's machine; never commit them here).
+# Install steps: docs/hosting.md#run-under-systemd-optional.
+[Unit]
+Description=ValorantApp (shamebot)
+Wants=network-online.target
+After=network-online.target
+# The app lives on an external drive: don't start until it is mounted.
+RequiresMountsFor=<app-dir>
+# Give up after 5 failed starts in 10 minutes instead of flapping forever (and re-logging into Discord each time).
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=<pi-user>
+# logs.txt, apilogs.txt and myDatabase.db are all relative to the working directory.
+WorkingDirectory=<app-dir>
+ExecStart=<app-dir>/ValorantApp
+# Restart after a crash or non-zero exit, but not after a clean stop (systemctl stop).
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=30
+# Console output goes to the journal (journalctl -u valorantapp) instead of an unbounded nohup.out.
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

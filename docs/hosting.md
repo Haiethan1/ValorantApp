@@ -24,6 +24,19 @@ manager**: after a reboot or crash it stays down until the owner restarts it.
 - **Status:** `pgrep -af ValorantApp`
 - **Stop:** `pkill -f ./ValorantApp` (SIGTERM), then confirm with `pgrep`
 
+### Run under systemd (optional)
+A unit file template is in [`deploy/valorantapp.service`](../deploy/valorantapp.service). It starts the bot at boot (after the network and the
+external drive are up), restarts it after a crash (30 s delay, at most 5 starts per 10 min), and sends console output to the journal instead of `nohup.out`.
+**Owner installs it; agents never touch the Pi.** Steps (substitute `<pi-user>` and `<app-dir>`, see `docs/hosting.local.md`):
+1. Stop the nohup instance: `pkill -f ./ValorantApp`, then `pgrep -af ValorantApp` prints nothing. (Two instances would double-post.)
+2. On the dev PC: `sed -e 's|<pi-user>|...|' -e 's|<app-dir>|...|' deploy/valorantapp.service > valorantapp.service`, then `scp` it to the Pi.
+3. On the Pi: `sudo cp valorantapp.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now valorantapp`.
+4. Check: `systemctl status valorantapp`, `journalctl -u valorantapp -f`, and `tail -f <app-dir>/logs.txt` for a clean startup and first poll.
+5. Prove the restart: `sudo systemctl kill -s SIGKILL valorantapp`; it should be back within ~30 s. Then `sudo reboot` once and confirm it comes back by itself.
+After this, use `sudo systemctl stop|start|restart valorantapp` in place of the `nohup`/`pkill` commands above and in the `deploy-pi` skill
+(the skill handles both: it checks whether the unit is enabled). Rollback: `sudo systemctl disable --now valorantapp`, then start with `nohup` as before.
+The unit reads `ValorantApp.dll.config` from `<app-dir>` exactly as today, so secrets handling is unchanged.
+
 ## Environments
 | | Dev | Prod |
 |---|---|---|

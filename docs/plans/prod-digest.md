@@ -23,7 +23,7 @@ This mirrors Anthropic's loop: deploy, watch production, group failures by finge
   (MinimalHttpLogger.cs:96, HenrikApi.cs:52,66), plus response headers.
 - **The tick is not a fixed 30 s.** The timer stops during a tick and restarts afterwards (BaseValorantProgram.cs ~226-240), so the gap is 30 s plus the tick duration.
 - **The DB records no "posts sent" and stores raw API strings** for map/mode/agent, never "Unknown". The daily report only shows up as a log line.
-- Messages can span several lines; crashes and unhandled errors go to `nohup.out`, which the digest does not read.
+- Messages can span several lines; crashes and unhandled errors go to stdout (`nohup.out` before the systemd unit, the journal after it), not to `logs.txt`.
 
 ## Design
 
@@ -60,7 +60,7 @@ Runs on the Pi once a day from the app directory. Reads the last 24 h of `logs*.
 | Daily report | logs | ran yes/no (`Starting SendDailyReport`) |
 | Matches stored | SQLite | count of matches stored in the window |
 | Content gaps | SQLite | distinct raw agent/map/mode strings seen in the window that are **not** in `known_content.json` (the "Riot shipped new content" signal) |
-| Crashes | `nohup.out` tail | whether the tail contains an unhandled-exception marker (yes/no and size only) |
+| Crashes | `journalctl -u valorantapp --since <window start>` | whether it contains an unhandled-exception marker, and how many times systemd restarted the unit (yes/no and counts only). The cron user must be able to read the journal (`adm` or `systemd-journal` group) |
 
 ### 4. Delivery
 - A pinned issue **"Prod health"** (label `prod-health`), conversation **locked to collaborators**. Each day one comment: a fixed marker line
