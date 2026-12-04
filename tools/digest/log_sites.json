@@ -1,0 +1,671 @@
+[
+  {
+    "id": "506fb6ce",
+    "level": "INF",
+    "prefix": "Match stats found",
+    "template": "Match stats found",
+    "literals": [
+      "Match stats found"
+    ],
+    "file": "ValorantApp/DiscordBot/DiscordBotCommand.cs",
+    "method": "GetOverallMatchStats"
+  },
+  {
+    "id": "9a8281d0",
+    "level": "WRN",
+    "prefix": "DEV: deleted match ",
+    "template": "DEV: deleted match {*} (found in SQLite: {*}) for {*}#{*}",
+    "literals": [
+      "DEV: deleted match ",
+      " (found in SQLite: ",
+      ") for ",
+      "#"
+    ],
+    "file": "ValorantApp/DiscordBot/DiscordBotSlashCommands.cs",
+    "method": "DevDeleteLastMatch"
+  },
+  {
+    "id": "8f2a3455",
+    "level": "ERR",
+    "prefix": "",
+    "template": "{*}#{*} was not created after reloading the DB.",
+    "literals": [
+      "#",
+      " was not created after reloading the DB."
+    ],
+    "file": "ValorantApp/DiscordBot/LinkCommandService.cs",
+    "method": "AddUser"
+  },
+  {
+    "id": "217a124c",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*} - Exception: {*}",
+    "literals": [
+      " - Exception: "
+    ],
+    "file": "ValorantApp/DiscordBot/LinkCommandService.cs",
+    "method": "AddUser"
+  },
+  {
+    "id": "71dcdabb",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*}: Could not find channel {*}",
+    "literals": [
+      ": Could not find channel "
+    ],
+    "file": "ValorantApp/GenericExtensions/DiscordExtensions.cs",
+    "method": "CheckChannelAndSendMessageAsync"
+  },
+  {
+    "id": "bad4739a",
+    "level": "ERR",
+    "prefix": "",
+    "template": "{*} {*} failed to respond in {*}ms.",
+    "literals": [
+      " ",
+      " failed to respond in ",
+      "ms."
+    ],
+    "file": "ValorantApp/GenericUtils/MinimalHttpLogger.cs",
+    "method": "SendAsync"
+  },
+  {
+    "id": "395b1208",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*} {*} - {*} {*} in {*}ms. ({*})",
+    "literals": [
+      " ",
+      " - ",
+      " ",
+      " in ",
+      "ms. (",
+      ")"
+    ],
+    "file": "ValorantApp/GenericUtils/MinimalHttpLogger.cs",
+    "method": "SendAsync"
+  },
+  {
+    "id": "c20ff6a0",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*} {*} - {*} {*} in {*}ms. ({*})\n{*}",
+    "literals": [
+      " ",
+      " - ",
+      " ",
+      " in ",
+      "ms. (",
+      ")\n"
+    ],
+    "file": "ValorantApp/GenericUtils/MinimalHttpLogger.cs",
+    "method": "SendAsync"
+  },
+  {
+    "id": "8852859e",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*}: HTTP {*} {*} - {*}",
+    "literals": [
+      ": HTTP ",
+      " ",
+      " - "
+    ],
+    "file": "ValorantApp/HenrikApi.cs",
+    "method": "LogErrorResponseAsync"
+  },
+  {
+    "id": "53d25ebd",
+    "level": "ERR",
+    "prefix": "Used ",
+    "template": "Used {*} / Remaining {*}. Usage at {*}% - reset in {*}",
+    "literals": [
+      "Used ",
+      " / Remaining ",
+      ". Usage at ",
+      "% - reset in "
+    ],
+    "file": "ValorantApp/HenrikApi.cs",
+    "method": "LogRateLimitWarningAndErrors"
+  },
+  {
+    "id": "6c9504bc",
+    "level": "WRN",
+    "prefix": "Used ",
+    "template": "Used {*} / Remaining {*}. Usage at {*}% - reset in {*}",
+    "literals": [
+      "Used ",
+      " / Remaining ",
+      ". Usage at ",
+      "% - reset in "
+    ],
+    "file": "ValorantApp/HenrikApi.cs",
+    "method": "LogRateLimitWarningAndErrors"
+  },
+  {
+    "id": "80dca070",
+    "level": "ERR",
+    "prefix": "",
+    "template": "{*}: {*} - {*}",
+    "literals": [
+      ": ",
+      " - "
+    ],
+    "file": "ValorantApp/HenrikApi.cs",
+    "method": "ParseAndLogJson"
+  },
+  {
+    "id": "363825a3",
+    "level": "ERR",
+    "prefix": "",
+    "template": "{*} exception: {*}",
+    "literals": [
+      " exception: "
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "HandleInteractionAsync"
+  },
+  {
+    "id": "fe772972",
+    "level": "INF",
+    "prefix": "Discord LogAsync ",
+    "template": "Discord LogAsync {*}",
+    "literals": [
+      "Discord LogAsync "
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "LogAsync"
+  },
+  {
+    "id": "ec6c9553",
+    "level": "INF",
+    "prefix": "Registered global commands: ",
+    "template": "Registered global commands: {*}",
+    "literals": [
+      "Registered global commands: "
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "ReadyAsync"
+  },
+  {
+    "id": "c71b53d1",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*} is connected!",
+    "literals": [
+      " is connected!"
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "ReadyAsync"
+  },
+  {
+    "id": "b7599d5d",
+    "level": "INF",
+    "prefix": "Starting ValorantApp",
+    "template": "Starting ValorantApp",
+    "literals": [
+      "Starting ValorantApp"
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "ValorantApp"
+  },
+  {
+    "id": "8c7209ec",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: Match data for {*}#{*} - \n                            Agent = {*},\n                            Map = {*}, \n                            Team = {*}\n                            Rounds = {*}\n                            Average Ranks = {*}\n                            Game_Start_patched = {*},\n                            Game_Length.TotalMinutes = {*},\n                            Mode = {*},\n                            Score / Rounds = {*} / {*},\n                            K/D/A = {*}/{*}/{*},\n                            MVP = {*},\n                            Headshot = {*}%,\n                            RR = {*}",
+    "literals": [
+      ": Match data for ",
+      "#",
+      " - \n                            Agent = ",
+      ",\n                            Map = ",
+      ", \n                            Team = ",
+      "\n                            Rounds = ",
+      "\n                            Average Ranks = ",
+      "\n                            Game_Start_patched = ",
+      ",\n                            Game_Length.TotalMinutes = ",
+      ",\n                            Mode = ",
+      ",\n                            Score / Rounds = ",
+      " / ",
+      ",\n                            K/D/A = ",
+      "/",
+      "/",
+      ",\n                            MVP = ",
+      ",\n                            Headshot = ",
+      "%,\n                            RR = "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantMatch.cs",
+    "method": "LogMatch"
+  },
+  {
+    "id": "9a2048ed",
+    "level": "ERR",
+    "prefix": "Could not find Valorant user with PUUID: ",
+    "template": "Could not find Valorant user with PUUID: {*}",
+    "literals": [
+      "Could not find Valorant user with PUUID: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "GetValorantUser"
+  },
+  {
+    "id": "e75cba82",
+    "level": "ERR",
+    "prefix": "Failed to insert kill events row for round=",
+    "template": "Failed to insert kill events row for round={*} puuid={*}. {*}",
+    "literals": [
+      "Failed to insert kill events row for round=",
+      " puuid=",
+      ". "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "InsertKillEventsAndPlayerLocations"
+  },
+  {
+    "id": "929f7f86",
+    "level": "WRN",
+    "prefix": "Failed to insert kill events row for round=",
+    "template": "Failed to insert kill events row for round={*} puuid={*}.",
+    "literals": [
+      "Failed to insert kill events row for round=",
+      " puuid=",
+      "."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "InsertKillEventsAndPlayerLocations"
+  },
+  {
+    "id": "d5251383",
+    "level": "ERR",
+    "prefix": "Failed to insert event row for match=",
+    "template": "Failed to insert event row for match={*} round={*}. {*}",
+    "literals": [
+      "Failed to insert event row for match=",
+      " round=",
+      ". "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "InsertMatchEventsAndPlayerLocations"
+  },
+  {
+    "id": "82f3e747",
+    "level": "WRN",
+    "prefix": "Failed to insert defuse event row for match=",
+    "template": "Failed to insert defuse event row for match={*} round={*}.",
+    "literals": [
+      "Failed to insert defuse event row for match=",
+      " round=",
+      "."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "InsertMatchEventsAndPlayerLocations"
+  },
+  {
+    "id": "8a4613a3",
+    "level": "WRN",
+    "prefix": "Failed to insert plant event row for match=",
+    "template": "Failed to insert plant event row for match={*} round={*}.",
+    "literals": [
+      "Failed to insert plant event row for match=",
+      " round=",
+      "."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "InsertMatchEventsAndPlayerLocations"
+  },
+  {
+    "id": "831a75e7",
+    "level": "ERR",
+    "prefix": "Failed to insert player locations row for eventId=",
+    "template": "Failed to insert player locations row for eventId={*} puuid={*}. {*}",
+    "literals": [
+      "Failed to insert player locations row for eventId=",
+      " puuid=",
+      ". "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "InsertPlayerLocations"
+  },
+  {
+    "id": "4705937d",
+    "level": "ERR",
+    "prefix": "Failed to insert player row for puuid=",
+    "template": "Failed to insert player row for puuid={*}. {*}",
+    "literals": [
+      "Failed to insert player row for puuid=",
+      ". "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "InsertValorantUsersInMatch"
+  },
+  {
+    "id": "acb3a4ad",
+    "level": "ERR",
+    "prefix": "Error: ",
+    "template": "Error: {*} - {*}",
+    "literals": [
+      "Error: ",
+      " - "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendDailyCheckTimer"
+  },
+  {
+    "id": "e3104cf5",
+    "level": "INF",
+    "prefix": "Starting ",
+    "template": "Starting {*}",
+    "literals": [
+      "Starting "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendDailyCheckTimer"
+  },
+  {
+    "id": "70810af9",
+    "level": "INF",
+    "prefix": "Starting ",
+    "template": "Starting {*}: {*} - {*} UTC",
+    "literals": [
+      "Starting ",
+      ": ",
+      " - ",
+      " UTC"
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendDailyReport"
+  },
+  {
+    "id": "783a1711",
+    "level": "INF",
+    "prefix": "Starting ",
+    "template": "Starting {*}: {*}",
+    "literals": [
+      "Starting ",
+      ": "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendEpisodeActInfoReport"
+  },
+  {
+    "id": "4c74b45a",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: {*}#{*}\n                        StartingTier = {*}\n                        EndTier = {*}\n                        RR = {*}\n                        NumMatches = {*}\n                        NumMinutes = {*}\n                        Aces = {*}\n                        KDA = {*}\n                        MostSelectedAgent = {*}\n                        AverageHeadshots = {*}\n                        AverageBodyshots = {*}",
+    "literals": [
+      ": ",
+      "#",
+      "\n                        StartingTier = ",
+      "\n                        EndTier = ",
+      "\n                        RR = ",
+      "\n                        NumMatches = ",
+      "\n                        NumMinutes = ",
+      "\n                        Aces = ",
+      "\n                        KDA = ",
+      "\n                        MostSelectedAgent = ",
+      "\n                        AverageHeadshots = ",
+      "\n                        AverageBodyshots = "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendEpisodeActInfoReport"
+  },
+  {
+    "id": "9d44f136",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: Successfully sending user data for {*}#{*}",
+    "literals": [
+      ": Successfully sending user data for ",
+      "#"
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendMatchRecap"
+  },
+  {
+    "id": "c6fc23a0",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: Successfully sending users data for match id {*}",
+    "literals": [
+      ": Successfully sending users data for match id "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendMatchRecap"
+  },
+  {
+    "id": "05d1f694",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: {*} in match",
+    "literals": [
+      ": ",
+      " in match"
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendMatchRecap"
+  },
+  {
+    "id": "183a5cb4",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*}: Match list is null or empty, stopping send.",
+    "literals": [
+      ": Match list is null or empty, stopping send."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendMatchRecap"
+  },
+  {
+    "id": "2991b315",
+    "level": "ERR",
+    "prefix": "Daily report error: ",
+    "template": "Daily report error: {*}",
+    "literals": [
+      "Daily report error: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendReport"
+  },
+  {
+    "id": "8e7ccbeb",
+    "level": "ERR",
+    "prefix": "",
+    "template": "{*}: Found 0 match stats for match id - {*}. Should never get to this.",
+    "literals": [
+      ": Found 0 match stats for match id - ",
+      ". Should never get to this."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendScheduledMessage"
+  },
+  {
+    "id": "9bb866ff",
+    "level": "INF",
+    "prefix": "Starting Send of scheduled messages.",
+    "template": "Starting Send of scheduled messages.",
+    "literals": [
+      "Starting Send of scheduled messages."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendScheduledMessage"
+  },
+  {
+    "id": "6acb7459",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*}: Could not find user match stats",
+    "literals": [
+      ": Could not find user match stats"
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendScheduledMessage"
+  },
+  {
+    "id": "e2c50d7a",
+    "level": "ERR",
+    "prefix": "Error: ",
+    "template": "Error: {*} - {*}",
+    "literals": [
+      "Error: ",
+      " - "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendScheduledMessageTimer"
+  },
+  {
+    "id": "aebcdfce",
+    "level": "ERR",
+    "prefix": "",
+    "template": "{*}: Could not find Valorant User {*}#{*}",
+    "literals": [
+      ": Could not find Valorant User ",
+      "#"
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateCurrentTierAllUsers"
+  },
+  {
+    "id": "bfb25e03",
+    "level": "INF",
+    "prefix": "Starting ",
+    "template": "Starting {*}",
+    "literals": [
+      "Starting "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateCurrentTierAllUsers"
+  },
+  {
+    "id": "9daae0af",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: Valorant user {*}#{*} current tier = {*}, new tier = {*}",
+    "literals": [
+      ": Valorant user ",
+      "#",
+      " current tier = ",
+      ", new tier = "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateCurrentTierAllUsers"
+  },
+  {
+    "id": "f88a7bc1",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: {*}#{*}\n                        PreviousTier = {*}\n                        CurrentTier = {*}\n                        KDA = {*}\n                        MostSelectedAgent = {*}\n                        NumberOfMatchesAtPreviousTier = {*}\n                        NumberOfMinutesAtPreviousTier = {*}\n                        AverageHeadshots = {*}\n                        AverageBodyshots = {*}",
+    "literals": [
+      ": ",
+      "#",
+      "\n                        PreviousTier = ",
+      "\n                        CurrentTier = ",
+      "\n                        KDA = ",
+      "\n                        MostSelectedAgent = ",
+      "\n                        NumberOfMatchesAtPreviousTier = ",
+      "\n                        NumberOfMinutesAtPreviousTier = ",
+      "\n                        AverageHeadshots = ",
+      "\n                        AverageBodyshots = "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateCurrentTierAllUsers"
+  },
+  {
+    "id": "2dd07e40",
+    "level": "ERR",
+    "prefix": "Error: ",
+    "template": "Error: {*} - in {*}",
+    "literals": [
+      "Error: ",
+      " - in "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "e65c69e0",
+    "level": "ERR",
+    "prefix": "Error: ",
+    "template": "Error: {*} - when updating user {*}",
+    "literals": [
+      "Error: ",
+      " - when updating user "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "289f10a0",
+    "level": "ERR",
+    "prefix": "MatchJson is null or incorrect. PUUID: ",
+    "template": "MatchJson is null or incorrect. PUUID: {*}",
+    "literals": [
+      "MatchJson is null or incorrect. PUUID: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "382bdf53",
+    "level": "INF",
+    "prefix": "Match stats did not update for ",
+    "template": "Match stats did not update for {*}#{*}.\n{*}",
+    "literals": [
+      "Match stats did not update for ",
+      "#",
+      ".\n"
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "2c9a87e2",
+    "level": "INF",
+    "prefix": "Match stats updated for ",
+    "template": "Match stats updated for {*}#{*}. Match ID: {*}, Match Date: {*}",
+    "literals": [
+      "Match stats updated for ",
+      "#",
+      ". Match ID: ",
+      ", Match Date: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "337e87e7",
+    "level": "WRN",
+    "prefix": "MatchTasks not found for PUUID: ",
+    "template": "MatchTasks not found for PUUID: {*}",
+    "literals": [
+      "MatchTasks not found for PUUID: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "fd7338ba",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}#{*} -> {*}#{*}",
+    "literals": [
+      "#",
+      " -> ",
+      "#"
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantUser.cs",
+    "method": "UpdateUser"
+  },
+  {
+    "id": "f6730b2e",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*}: Username and tagname cannot be null",
+    "literals": [
+      ": Username and tagname cannot be null"
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantUser.cs",
+    "method": "UpdateUser"
+  }
+]
