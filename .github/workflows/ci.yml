@@ -124,6 +124,17 @@ jobs:
           name: coverage-report
           path: ./TestResults/**/coverage.cobertura.xml
 
+  digest-tools:
+    runs-on: ubuntu-latest
+    # The Pi runs Python 3.9.2. setup-python has no 3.9 build for newer Ubuntu runners, so use the official image.
+    container: python:3.9-slim
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Digest tool checks (Python 3.9)
+        run: python tools/digest/gen_sites.py --check && python -m unittest discover -s tools/digest -p "test_*.py"
+
   # Test-weakening guard (tools/agent/check_test_weakening.py): flags removed/rewritten assertions, new [Ignore]s,
   # deleted tests and re-approved snapshots. Warns only; a reviewer decides whether each finding is intended.
   # (Its own regression tests run in build-and-test.)

@@ -32,7 +32,13 @@ Masking free text can't be made safe, so the digest never prints log text at all
 - `tools/digest/gen_sites.py` scans the C# source for `Logger.Log*(` / `_logger.Log*(` / `Api*(` calls and records, for each, the **fixed literal
   prefix** (text before the first interpolation) and the file/method. Output: `tools/digest/log_sites.json`, a list of
   `{id, level, prefix, file, method}`, where `id` is a short stable hash of file + method + prefix.
-- The generator on the Pi matches each log line against the table (longest prefix wins) and counts per site id.
+- **Revised 2026-12-03:** prefix-only matching doesn't work: 27 of 50 call sites start with an interpolation (`$"{user} ..."`), so their prefix is empty.
+  Each site now also stores its full `template` (holes as `{*}`) and `literals`; `id` hashes file + method + level + template and is unique.
+  `tools/digest/sitematch.py` compiles each template to a start-anchored regex and the match with the most literal characters wins.
+  Open points: use the line's level as a filter, not just a tie-break; sites with identical templates in different methods (e.g. `Starting {*}`,
+  `Error: {*} - {*}`) can't be told apart from the log and are reported as one group; very loose templates (`{*}: {*} - {*}`) need a minimum-literals rule.
+  Synthetic fixtures match 99% (326/329), but they were written from the same source, so the real check is the prod logs (#167).
+- The generator on the Pi matches each log line against the table (most literal characters wins) and counts per site id.
   A line that matches no site is counted in an `other` bucket **with no text**.
 - The same generator emits `known_content.json` (agents, maps, modes from the enum files) for the Unknown-content check below.
 - **Staleness check:** a test regenerates both files and fails if the committed copies differ, so adding a log call or an agent updates the table in the same PR.
