@@ -18,15 +18,23 @@ to paste the output, or tell them where to save the files. Work on copies, never
 | UGREEN NAS (UGOS) | `<nas-host>` | SQL Server 2022 (`mcr.microsoft.com/mssql/server:2022-latest`): two standalone Docker containers (dev `<sql-dev-container>`:`<sql-dev-port>`, prod `<sql-prod-container>`:`<sql-prod-port>`), managed in the UGOS Docker UI. No compose file. Volume mappings aren't recorded |
 
 ### How the bot runs on the Pi
-The bot is started by hand over SSH and runs in the background under `nohup`. There's **no service
-manager**: after a reboot or crash it stays down until the owner restarts it.
-- **Start:** `cd <app-dir> && nohup ./ValorantApp &` (console output goes to `<app-dir>/nohup.out`)
-- **Status:** `pgrep -af ValorantApp`
-- **Stop:** `pkill -f ./ValorantApp` (SIGTERM), then confirm with `pgrep`
+Since 2026-12-03 the bot runs as the systemd service `valorantapp` (see below). It starts at boot and restarts after a crash.
+- **Start/stop/restart:** `sudo systemctl start|stop|restart valorantapp`. Don't `pkill` it: systemd treats that as a crash and
+  restarts it 30 s later.
+- **Status:** `systemctl status valorantapp`, or `pgrep -af ValorantApp` (exactly one process)
+- **Console output:** `journalctl -u valorantapp` (crashes and unhandled errors land here, not in `logs.txt`)
+
+Before that it was started by hand under `nohup` (`cd <app-dir> && nohup ./ValorantApp &`, stop with `pkill -f ./ValorantApp`)
+and stayed down after a reboot or crash. That is still the rollback path.
 
 ### Run under systemd (optional)
-A unit file template is in [`deploy/valorantapp.service`](../deploy/valorantapp.service). It starts the bot at boot (after the network and the
-external drive are up), restarts it after a crash (30 s delay, at most 5 starts per 10 min), and sends console output to the journal instead of `nohup.out`.
+Installed on prod 2026-12-03.
+A unit file template is in [`deploy/valorantapp.service`](../deploy/valorantapp.service). It starts the bot at boot, restarts it after a crash
+(30 s delay, at most 5 starts per 10 min), and sends console output to the journal instead of `nohup.out`.
+The external drive on the Pi is a desktop automount, not an `/etc/fstab` entry, so it shows up some time after boot. The unit doesn't use
+`RequiresMountsFor` (it can't order against an automount); an `ExecStartPre` waits up to 5 min for `<app-dir>/ValorantApp` to exist. If the
+drive never mounts, the unit fails with "app drive not mounted after 5 min" in the journal.
+These steps are how it was installed; repeat them only to reinstall or change the unit.
 **Owner installs it; agents never touch the Pi.** Steps (substitute `<pi-user>` and `<app-dir>`, see `docs/hosting.local.md`):
 1. Stop the nohup instance: `pkill -f ./ValorantApp`, then `pgrep -af ValorantApp` prints nothing. (Two instances would double-post.)
 2. On the dev PC: `sed -e 's|<pi-user>|...|' -e 's|<app-dir>|...|' deploy/valorantapp.service > valorantapp.service`, then `scp` it to the Pi.
@@ -73,7 +81,7 @@ The procedure, with concrete commands, is the `deploy-pi` skill. Overview:
 7. Start the bot and `tail -f logs.txt` until you see a clean startup and the first poll (~1 min).
 
 ## Logs
-In `<app-dir>`: `nohup.out` (console, grows unbounded), `logs.txt` (app) and `apilogs.txt`
+Console output goes to the journal (`journalctl -u valorantapp`; `nohup.out` before 2026-12-03). In `<app-dir>`: `logs.txt` (app) and `apilogs.txt`
 (HenrikDev HTTP), rolling at 10 MB (`logs_001.txt`, …), with 5 files of each kept. The owner copies them to
 `<logs-dir>` with scp.
 
