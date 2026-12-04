@@ -71,6 +71,12 @@ def parse_iso8601_utc(value: str) -> datetime.datetime:
     return dt.astimezone(datetime.timezone.utc)
 
 
+def write_lf(path: Path, text: str) -> None:
+    """Write text with LF line endings. Path.write_text has no newline= argument before Python 3.10."""
+    with open(str(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
 def format_utc(dt: datetime.datetime) -> str:
     """Format a UTC datetime as ISO-8601 with trailing Z."""
     utc_dt = dt.astimezone(datetime.timezone.utc)
@@ -632,13 +638,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 3
 
         if args.out is not None:
-            Path(args.out).write_text(full_output, encoding="utf-8", newline="\n")
+            write_lf(Path(args.out), full_output)
         if args.stdout:
             sys.stdout.write(full_output)
         if args.out is None and not args.stdout:
-            (app_dir / "digest-latest.md").write_text(
-                full_output, encoding="utf-8", newline="\n"
-            )
+            write_lf(app_dir / "digest-latest.md", full_output)
         return 0
     except Exception as exc:
         _write_error_latest(app_dir, type(exc).__name__)

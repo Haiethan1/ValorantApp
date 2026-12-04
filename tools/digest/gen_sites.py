@@ -753,8 +753,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 1
         return 0
 
-    LOG_SITES_PATH.write_text(sites_json, encoding="utf-8", newline="\n")
-    KNOWN_CONTENT_PATH.write_text(known_json, encoding="utf-8", newline="\n")
+    # Path.write_text has no newline= argument before Python 3.10.
+    with open(str(LOG_SITES_PATH), "w", encoding="utf-8", newline="\n") as f:
+        f.write(sites_json)
+    with open(str(KNOWN_CONTENT_PATH), "w", encoding="utf-8", newline="\n") as f:
+        f.write(known_json)
     return 0
 
 
