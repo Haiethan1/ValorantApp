@@ -12,7 +12,7 @@ DIGEST_DIR = Path(__file__).resolve().parent
 if str(DIGEST_DIR) not in sys.path:
     sys.path.insert(0, str(DIGEST_DIR))
 
-from sitematch import match_line  # noqa: E402
+from sitematch import group_id, groups, match_line, match_site  # noqa: E402
 
 SERILOG_LINE_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} [+-]\d{2}:\d{2} \[([A-Z]{3})\] (.*)$"
@@ -54,6 +54,36 @@ class TestSiteMatch(unittest.TestCase):
             0.90,
             f"Expected >= 90% match rate, got {rate:.2%} ({matched}/{len(records)})",
         )
+
+
+class TestMatchRules(unittest.TestCase):
+    SITES = [
+        {"id": "a1", "level": "INF", "template": "Starting {*}", "literals": ["Starting "]},
+        {"id": "a2", "level": "INF", "template": "Starting {*}", "literals": ["Starting "]},
+        {"id": "b1", "level": "ERR", "template": "Starting job failed: {*}", "literals": ["Starting job failed: "]},
+        {"id": "c1", "level": "ERR", "template": "{*}: {*} - {*}", "literals": [": ", " - "]},
+        {"id": "d1", "level": "WRN", "template": "Error: {*} - when updating user {*}", "literals": ["Error: ", " - when updating user "]},
+    ]
+
+    def test_identical_templates_share_a_group(self) -> None:
+        g = match_line("Starting SendDailyReport", self.SITES, level="INF")
+        self.assertIsNotNone(g)
+        self.assertEqual(groups(self.SITES)[g], ["a1", "a2"])
+
+    def test_level_filters_candidates(self) -> None:
+        # The longer ERR template would win on length, but the line is INF.
+        site = match_site("Starting job failed: x", self.SITES, level="INF")
+        self.assertEqual(site["id"], "a1")
+        self.assertEqual(match_site("Starting job failed: x", self.SITES, level="ERR")["id"], "b1")
+
+    def test_falls_back_to_any_level(self) -> None:
+        self.assertEqual(match_site("Error: boom - when updating user X", self.SITES, level="ERR")["id"], "d1")
+
+    def test_loose_template_never_matches(self) -> None:
+        self.assertIsNone(match_line("anything: at all - really", self.SITES, level="ERR"))
+
+    def test_group_ids_are_stable(self) -> None:
+        self.assertEqual(group_id(self.SITES[0]), group_id(dict(self.SITES[1])))
 
 
 if __name__ == "__main__":
