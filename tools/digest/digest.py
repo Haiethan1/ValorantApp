@@ -20,7 +20,7 @@ DIGEST_DIR = Path(__file__).resolve().parent
 if str(DIGEST_DIR) not in sys.path:
     sys.path.insert(0, str(DIGEST_DIR))
 
-from sitematch import match_line  # noqa: E402
+from sitematch import group_id, groups, match_line  # noqa: E402
 
 # Required, never optional: without the privacy backstop the digest must not run (fail closed).
 import privacy  # noqa: E402
@@ -133,14 +133,14 @@ def find_site_id(
     method: str,
     template_substring: str,
 ) -> Optional[str]:
-    """Locate a site id from log_sites.json by file, method, and template substring."""
+    """Locate the group id (what match_line returns) of a site by file, method, and template substring."""
     for site in sites:
         if (
             site.get("file") == file_path
             and site.get("method") == method
             and template_substring in site.get("template", "")
         ):
-            return str(site["id"])
+            return group_id(site)
     return None
 
 
@@ -155,14 +155,12 @@ def analyze_logs(
         "SendScheduledMessage",
         "Starting Send of scheduled messages.",
     )
-    daily_report_site_id = find_site_id(
-        sites,
-        "ValorantApp/Valorant/BaseValorantProgram.cs",
-        "SendDailyReport",
-        "Starting ",
-    )
+    # The daily report logs "Starting {nameof(SendDailyReport)}", whose template ("Starting {*}") is shared with other
+    # methods, so its group can't identify it. The fixed text check below does.
+    daily_report_site_id = None  # type: Optional[str]
 
-    site_levels: Dict[str, str] = {str(s["id"]): str(s["level"]) for s in sites}
+    site_levels: Dict[str, str] = {group_id(s): str(s["level"]) for s in sites}
+    group_members = groups(sites)
     site_stats: Dict[str, Dict[str, Any]] = {}
     other_count = 0
     tick_times: List[datetime.datetime] = []
@@ -175,6 +173,7 @@ def analyze_logs(
             if entry is None:
                 site_stats[site_id] = {
                     "id": site_id,
+                    "sites": group_members.get(site_id, []),
                     "level": site_levels.get(site_id, level),
                     "count": 1,
                     "first_seen_utc": dt_utc,
