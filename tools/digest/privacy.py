@@ -40,7 +40,7 @@ def _identity_values(db_path: str) -> Tuple[Set[str], List[str]]:
     except sqlite3.Error as e:
         return values, ["db open failed ({})".format(type(e).__name__)]
     try:
-        tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
         if not tables:
             problems.append("db has no tables")
         for table in tables:
