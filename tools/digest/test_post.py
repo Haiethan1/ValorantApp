@@ -16,6 +16,8 @@ import post
 class PostTests(unittest.TestCase):
     def run_post(self, digest_code, urlopen):
         def fake_digest(args):
+            if isinstance(digest_code, Exception):
+                raise digest_code
             if digest_code == 0:
                 Path(args[args.index("--out") + 1]).write_text("REPORT", encoding="utf-8")
             return digest_code
@@ -36,6 +38,11 @@ class PostTests(unittest.TestCase):
             self.assertEqual(request.full_url, "https://api.github.com/repos/o/r/issues/7/comments")
             self.assertEqual(request.get_header("Authorization"), "Bearer secret-token")
             self.assertIn(expected, json.loads(request.data)["body"])
+
+    def test_digest_raising_still_posts_the_failure_line(self):
+        urlopen = mock.MagicMock()
+        self.assertEqual(self.run_post(PermissionError(), urlopen), 0)
+        self.assertIn("crashed", json.loads(urlopen.call_args[0][0].data)["body"])
 
     def test_failed_post_exits_1_without_echoing_the_token(self):
         err = io.StringIO()

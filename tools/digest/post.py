@@ -40,10 +40,13 @@ def build_body(app_dir: str) -> str:
         args = ["--app-dir", app_dir, "--out", str(out)]
         if read_journal(journal):
             args += ["--journal", str(journal)]
-        code = digest.main(args)
+        try:
+            code = digest.main(args)
+        except Exception:  # e.g. drive not mounted: digest can't even write its error file
+            code = 1
         if code == 0:
             return out.read_text(encoding="utf-8")[:MAX_COMMENT]
-    reason = "privacy check blocked it" if code == 3 else "it crashed, see digest-latest.md on the Pi"
+    reason = "privacy check blocked it" if code == 3 else "it crashed, see journalctl -u valdigest on the Pi"
     return f"{digest.MARKER_LINE}\n\n**No digest today:** {reason}.\n"
 
 
