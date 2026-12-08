@@ -1,4 +1,5 @@
 using Discord;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -15,6 +16,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
+using ValorantApp.DiscordBot;
 using ValorantApp.Valorant;
 
 namespace ValorantAppTests
@@ -90,7 +92,7 @@ namespace ValorantAppTests
             }
         }
 
-        private static (BaseValorantProgram Program, RecordingNotifier Notifier, StubHttpMessageHandler Handler) CreateProgram(string matchesJson, TimeProvider? timeProvider = null)
+        private static (BaseValorantProgram Program, RecordingNotifier Notifier, StubHttpMessageHandler Handler) CreateProgram(string matchesJson, TimeProvider? timeProvider = null, ILogger<BaseValorantProgram>? logger = null, IDiscordNotifier? sendThrough = null)
         {
             var handler = new StubHttpMessageHandler(matchesJson);
             var httpClient = new HttpClient(handler)
@@ -102,7 +104,7 @@ namespace ValorantAppTests
             factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
 
             var notifier = new RecordingNotifier();
-            var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, timeProvider);
+            var program = new BaseValorantProgram(sendThrough ?? notifier, factoryMock.Object, logger ?? NullLogger<BaseValorantProgram>.Instance, timeProvider);
             return (program, notifier, handler);
         }
 
@@ -131,9 +133,12 @@ namespace ValorantAppTests
             try
             {
                 SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
-                var (program, notifier, handler) = CreateProgram(fixtureJson);
+                var logger = new ListLogger<BaseValorantProgram>();
+                var (program, notifier, handler) = CreateProgram(fixtureJson, logger: logger);
 
                 await program.RunPollTickAsync();
+
+                StringAssert.EndsWith(logger.Lines.Single(l => l.StartsWith("Poll tick finished")), "1 new matches, 0 failed.");
 
                 // DB state assertions
                 Assert.IsTrue(MatchesExtension.MatchIdExists(matchId), "Matches row should exist in SQLite");
@@ -165,6 +170,30 @@ namespace ValorantAppTests
                 // HTTP endpoints requested
                 Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains($"v3/by-puuid/matches/na/{EthanPuuid}")), "Expected matches endpoint request");
                 Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains($"v1/by-puuid/mmr-history/na/{EthanPuuid}")), "Expected mmr-history endpoint request");
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+            }
+        }
+
+        [TestMethod]
+        public async Task PollTick_SendFails_TickLineSaysAborted()
+        {
+            var (fixtureJson, matchId, _) = LoadRewrittenFixture(DateTime.UtcNow.AddMinutes(-30));
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                var failing = new Mock<IDiscordNotifier>();
+                failing.Setup(x => x.SendEmbedAsync(It.IsAny<ulong>(), It.IsAny<string?>(), It.IsAny<EmbedBuilder>()))
+                    .ThrowsAsync(new InvalidOperationException("send failed"));
+                var logger = new ListLogger<BaseValorantProgram>();
+                var (program, _, _) = CreateProgram(fixtureJson, logger: logger, sendThrough: failing.Object);
+
+                await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => program.RunPollTickAsync());
+
+                StringAssert.EndsWith(logger.Lines.Single(l => l.StartsWith("Poll tick finished")), "failed. Aborted.");
             }
             finally
             {

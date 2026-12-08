@@ -31,7 +31,6 @@ StatusCode: 429, ReasonPhrase: 'Too Many Requests', Version: 1.1, Content: Syste
 2026-11-30 13:32:15.000 -05:00 [INF] Poll tick finished in 1.2s: 15 players polled, 0 new matches, 0 failed.
 2026-11-30 13:42:20.000 -05:00 [INF] Poll tick finished in 1.2s: 15 players polled, 0 new matches, 0 failed.
 2026-11-30 13:42:21.200 -05:00 [INF] Match stats updated for FakePlayerOne#TAG1. Match ID: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeee1, Match Date: Monday, Nov 30, 2026 1:15 PM
-2026-11-30 13:42:21.240 -05:00 [INF] SendScheduledMessage: Single user in match
 2026-11-30 13:42:21.255 -05:00 [INF] LogMatch: Match data for FakePlayerOne#TAG1 - 
                             Agent = Jett,
                             Map = Ascent, 
@@ -47,7 +46,6 @@ StatusCode: 429, ReasonPhrase: 'Too Many Requests', Version: 1.1, Content: Syste
                             Headshot = 28.50%,
                             RR = 22
 2026-11-30 13:42:21.280 -05:00 [INF] SendScheduledMessage: Successfully sending user data for FakePlayerOne#TAG1
-2026-11-30 13:42:21.300 -05:00 [INF] Starting UpdateCurrentTierAllUsers
 2026-11-30 13:42:21.310 -05:00 [INF] UpdateCurrentTierAllUsers: Valorant user FakePlayerOne#TAG1 current tier = 15, new tier = 15
 2026-11-30 13:52:25.000 -05:00 [INF] Poll tick finished in 1.2s: 15 players polled, 0 new matches, 0 failed.
 2026-11-30 14:02:30.000 -05:00 [INF] Poll tick finished in 1.2s: 15 players polled, 0 new matches, 0 failed.
@@ -62,7 +60,7 @@ StatusCode: 502, ReasonPhrase: 'Bad Gateway', Version: 1.1, Content: System.Net.
 {
   Server: cloudflare
 }
-2026-11-30 15:03:01.020 -05:00 [ERR] MatchJson is null or incorrect. PUUID: 11111111-2222-3333-4444-555555555553
+2026-11-30 15:03:01.020 -05:00 [WRN] MatchJson is null or incorrect. PUUID: 11111111-2222-3333-4444-555555555553
 2026-11-30 15:03:01.035 -05:00 [ERR] Error: Object reference not set to an instance of an object. - when updating user FakePlayerThree
 2026-11-30 15:13:05.000 -05:00 [INF] Poll tick finished in 1.2s: 15 players polled, 0 new matches, 0 failed.
 2026-11-30 15:23:10.000 -05:00 [INF] Poll tick finished in 1.2s: 15 players polled, 0 new matches, 0 failed.
@@ -180,7 +178,8 @@ StatusCode: 500, ReasonPhrase: 'Internal Server Error', Version: 1.1, Content: S
                         MostSelectedAgent = Jett
                         AverageHeadshots = 28.5
                         AverageBodyshots = 64.2
-2026-12-01 06:00:00.140 -05:00 [ERR] Daily report error: Discord.Net.HttpException: The server responded with error 50013: Missing Permissions
+2026-12-01 06:00:00.140 -05:00 [ERR] Daily report error for channel 900000000000000001: The server responded with error 50013: Missing Permissions
+Discord.Net.HttpException: The server responded with error 50013: Missing Permissions
    at Discord.Net.Queue.RequestBucket.SendAsync(RestRequest request)
    at ValorantApp.Valorant.BaseValorantProgram.SendReport(String title, String description, Dictionary2 embedFieldBuildersPuuid) in /src/ValorantApp/Valorant/BaseValorantProgram.cs:line 1089
 2026-12-01 06:00:25.000 -05:00 [INF] Poll tick finished in 1.2s: 15 players polled, 0 new matches, 0 failed.

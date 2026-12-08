@@ -59,14 +59,15 @@
     "method": "CheckChannelAndSendMessageAsync"
   },
   {
-    "id": "bad4739a",
+    "id": "044e69c4",
     "level": "ERR",
     "prefix": "",
-    "template": "{*} {*} failed to respond in {*}ms.",
+    "template": "{*} {*} failed to respond in {*}ms: {*}: {*}",
     "literals": [
       " ",
       " failed to respond in ",
-      "ms."
+      "ms: ",
+      ": "
     ],
     "file": "ValorantApp/GenericUtils/MinimalHttpLogger.cs",
     "method": "SendAsync"
@@ -235,6 +236,19 @@
     "method": "LogAsync"
   },
   {
+    "id": "835e29ed",
+    "level": "WRN",
+    "prefix": "Command ",
+    "template": "Command {*} failed: {*} {*}",
+    "literals": [
+      "Command ",
+      " failed: ",
+      " "
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "LogFailedCommand"
+  },
+  {
     "id": "4d7a6779",
     "level": "ERR",
     "prefix": "Unobserved task exception.",
@@ -255,6 +269,17 @@
     ],
     "file": "ValorantApp/Program.cs",
     "method": "LogUnhandledExceptions"
+  },
+  {
+    "id": "9e1c4e31",
+    "level": "ERR",
+    "prefix": "Registering global commands failed: ",
+    "template": "Registering global commands failed: {*}",
+    "literals": [
+      "Registering global commands failed: "
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "ReadyAsync"
   },
   {
     "id": "ec6c9553",
@@ -290,12 +315,15 @@
     "method": "ValorantApp"
   },
   {
-    "id": "74383e85",
+    "id": "dcedb7a6",
     "level": "INF",
     "prefix": "ValorantApp version ",
-    "template": "ValorantApp version {*}",
+    "template": "ValorantApp version {*}, {*} on {*}, pid {*}",
     "literals": [
-      "ValorantApp version "
+      "ValorantApp version ",
+      ", ",
+      " on ",
+      ", pid "
     ],
     "file": "ValorantApp/Program.cs",
     "method": "ValorantApp"
@@ -536,18 +564,6 @@
     "method": "SendMatchRecap"
   },
   {
-    "id": "05d1f694",
-    "level": "INF",
-    "prefix": "",
-    "template": "{*}: {*} in match",
-    "literals": [
-      ": ",
-      " in match"
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendMatchRecap"
-  },
-  {
     "id": "183a5cb4",
     "level": "WRN",
     "prefix": "",
@@ -571,21 +587,22 @@
     "method": "SendNewMatches"
   },
   {
-    "id": "2991b315",
+    "id": "c2bb9570",
     "level": "ERR",
-    "prefix": "Daily report error: ",
-    "template": "Daily report error: {*}",
+    "prefix": "Daily report error for channel ",
+    "template": "Daily report error for channel {*}: {*}",
     "literals": [
-      "Daily report error: "
+      "Daily report error for channel ",
+      ": "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "SendReport"
   },
   {
-    "id": "10ba87c4",
+    "id": "ffc09d85",
     "level": "INF",
     "prefix": "Poll tick finished in ",
-    "template": "Poll tick finished in {*}s: {*} players polled, {*} new matches, {*} failed.",
+    "template": "Poll tick finished in {*}s: {*} players polled, {*} new matches, {*} failed.{*}",
     "literals": [
       "Poll tick finished in ",
       "s: ",
@@ -616,17 +633,6 @@
     "literals": [
       ": Could not find Valorant User ",
       "#"
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateCurrentTierAllUsers"
-  },
-  {
-    "id": "bfb25e03",
-    "level": "INF",
-    "prefix": "Starting ",
-    "template": "Starting {*}",
-    "literals": [
-      "Starting "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateCurrentTierAllUsers"
@@ -690,17 +696,6 @@
     "method": "UpdateMatchQueueUsers"
   },
   {
-    "id": "289f10a0",
-    "level": "ERR",
-    "prefix": "MatchJson is null or incorrect. PUUID: ",
-    "template": "MatchJson is null or incorrect. PUUID: {*}",
-    "literals": [
-      "MatchJson is null or incorrect. PUUID: "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
     "id": "2c9a87e2",
     "level": "INF",
     "prefix": "Match stats updated for ",
@@ -723,6 +718,17 @@
       "Match stats did not update for ",
       "#",
       ".\n"
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "68262b01",
+    "level": "WRN",
+    "prefix": "MatchJson is null or incorrect. PUUID: ",
+    "template": "MatchJson is null or incorrect. PUUID: {*}",
+    "literals": [
+      "MatchJson is null or incorrect. PUUID: "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateMatchQueueUsers"

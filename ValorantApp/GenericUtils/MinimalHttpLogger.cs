@@ -83,7 +83,11 @@ namespace Microsoft.Extensions.DependencyInjection
                 throw new ArgumentNullException(nameof(request));
             }
             // Without the host and "/valorant/", which are the same on every line.
-            var requestUri = request.RequestUri?.PathAndQuery.Replace("/valorant/", "");
+            string? requestUri = request.RequestUri?.PathAndQuery;
+            if (requestUri?.StartsWith("/valorant/") == true)
+            {
+                requestUri = requestUri["/valorant/".Length..];
+            }
             var stopwatch = ValueStopwatch.StartNew();
             try
             {
@@ -104,9 +108,9 @@ namespace Microsoft.Extensions.DependencyInjection
                 }
                 return response;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                _logger.ApiError($"{request.Method} {requestUri} failed to respond in {stopwatch.GetElapsedTime().TotalMilliseconds}ms.");
+                _logger.ApiError($"{request.Method} {requestUri} failed to respond in {stopwatch.GetElapsedTime().TotalMilliseconds:0}ms: {ex.GetType().Name}: {ex.Message}");
                 throw;
             }
         }

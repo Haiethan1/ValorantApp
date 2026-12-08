@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Serilog;
+using Serilog.Extensions.Logging;
 using System.Configuration;
 using System.Diagnostics;
 using System.Reflection;
@@ -37,12 +38,12 @@ namespace ValorantApp
             }
 
             ConfigureLogging();
+            // Before anything else can fail, so a crash during startup is logged too.
+            LogUnhandledExceptions(new SerilogLoggerFactory().CreateLogger<ValorantApp>());
 
             ITable.CreateTables(DbSettings.Sqlite);
 
             ServiceProvider serviceProvider = BuildServices(options);
-            LogUnhandledExceptions(serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
-
             if (options.TestMode)
             {
                 RunTestMode(serviceProvider, options);
@@ -93,7 +94,9 @@ namespace ValorantApp
             DiscordSocketConfig discordSocketConfig = new DiscordSocketConfig()
             {
                 // Other config options can be presented here.
-                GatewayIntents = GatewayIntents.All
+                GatewayIntents = GatewayIntents.All,
+                // Unused-intent warnings repeat on every reconnect and bury real ones.
+                LogGatewayIntentWarnings = false
             };
 
             //DiscordRestConfig discordRestConfig = new DiscordRestConfig()
@@ -204,7 +207,7 @@ namespace ValorantApp
 
             string version = typeof(ValorantApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
             _logger.LogInformation("Starting ValorantApp");
-            _logger.LogInformation($"ValorantApp version {version}");
+            _logger.LogInformation($"ValorantApp version {version}, {(Debugger.IsAttached ? "dev" : "prod")} on {Environment.MachineName}, pid {Environment.ProcessId}");
         }
 
         public async Task RunBotAsync()
@@ -229,7 +232,9 @@ namespace ValorantApp
 
         private Task LogAsync(LogMessage log)
         {
-            switch (log.Severity)
+            // Discord asks the bot to reconnect many times a day; that isn't a problem to report.
+            bool routineReconnect = log.Exception is GatewayReconnectException or WebSocketClosedException;
+            switch (routineReconnect ? LogSeverity.Info : log.Severity)
             {
                 case LogSeverity.Critical:
                     _logger.LogCritical($"Discord LogAsync {log}");
@@ -329,7 +334,7 @@ namespace ValorantApp
                 string json = JsonConvert.SerializeObject(exception.Errors, Formatting.Indented);
 
                 // You can send this error somewhere or just print it to the console, for this example we're just going to print it.
-                _logger.LogError(json);
+                _logger.LogError(exception, $"Registering global commands failed: {json}");
             }
             //return Task.CompletedTask;
 
@@ -342,8 +347,21 @@ namespace ValorantApp
             _client.SlashCommandExecuted += HandleInteractionAsync;
             _client.SelectMenuExecuted += HandleInteractionAsync;
 
+            // Commands run in the background, so their errors only arrive through these two events.
+            _interactions.Log += LogAsync;
+            _interactions.InteractionExecuted += LogFailedCommand;
+
             //await _commands.AddModulesAsync(Assembly.GetEntryAssembly(), _servicesProvider);
             await _interactions.AddModulesAsync(Assembly.GetEntryAssembly(), _servicesProvider);
+        }
+
+        private Task LogFailedCommand(ICommandInfo command, IInteractionContext context, Discord.Interactions.IResult result)
+        {
+            if (!result.IsSuccess)
+            {
+                _logger.LogWarning($"Command {command?.Name ?? "unknown"} failed: {result.Error} {result.ErrorReason}");
+            }
+            return Task.CompletedTask;
         }
 
         /// <summary>

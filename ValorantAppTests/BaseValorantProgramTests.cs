@@ -39,13 +39,12 @@ namespace ValorantAppTests
         [TestMethod]
         public async Task RunPollTickAsync_LogsOneSummaryLine()
         {
-            var logger = new Mock<ILogger<BaseValorantProgram>>();
-            var program = new BaseValorantProgram(new RecordingNotifier(), new Mock<IHttpClientFactory>().Object, logger.Object);
-            logger.Invocations.Clear();
+            var logger = new ListLogger<BaseValorantProgram>();
+            var program = new BaseValorantProgram(new RecordingNotifier(), new Mock<IHttpClientFactory>().Object, logger);
 
             await program.RunPollTickAsync();
 
-            var lines = logger.Invocations.Select(i => i.Arguments[2].ToString()!).ToList();
+            var lines = logger.Lines;
             Assert.AreEqual(1, lines.Count(l => l.StartsWith("Poll tick finished in ")), string.Join("\n", lines));
         }
 

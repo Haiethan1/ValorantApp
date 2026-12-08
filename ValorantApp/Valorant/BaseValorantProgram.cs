@@ -266,14 +266,20 @@ namespace ValorantApp.Valorant
         {
             long started = Stopwatch.GetTimestamp();
             _tickPolled = _tickMatches = _tickFailed = 0;
+            bool aborted = false;
             try
             {
                 await SendNewMatches();
             }
+            catch
+            {
+                aborted = true;
+                throw;
+            }
             finally
             {
                 // The digest counts ticks by this line (tools/digest/digest.py).
-                Logger.LogInformation($"Poll tick finished in {Stopwatch.GetElapsedTime(started).TotalSeconds:0.0}s: {_tickPolled} players polled, {_tickMatches} new matches, {_tickFailed} failed.");
+                Logger.LogInformation($"Poll tick finished in {Stopwatch.GetElapsedTime(started).TotalSeconds:0.0}s: {_tickPolled} players polled, {_tickMatches} new matches, {_tickFailed} failed.{(aborted ? " Aborted." : "")}");
             }
         }
 
@@ -366,7 +372,7 @@ namespace ValorantApp.Valorant
                             if (match == null
                                 || match.Metadata?.MatchId == null)
                             {
-                                Logger.LogError($"MatchJson is null or incorrect. PUUID: {user.Puuid}");
+                                Logger.LogWarning($"MatchJson is null or incorrect. PUUID: {user.Puuid}");
                                 _tickFailed++;
                                 continue;
                             }
@@ -413,7 +419,10 @@ namespace ValorantApp.Valorant
                 }
                 catch (Exception e)
                 {
-                    Logger.LogError(e, $"Error: {e.Message} - in {nameof(UpdateMatchQueueUsers)}");
+                    // A stack trace per network error would push the log history out during an outage.
+                    Exception cause = e is AggregateException aggregate ? aggregate.Flatten().InnerExceptions[0] : e;
+                    bool network = cause is HttpRequestException or TaskCanceledException;
+                    Logger.LogError(network ? null : e, $"Error: {e.Message} - in {nameof(UpdateMatchQueueUsers)}");
                     _tickFailed = _tickPolled;
                 }
                 finally
@@ -761,7 +770,6 @@ namespace ValorantApp.Valorant
             }
 
             bool isSingleUser = baseValorantMatches.Count == 1;
-            Logger.LogInformation($"{nameof(SendScheduledMessage)}: {(isSingleUser ? "Single user" : "Multiple users")} in match");
 
             MatchStats setupMatchStats = baseValorantMatches.First().MatchStats;
             Matches setupMatches = baseValorantMatches.First().Matches;
@@ -849,8 +857,6 @@ namespace ValorantApp.Valorant
             {
                 return false;
             }
-
-            Logger.LogInformation($"Starting {nameof(UpdateCurrentTierAllUsers)}");
 
             foreach (BaseValorantMatch match in matches)
             {
@@ -1121,7 +1127,7 @@ namespace ValorantApp.Valorant
                 }
                 catch (Exception ex)
                 {
-                    Logger.LogError($"Daily report error: {ex}");
+                    Logger.LogError(ex, $"Daily report error for channel {channelId}: {ex.Message}");
                 }
             }
         }
