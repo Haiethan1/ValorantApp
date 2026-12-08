@@ -39,7 +39,7 @@ HTTP_FAIL_RE = re.compile(
 )
 ERROR_CODE_TEXT_RE = re.compile(r"\bcode\s+(\d+)\s*:")
 ERROR_CODE_JSON_RE = re.compile(r'"code"\s*:\s*(\d+)')
-CONTENT_ALLOWLIST_RE = re.compile(r"^[A-Za-z0-9 ]{1,20}$")
+CONTENT_ALLOWLIST_RE = re.compile(r"^[A-Za-z0-9 :]{1,20}$")  # ':' for e.g. "Gauntlet: Glitched"
 
 KNOWN_ENDPOINTS = (
     "v3/by-puuid/matches",
@@ -153,6 +153,8 @@ def find_site_id(
 def analyze_logs(
     records: Sequence[Tuple[datetime.datetime, str, str]],
     sites: Sequence[Dict[str, Any]],
+    window_start: datetime.datetime,
+    window_end: datetime.datetime,
 ) -> Dict[str, Any]:
     """Compute ticks, log-site counts, and daily-report status from log records."""
     tick_site_id = find_site_id(
@@ -209,12 +211,17 @@ def analyze_logs(
     for i in range(1, len(tick_times)):
         gaps_min.append((tick_times[i] - tick_times[i - 1]).total_seconds() / 60.0)
 
+    # A poller that hangs and stays hung leaves no later tick, so the gaps above can't show it.
+    # With no tick at all, the whole window is the lower bound.
+    quiet_since = tick_times[-1] if tick_times else window_start
+
     ticks_data: Dict[str, Any] = {
         "count": len(tick_times),
         "first_utc": format_utc(tick_times[0]) if tick_times else None,
         "last_utc": format_utc(tick_times[-1]) if tick_times else None,
         "median_gap_minutes": round(statistics.median(gaps_min), 2) if gaps_min else None,
         "longest_gap_minutes": round(max(gaps_min), 2) if gaps_min else None,
+        "minutes_since_last_tick": round((window_end - quiet_since).total_seconds() / 60.0, 2),
     }
 
     formatted_sites: List[Dict[str, Any]] = []
@@ -302,13 +309,17 @@ def _parse_db_timestamp_utc(raw_ts: Any, fallback_epoch: Any) -> Optional[dateti
 def _bucket_unknown_strings(
     raw_values: Sequence[str],
     known_lower: Set[str],
+    ignore_spaces: bool = False,
 ) -> Dict[str, Any]:
     """Classify unknown strings into strict-allowlist values and redacted count."""
     allowed: Set[str] = set()
     redacted_count = 0
     for val in raw_values:
         cleaned = val.strip()
-        if not cleaned or cleaned.lower() in known_lower:
+        key = cleaned.lower()
+        if ignore_spaces:  # ModeFromString does ToLower().Replace(" ", "")
+            key = key.replace(" ", "")
+        if not cleaned or key in known_lower:
             continue
         if CONTENT_ALLOWLIST_RE.fullmatch(cleaned):
             allowed.add(cleaned)
@@ -394,7 +405,7 @@ def analyze_database(
             "available": True,
             "agents": _bucket_unknown_strings(sorted(raw_agents), known_agents),
             "maps": _bucket_unknown_strings(sorted(raw_maps), known_maps),
-            "modes": _bucket_unknown_strings(sorted(raw_modes), known_modes),
+            "modes": _bucket_unknown_strings(sorted(raw_modes), known_modes, ignore_spaces=True),
         },
     )
 
@@ -446,6 +457,8 @@ def render_markdown(data: Dict[str, Any]) -> str:
         f"- **Longest gap (min):** {ticks['longest_gap_minutes'] if ticks['longest_gap_minutes'] is not None else 'n/a'}"
     )
 
+    lines.append(f"- **Since last tick (min):** {ticks['minutes_since_last_tick']}")
+
     lines.extend(["", "### Log sites"])
     log_sites = data["log_sites"]
     if log_sites["sites"]:
@@ -482,7 +495,7 @@ def render_markdown(data: Dict[str, Any]) -> str:
     lines.extend(["", "### Matches stored"])
     matches = data["matches_stored"]
     if matches["available"]:
-        lines.append(f"- **Count:** {matches['count']}")
+        lines.append(f"- **Count (by match start time):** {matches['count']}")
     else:
         lines.append("- **Count:** not available (no database)")
 
@@ -544,7 +557,7 @@ def build_digest(
     log_records = parse_serilog_files(log_files, window_start, window_end)
     apilog_records = parse_serilog_files(apilog_files, window_start, window_end)
 
-    log_summary = analyze_logs(log_records, sites)
+    log_summary = analyze_logs(log_records, sites, window_start, window_end)
     henrik_summary = analyze_apilogs(apilog_records)
 
     resolved_db = db_path if db_path is not None else (app_dir / "myDatabase.db")

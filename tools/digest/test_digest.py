@@ -187,6 +187,33 @@ class TestDigestUnit(unittest.TestCase):
                 },
             )
 
+    def test_ongoing_hang_shows_minutes_since_last_tick(self) -> None:
+        # Seen in prod: the poller stopped ticking while the process stayed up. Gaps between ticks can't show that.
+        utc = datetime.timezone.utc
+        start = datetime.datetime(2026, 11, 30, 0, 0, tzinfo=utc)
+        end = start + datetime.timedelta(hours=24)
+        sites = json.loads((digest.DIGEST_DIR / "log_sites.json").read_text(encoding="utf-8"))
+        tick = "Starting Send of scheduled messages."
+        records = [(start + datetime.timedelta(minutes=m), "INF", tick) for m in (1, 2, 3)]
+
+        ticks = digest.analyze_logs(records, sites, window_start=start, window_end=end)["ticks"]
+        self.assertEqual(ticks["longest_gap_minutes"], 1.0)
+        self.assertEqual(ticks["minutes_since_last_tick"], 1437.0)
+
+        silent = digest.analyze_logs([], sites, window_start=start, window_end=end)["ticks"]
+        self.assertEqual(silent["minutes_since_last_tick"], 1440.0)
+
+    def test_content_gaps_compare_like_the_bot_does(self) -> None:
+        known = {"teamdeathmatch", "spikerush"}
+        modes = digest._bucket_unknown_strings(
+            ["Team Deathmatch", "Spike Rush", "Gauntlet: Glitched"], known, ignore_spaces=True
+        )
+        self.assertEqual(modes, {"allowed": ["Gauntlet: Glitched"], "redacted_count": 0})
+
+        # Maps are matched exactly (ignoring case) by the bot, so a spaced variant is still unknown.
+        maps = digest._bucket_unknown_strings(["As cent"], {"ascent"})
+        self.assertEqual(maps["allowed"], ["As cent"])
+
     def test_sqlite_matches_and_content_gaps(self) -> None:
         db_env = os.environ.get("DIGEST_TEST_DB")
         if db_env:

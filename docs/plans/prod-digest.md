@@ -1,6 +1,6 @@
 # Plan: production digest and triage loop
 
-Status: **approved design, nothing built yet** (revised after an independent review that checked the first draft against the code; owner decisions recorded below).
+Status: **offline digest built (#170) and checked against real logs (#171); next is the Pi dry run** (revised after an independent review that checked the first draft against the code; owner decisions recorded below).
  Part of the agent-loop roadmap (phase 4, "outer loop from production").
 
 ## Why
@@ -60,11 +60,11 @@ Runs on the Pi once a day from the app directory. Reads the last 24 h of `logs*.
 | Section | Source | Content |
 |---|---|---|
 | Window, schema version, app version (when logged) | args | start/end UTC |
-| Ticks | logs | tick count, median and longest gap (minutes), first/last tick. Gap, not a fixed expected count |
+| Ticks | logs | tick count, median and longest gap (minutes), first/last tick, minutes since the last tick (shows an ongoing hang). Gap, not a fixed expected count |
 | Log sites | logs | per site id: level, count, first/last seen, plus the `other` count |
 | HenrikDev | apilogs | counts by endpoint name and status code, and counts by `errors[].code` |
 | Daily report | logs | ran yes/no (`Starting SendDailyReport`) |
-| Matches stored | SQLite | count of matches stored in the window |
+| Matches stored | SQLite | count of stored matches that *started* in the window |
 | Content gaps | SQLite | distinct raw agent/map/mode strings seen in the window that are **not** in `known_content.json` (the "Riot shipped new content" signal) |
 | Crashes | `journalctl -u valorantapp --since <window start>` | whether it contains an unhandled-exception marker, and how many times systemd restarted the unit (yes/no and counts only). The cron user must be able to read the journal (`adm` or `systemd-journal` group) |
 
@@ -102,6 +102,13 @@ Do those first, or ship the digest alone and bring the coordinator in later.
 4. **Decide.** If the digests are useful, build the coordinator. If you'd rather just read them, stop here. That is a fine outcome for ~30 players.
 5. **Coordinator**, first run supervised.
 6. **Version logging** (small C# change, own PR, with test), then post-deploy compare.
+
+## Real-log check (2026-12-07, #171)
+- Timestamps parse as written, across both UTC offsets (-04:00 and -05:00). 11 of 322,576 app log records are `other`, all from
+  `ParseAndLogJson`, whose template has too little fixed text. Fixing that means changing the log text in C#.
+- The poller has stopped ticking for days while the process stayed up (see #158). Hence "minutes since the last tick".
+- `--journal` counts the whole file, so pass it output already limited to the window (`journalctl --since "24 hours ago"`).
+- A 24 h run takes about 4 s on the dev PC; expect longer on the Pi.
 
 ## Decisions (owner, 2026-12-02)
 1. **Public** "Prod health" issue (safe by construction plus the DB backstop).
