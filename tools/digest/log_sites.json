@@ -240,6 +240,18 @@
     "method": "LogMatch"
   },
   {
+    "id": "bb07c538",
+    "level": "ERR",
+    "prefix": "Poll watchdog: no poll tick finished in ",
+    "template": "Poll watchdog: no poll tick finished in {*} minutes. Exiting.",
+    "literals": [
+      "Poll watchdog: no poll tick finished in ",
+      " minutes. Exiting."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "ExitForRestart"
+  },
+  {
     "id": "9a2048ed",
     "level": "ERR",
     "prefix": "Could not find Valorant user with PUUID: ",
