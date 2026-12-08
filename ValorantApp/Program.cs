@@ -78,7 +78,7 @@ namespace ValorantApp
                         "apilogs.txt",
                         rollOnFileSizeLimit: true,
                         fileSizeLimitBytes: 10485760, // 10 MB
-                        retainedFileCountLimit: 30 // about a month, needed to investigate stalls
+                        retainedFileCountLimit: 10 // about 18 days, to investigate stalls
                     )
                 )
                 .CreateLogger();

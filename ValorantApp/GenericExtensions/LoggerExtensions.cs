@@ -28,8 +28,7 @@ namespace ValorantApp.GenericExtensions
             }
         }
 
-        // apiOnlyDetail (response headers) is too long for the normal log.
-        public static void ApiWarning<T>(this ILogger<T> logger, string message, string apiOnlyDetail = "")
+        public static void ApiWarning<T>(this ILogger<T> logger, string message)
         {
             logger.LogWarning(message);
             using (logger.BeginScope(new Dictionary<string, object>
@@ -37,7 +36,7 @@ namespace ValorantApp.GenericExtensions
                 ["ApiLog"] = true,
             }))
             {
-                logger.LogWarning(message + apiOnlyDetail);
+                logger.LogWarning(message);
             }
         }
 
