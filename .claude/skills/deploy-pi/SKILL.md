@@ -37,8 +37,7 @@ Background: `docs/hosting.md`.
    dependency/runtime/content changes → `scp -r * <pi-host>:<app-dir>`.
 6. **Migrations** (only if the release includes new `db/sqlite/` scripts): copy them to
    `<release-scripts-dir>`, stop the bot, and apply in filename order with
-   `sqlite3 <app-dir>/myDatabase.db < script.sql`. SQL Server scripts are applied via SSMS (dev first, then prod).
-7. **Start the bot** (user runs):
+   `sqlite3 <app-dir>/myDatabase.db < script.sql`.7. **Start the bot** (user runs):
    - Unit installed: `sudo systemctl start valorantapp`.
    - Unit not installed yet: offer to install it now (docs/hosting.md#run-under-systemd-optional, steps 2-5; the bot is
      already stopped, so skip step 1). If the user declines, fall back to `cd <app-dir> && nohup ./ValorantApp &`.

@@ -315,15 +315,16 @@
     "method": "ValorantApp"
   },
   {
-    "id": "dcedb7a6",
+    "id": "526d28cb",
     "level": "INF",
     "prefix": "ValorantApp version ",
-    "template": "ValorantApp version {*}, {*} on {*}, pid {*}",
+    "template": "ValorantApp version {*}, {*} on {*}, pid {*}, SQL Server {*}",
     "literals": [
       "ValorantApp version ",
       ", ",
       " on ",
-      ", pid "
+      ", pid ",
+      ", SQL Server "
     ],
     "file": "ValorantApp/Program.cs",
     "method": "ValorantApp"

@@ -486,7 +486,8 @@ namespace ValorantApp.Valorant
                 MatchesExtension.InsertRow(matches);
 
                 // A new competitive match should insert all of the puuids into ValorantPlayers and MatchPlayers
-                if (isComp)
+                // Heatmap data lives only in SQL Server. With it off, every insert would be logged as a failure.
+                if (isComp && DbSettings.SqlServerEnabled)
                 {
                     // Insert all users
                     InsertValorantUsersInMatch(match);

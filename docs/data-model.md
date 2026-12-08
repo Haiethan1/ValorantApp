@@ -12,7 +12,7 @@
 **Why SQL Server exists:** heatmap data (per-kill events and player positions) caused SQLite
 performance problems in late 2024. The SQL Server migration started but wasn't finished, so core
 reads never moved. Since #175, `DbSettings.SqlServerEnabled` defaults to `false`: the bot runs on
-SQLite only (no dual writes), and heatmap tables (events, player locations, match players) are no
+SQLite only (no dual writes), and heatmap tables (players seen, match players, events, player locations) are no
 longer collected or moved to SQLite.
 
 ## Table name mapping
