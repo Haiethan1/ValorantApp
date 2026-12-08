@@ -21,7 +21,7 @@
 1. `ITable.CreateTables` runs `CREATE TABLE IF NOT EXISTS` against **SQLite only**. A missing
    `myDatabase.db` is created empty.
 2. Serilog: two rolling file sinks in the working directory. `logs.txt` gets general logs.
-   `apilogs.txt` gets entries tagged with the `ApiLog` property. 10 MB per file, 5 retained.
+   `apilogs.txt` gets entries tagged with the `ApiLog` property. 10 MB per file; 5 retained for `logs.txt`, 10 for `apilogs.txt`.
 3. DI container: named `HttpClient` for HenrikDev (base `https://api.henrikdev.xyz/valorant/`,
    `Authorization: <HenrikToken>`, minimal HTTP logger), singletons for `BaseValorantProgram`,
    `DiscordSocketClient` (all gateway intents), `InteractionService`, `DiscordBotSlashCommands`.

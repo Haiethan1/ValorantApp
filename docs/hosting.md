@@ -103,7 +103,7 @@ The procedure, with concrete commands, is the `deploy-pi` skill. Overview:
 
 ## Logs
 Console output goes to the journal (`journalctl -u valorantapp`; `nohup.out` before 2026-12-03). In `<app-dir>`: `logs.txt` (app) and `apilogs.txt`
-(HenrikDev HTTP), rolling at 10 MB (`logs_001.txt`, …), with 5 files of each kept. The owner copies them to
+(HenrikDev HTTP), rolling at 10 MB (`logs_001.txt`, …), with 5 `logs.txt` files and 10 `apilogs.txt` files kept. The owner copies them to
 `<logs-dir>` with scp.
 
 ## Backups

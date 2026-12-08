@@ -25,7 +25,7 @@ namespace ValorantApp.Database.Extensions
             }
             catch (Exception ex)
             {
-                Console.WriteLine("Exception when making tables. " + ex.Message);
+                Serilog.Log.Error(ex, "Exception when making tables.");
                 return false;
             }
             return true;

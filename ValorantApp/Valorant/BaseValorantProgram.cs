@@ -78,6 +78,9 @@ namespace ValorantApp.Valorant
 
         private bool _disposed;
 
+        // Counts for the "Poll tick finished" line. Ticks never overlap, so plain fields are enough.
+        private int _tickPolled, _tickMatches, _tickFailed;
+
         private static readonly TimeSpan DefaultStallLimit = TimeSpan.FromMinutes(10);
         private long _lastTickFinished;
         private readonly ManualResetEventSlim _watchdogStop = new();
@@ -140,7 +143,7 @@ namespace ValorantApp.Valorant
             }
             catch (Exception ex)
             {
-                Logger.LogError(ex.Message);
+                Logger.LogError(ex, ex.Message);
                 return false;
             }
         }
@@ -167,7 +170,7 @@ namespace ValorantApp.Valorant
             }
             catch (Exception ex)
             {
-                Logger.LogError(ex.Message);
+                Logger.LogError(ex, ex.Message);
                 return false;
             }
         }
@@ -244,7 +247,7 @@ namespace ValorantApp.Valorant
             }
             catch (Exception ex)
             {
-                Logger.LogError($"Error: {nameof(SendScheduledMessageTimer)} - {ex.Message}");
+                Logger.LogError(ex, $"Error: {nameof(SendScheduledMessageTimer)} - {ex.Message}");
             }
             finally
             {
@@ -261,14 +264,32 @@ namespace ValorantApp.Valorant
 
         private async Task SendScheduledMessage()
         {
-            Logger.LogInformation("Starting Send of scheduled messages.");
+            long started = Stopwatch.GetTimestamp();
+            _tickPolled = _tickMatches = _tickFailed = 0;
+            bool aborted = false;
+            try
+            {
+                await SendNewMatches();
+            }
+            catch
+            {
+                aborted = true;
+                throw;
+            }
+            finally
+            {
+                // The digest counts ticks by this line (tools/digest/digest.py).
+                Logger.LogInformation($"Poll tick finished in {Stopwatch.GetElapsedTime(started).TotalSeconds:0.0}s: {_tickPolled} players polled, {_tickMatches} new matches, {_tickFailed} failed.{(aborted ? " Aborted." : "")}");
+            }
+        }
 
+        private async Task SendNewMatches()
+        {
             ConcurrentDictionary<string, BaseValorantMatch> usersMatchStats;
             UpdateMatchQueueUsers(out usersMatchStats);
 
             if (usersMatchStats == null || usersMatchStats.IsEmpty)
             {
-                Logger.LogWarning($"{nameof(SendScheduledMessage)}: Could not find user match stats");
                 return;
             }
 
@@ -277,6 +298,7 @@ namespace ValorantApp.Valorant
             {
                 matchIds.Add(match.Matches.Match_Id);
             }
+            _tickMatches = matchIds.Count;
 
             foreach (string matchid in matchIds)
             {
@@ -321,6 +343,8 @@ namespace ValorantApp.Valorant
                     return false;
                 }
 
+                _tickPolled = queueUsers.Count();
+
                 try
                 {
                     (Dictionary<string, Task<MatchJson?>>, Dictionary<string, MmrHistoryJson>) MatchStatsAndMMRHistories = GetQueueUsersMatchStats(queueUsers).Result;
@@ -348,7 +372,8 @@ namespace ValorantApp.Valorant
                             if (match == null
                                 || match.Metadata?.MatchId == null)
                             {
-                                Logger.LogError($"MatchJson is null or incorrect. PUUID: {user.Puuid}");
+                                Logger.LogWarning($"MatchJson is null or incorrect. PUUID: {user.Puuid}");
+                                _tickFailed++;
                                 continue;
                             }
 
@@ -381,19 +406,24 @@ namespace ValorantApp.Valorant
                                 }
                                 else
                                 {
-                                    Logger.LogInformation($"Match stats did not update for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}.\n{errorMessage}");
+                                    Logger.LogWarning($"Match stats did not update for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}.\n{errorMessage}");
                                 }
                             }
                         }
                         catch (Exception ex)
                         {
-                            Logger.LogError($"Error: {ex.Message} - when updating user {user.UserInfo.Val_username}");
+                            Logger.LogError(ex, $"Error: {ex.Message} - when updating user {user.UserInfo.Val_username}");
+                            _tickFailed++;
                         }
                     }
                 }
                 catch (Exception e)
                 {
-                    Logger.LogError($"Error: {e.Message} - in {nameof(UpdateMatchQueueUsers)}");
+                    // A stack trace per network error would push the log history out during an outage.
+                    Exception cause = e is AggregateException aggregate ? aggregate.Flatten().InnerExceptions[0] : e;
+                    bool network = cause is HttpRequestException or TaskCanceledException;
+                    Logger.LogError(network ? null : e, $"Error: {e.Message} - in {nameof(UpdateMatchQueueUsers)}");
+                    _tickFailed = _tickPolled;
                 }
                 finally
                 {
@@ -557,7 +587,7 @@ namespace ValorantApp.Valorant
                 }
                 catch (Exception ex)
                 {
-                    Logger.LogError($"Failed to insert player row for puuid={matchPlayer.Puuid}. {ex.Message}");
+                    Logger.LogError(ex, $"Failed to insert player row for puuid={matchPlayer.Puuid}. {ex.Message}");
                 }
             }
         }
@@ -607,7 +637,7 @@ namespace ValorantApp.Valorant
                     }
                     catch (Exception ex)
                     {
-                        Logger.LogError($"Failed to insert event row for match={match.Metadata?.MatchId ?? "unknown"} round={i}. {ex.Message}");
+                        Logger.LogError(ex, $"Failed to insert event row for match={match.Metadata?.MatchId ?? "unknown"} round={i}. {ex.Message}");
                     }
 
                     InsertKillEventsAndPlayerLocations(round.Player_Stats, i, matchId);
@@ -668,7 +698,7 @@ namespace ValorantApp.Valorant
                     }
                     catch (Exception ex)
                     {
-                        Logger.LogError($"Failed to insert kill events row for round={round} puuid={puuid}. {ex.Message}");
+                        Logger.LogError(ex, $"Failed to insert kill events row for round={round} puuid={puuid}. {ex.Message}");
                     }
                 }
             }
@@ -701,7 +731,7 @@ namespace ValorantApp.Valorant
                 }
                 catch (Exception ex)
                 {
-                    Logger.LogError($"Failed to insert player locations row for eventId={eventIndex} puuid={puuid}. {ex.Message}");
+                    Logger.LogError(ex, $"Failed to insert player locations row for eventId={eventIndex} puuid={puuid}. {ex.Message}");
                 }
             }
 
@@ -740,7 +770,6 @@ namespace ValorantApp.Valorant
             }
 
             bool isSingleUser = baseValorantMatches.Count == 1;
-            Logger.LogInformation($"{nameof(SendScheduledMessage)}: {(isSingleUser ? "Single user" : "Multiple users")} in match");
 
             MatchStats setupMatchStats = baseValorantMatches.First().MatchStats;
             Matches setupMatches = baseValorantMatches.First().Matches;
@@ -829,8 +858,6 @@ namespace ValorantApp.Valorant
                 return false;
             }
 
-            Logger.LogInformation($"Starting {nameof(UpdateCurrentTierAllUsers)}");
-
             foreach (BaseValorantMatch match in matches)
             {
                 BaseValorantUser? valorantUser = GetValorantUser(match.UserInfo.Val_puuid);
@@ -913,7 +940,7 @@ namespace ValorantApp.Valorant
             }
             catch (Exception ex)
             {
-                Logger.LogError($"Error: {nameof(SendDailyCheckTimer)} - {ex.Message}");
+                Logger.LogError(ex, $"Error: {nameof(SendDailyCheckTimer)} - {ex.Message}");
             }
         }
 
@@ -1100,7 +1127,7 @@ namespace ValorantApp.Valorant
                 }
                 catch (Exception ex)
                 {
-                    Logger.LogError($"Daily report error: {ex}");
+                    Logger.LogError(ex, $"Daily report error for channel {channelId}: {ex.Message}");
                 }
             }
         }

@@ -200,6 +200,12 @@ class TestDigestUnit(unittest.TestCase):
         self.assertEqual(ticks["longest_gap_minutes"], 1.0)
         self.assertEqual(ticks["minutes_since_last_tick"], 1437.0)
 
+        new_line = "Poll tick finished in 1.2s: 15 players polled, 0 new matches, 0 failed."
+        records.append((start + datetime.timedelta(minutes=5), "INF", new_line))
+        ticks = digest.analyze_logs(records, sites, window_start=start, window_end=end)["ticks"]
+        self.assertEqual(ticks["count"], 4)
+        self.assertEqual(ticks["longest_gap_minutes"], 2.0)
+
         silent = digest.analyze_logs([], sites, window_start=start, window_end=end)["ticks"]
         self.assertEqual(silent["minutes_since_last_tick"], 1440.0)
 

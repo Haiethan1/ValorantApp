@@ -82,30 +82,35 @@ namespace Microsoft.Extensions.DependencyInjection
             {
                 throw new ArgumentNullException(nameof(request));
             }
-            var requestUri = request.RequestUri?.ToString();
+            // Without the host and "/valorant/", which are the same on every line.
+            string? requestUri = request.RequestUri?.PathAndQuery;
+            if (requestUri?.StartsWith("/valorant/") == true)
+            {
+                requestUri = requestUri["/valorant/".Length..];
+            }
             var stopwatch = ValueStopwatch.StartNew();
             try
             {
                 var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
-                double elapsedMs = stopwatch.GetElapsedTime().TotalMilliseconds;
                 // Buffers the body. Without the token a stalled body outlives HttpClient.Timeout and hangs forever (#158).
                 string size;
                 try { size = (await response.GetResponseSize(cancellationToken).ConfigureAwait(false)).FormatSize(); }
                 catch { response.Dispose(); throw; }
+                // After the body, so a slow download shows in the time.
+                string elapsedMs = stopwatch.GetElapsedTime().TotalMilliseconds.ToString("0");
                 if (response.StatusCode == System.Net.HttpStatusCode.OK)
                 {
                     _logger.ApiInformation($"{request.Method} {requestUri} - {(int)response.StatusCode} {response.StatusCode} in {elapsedMs}ms. ({size})");
                 }
                 else
                 {
-                    _logger.ApiWarning($"{request.Method} {requestUri} - {(int)response.StatusCode} {response.StatusCode} in {elapsedMs}ms. ({size})" +
-                        $"\n{response}");
+                    _logger.ApiWarning($"{request.Method} {requestUri} - {(int)response.StatusCode} {response.StatusCode} in {elapsedMs}ms. ({size})");
                 }
                 return response;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                _logger.ApiError($"{request.Method} {requestUri} failed to respond in {stopwatch.GetElapsedTime().TotalMilliseconds}ms.");
+                _logger.ApiError($"{request.Method} {requestUri} failed to respond in {stopwatch.GetElapsedTime().TotalMilliseconds:0}ms: {ex.GetType().Name}: {ex.Message}");
                 throw;
             }
         }

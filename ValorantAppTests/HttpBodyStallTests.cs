@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;
 using System.Net.Sockets;
@@ -32,7 +33,22 @@ namespace ValorantAppTests
             });
         }
 
-        private static async Task WithServer(string reply, TimeSpan timeout, Func<Task<HttpResponseMessage>, Task> assert)
+        [TestMethod]
+        public async Task SlowBody_IsIncludedInTheLoggedTime()
+        {
+            var logger = new ListLogger<RequestEndOnlyLogger>();
+            await WithServer(HeadersAndFirstChunk, TimeSpan.FromSeconds(30), async request =>
+            {
+                using HttpResponseMessage response = await request;
+            }, logger, lateRest: "0\r\n\r\n");
+
+            string line = logger.Lines.First();
+            int ms = int.Parse(System.Text.RegularExpressions.Regex.Match(line, @" in (\d+)ms").Groups[1].Value);
+            Assert.IsTrue(ms >= 500, line);
+        }
+
+        private static async Task WithServer(string reply, TimeSpan timeout, Func<Task<HttpResponseMessage>, Task> assert,
+            ILogger<RequestEndOnlyLogger>? logger = null, string? lateRest = null)
         {
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
@@ -42,10 +58,15 @@ namespace ValorantAppTests
                 NetworkStream stream = connection.GetStream();
                 await stream.ReadAsync(new byte[4096]);
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(reply));
+                if (lateRest != null)
+                {
+                    await Task.Delay(700);
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes(lateRest));
+                }
                 return connection; // left open: the client decides when to give up
             });
 
-            var handler = new RequestEndOnlyLogger(NullLogger<RequestEndOnlyLogger>.Instance)
+            var handler = new RequestEndOnlyLogger(logger ?? NullLogger<RequestEndOnlyLogger>.Instance)
             {
                 InnerHandler = new SocketsHttpHandler { UseProxy = false }
             };
@@ -60,5 +81,14 @@ namespace ValorantAppTests
                 (await server).Dispose();
             }
         }
+    }
+
+    internal sealed class ListLogger<T> : ILogger<T>
+    {
+        public List<string> Lines { get; } = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Lines.Add(formatter(state, exception));
     }
 }

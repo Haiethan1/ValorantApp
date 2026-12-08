@@ -151,7 +151,7 @@ namespace ValorantApp
 
             if (jsonObject == null)
             {
-                Logger.LogError($"{caller}: {errormsg} - {endpoint}");
+                Logger.LogError($"JSON parse failed in {caller}: {errormsg} - {endpoint}");
             }
 
             return jsonObject;

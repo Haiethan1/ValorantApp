@@ -1,6 +1,7 @@
 using Discord;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Newtonsoft.Json.Linq;
 using System;
@@ -229,7 +230,8 @@ namespace ValorantAppTests
 
         private static (BaseValorantProgram Program, RecordingNotifier Notifier) CreateProgram(
             ApiFailureHttpMessageHandler handler,
-            TimeProvider? timeProvider = null)
+            TimeProvider? timeProvider = null,
+            ILogger<BaseValorantProgram>? logger = null)
         {
             var httpClient = new HttpClient(handler)
             {
@@ -240,7 +242,7 @@ namespace ValorantAppTests
             factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
 
             var notifier = new RecordingNotifier();
-            var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, timeProvider);
+            var program = new BaseValorantProgram(notifier, factoryMock.Object, logger ?? NullLogger<BaseValorantProgram>.Instance, timeProvider);
             return (program, notifier);
         }
 
@@ -285,10 +287,13 @@ namespace ValorantAppTests
                     MatchesFailure = failureMode,
                     HealthyMatchesJson = fixtureJson
                 };
-                var (program, notifier) = CreateProgram(handler, clock);
+                var logger = new ListLogger<BaseValorantProgram>();
+                var (program, notifier) = CreateProgram(handler, clock, logger);
 
                 // Tick 1: Matches endpoint fails
                 await program.RunPollTickAsync();
+
+                StringAssert.EndsWith(logger.Lines.Single(l => l.StartsWith("Poll tick finished")), "0 new matches, 1 failed.");
 
                 Assert.AreEqual(0, notifier.Sent.Count, "No Discord post should be made when matches endpoint fails");
                 Assert.IsFalse(MatchesExtension.MatchIdExists(matchId), "Matches row should not exist in SQLite after failure");
