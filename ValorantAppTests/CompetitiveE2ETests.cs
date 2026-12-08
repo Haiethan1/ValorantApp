@@ -1,4 +1,5 @@
 using Discord;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -120,7 +121,8 @@ namespace ValorantAppTests
         private static (BaseValorantProgram Program, RecordingNotifier Notifier, StubHttpMessageHandler Handler) CreateProgram(
             string matchesJson,
             string mmrHistoryJson,
-            TimeProvider? timeProvider = null)
+            TimeProvider? timeProvider = null,
+            ILogger<BaseValorantProgram>? logger = null)
         {
             var handler = new StubHttpMessageHandler(matchesJson, mmrHistoryJson);
             var httpClient = new HttpClient(handler)
@@ -132,7 +134,7 @@ namespace ValorantAppTests
             factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
 
             var notifier = new RecordingNotifier();
-            var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, timeProvider);
+            var program = new BaseValorantProgram(notifier, factoryMock.Object, logger ?? NullLogger<BaseValorantProgram>.Instance, timeProvider);
             return (program, notifier, handler);
         }
 
@@ -151,6 +153,30 @@ namespace ValorantAppTests
         #endregion
 
         #region Tests
+
+        [TestMethod]
+        public async Task PollTick_CompetitiveMatch_SqlServerOff_LogsNoInsertFailures()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            var (matchesJson, matchId, _) = LoadRewrittenMatchFixture(new DateTime(2026, 11, 23, 11, 30, 0, DateTimeKind.Utc));
+            try
+            {
+                SeedUser();
+                var logger = new ListLogger<BaseValorantProgram>();
+                var (program, _, _) = CreateProgram(matchesJson, LoadRewrittenMmrHistoryFixture(matchId, newTier: 22, rrChange: 18), clock, logger);
+
+                await program.RunPollTickAsync();
+                // Event inserts ran fire-and-forget, so give them time to log.
+                await Task.Delay(TimeSpan.FromSeconds(2));
+
+                Assert.AreEqual(0, logger.Lines.ToList().Count(l => l.StartsWith("Failed to insert")));
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser();
+            }
+        }
 
         [TestMethod]
         public async Task PollTick_CompetitiveMatch_StoredAndPostedOnce()

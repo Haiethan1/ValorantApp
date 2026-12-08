@@ -486,7 +486,8 @@ namespace ValorantApp.Valorant
                 MatchesExtension.InsertRow(matches);
 
                 // A new competitive match should insert all of the puuids into ValorantPlayers and MatchPlayers
-                if (isComp)
+                // Heatmap data lives only in SQL Server. With it off, every insert would be logged as a failure.
+                if (isComp && DbSettings.SqlServerEnabled)
                 {
                     // Insert all users
                     InsertValorantUsersInMatch(match);
@@ -1141,8 +1142,7 @@ namespace ValorantApp.Valorant
         {
             int serverCount = _notifier.GuildCount;
             int matchesFound = MatchStatsExtension.MatchTotalCount();
-            int eventsFound = MatchEventsExtension.EventTotalCount();
-            await _notifier.SetStatusAsync($"Matches Found {matchesFound} | {serverCount} Server{(serverCount == 1 ? string.Empty : "s")} | Events Processed (New) {eventsFound}");
+            await _notifier.SetStatusAsync($"Matches Found {matchesFound} | {serverCount} Server{(serverCount == 1 ? string.Empty : "s")}");
         }
 
         /// <summary>

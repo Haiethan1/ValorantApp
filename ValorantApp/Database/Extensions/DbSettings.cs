@@ -40,9 +40,9 @@ namespace ValorantApp.Database.Extensions
 
         /// <summary>
         /// When false, every SQL Server write is skipped (dual writes) or becomes a no-op (SQL Server only
-        /// tables, which return false/0). Defaults to true to keep production behavior unchanged. Tests must
-        /// set this to false so they can never reach a real server.
+        /// tables, which return false/0). Off by default since #175: the bot runs on SQLite only. Only tests turn it on,
+        /// through SqlServerContainer, until the SQL Server code is deleted.
         /// </summary>
-        public static bool SqlServerEnabled { get; set; } = true;
+        public static bool SqlServerEnabled { get; set; }
     }
 }

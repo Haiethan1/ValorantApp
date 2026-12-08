@@ -207,7 +207,7 @@ namespace ValorantApp
 
             string version = typeof(ValorantApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
             _logger.LogInformation("Starting ValorantApp");
-            _logger.LogInformation($"ValorantApp version {version}, {(Debugger.IsAttached ? "dev" : "prod")} on {Environment.MachineName}, pid {Environment.ProcessId}");
+            _logger.LogInformation($"ValorantApp version {version}, {(Debugger.IsAttached ? "dev" : "prod")} on {Environment.MachineName}, pid {Environment.ProcessId}, SQL Server {(DbSettings.SqlServerEnabled ? "on" : "off")}");
         }
 
         public async Task RunBotAsync()

@@ -20,7 +20,7 @@ Requirements: .NET 8 SDK, a Discord bot token (separate **dev** bot recommended)
 ```bash
 git clone git@github.com:Haiethan1/ValorantApp.git && cd ValorantApp
 git update-index --assume-unchanged ValorantApp/App.config   # keep your secrets out of git
-# fill in ValorantApp/App.config: DevelopBotToken, HenrikToken (and BotToken / SQL Server strings if needed)
+# fill in ValorantApp/App.config: DevelopBotToken, HenrikToken (and BotToken if needed)
 dotnet build
 dotnet test
 ```
@@ -31,8 +31,7 @@ The SQLite database (`myDatabase.db`) is created automatically in the working di
 ## How it works
 ```
 Discord ◄──► ValorantApp (.NET 8 on Raspberry Pi 4) ──► HenrikDev Valorant API
-                 │  SQLite (primary)
-                 └─► SQL Server on NAS (Docker; dual-write + heatmap data)
+                 └─► SQLite
 ```
 Every 30 s the poller checks 15 tracked players (round-robin) for new matches. That keeps it
 inside HenrikDev's rate limit while leaving headroom for slash commands. With ~30 players, a match
@@ -40,7 +39,7 @@ is usually posted within about 2 minutes of ending.
 
 More detail:
 - [docs/architecture.md](docs/architecture.md): components, runtime loops, commands, API usage
-- [docs/data-model.md](docs/data-model.md): SQLite vs SQL Server, schema, migrations (`db/`)
+- [docs/data-model.md](docs/data-model.md): database schema and migrations (`db/`)
 - [docs/hosting.md](docs/hosting.md): dev/prod environments, deploying to the Pi, logs, backups
 - [docs/backlog.md](docs/backlog.md): known issues and tech debt
 
