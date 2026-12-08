@@ -87,13 +87,18 @@ namespace Microsoft.Extensions.DependencyInjection
             try
             {
                 var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                double elapsedMs = stopwatch.GetElapsedTime().TotalMilliseconds;
+                // Buffers the body. Without the token a stalled body outlives HttpClient.Timeout and hangs forever (#158).
+                string size;
+                try { size = (await response.GetResponseSize(cancellationToken).ConfigureAwait(false)).FormatSize(); }
+                catch { response.Dispose(); throw; }
                 if (response.StatusCode == System.Net.HttpStatusCode.OK)
                 {
-                    _logger.ApiInformation($"{request.Method} {requestUri} - {(int)response.StatusCode} {response.StatusCode} in {stopwatch.GetElapsedTime().TotalMilliseconds}ms. ({response.GetResponseSize().Result.FormatSize()})");
+                    _logger.ApiInformation($"{request.Method} {requestUri} - {(int)response.StatusCode} {response.StatusCode} in {elapsedMs}ms. ({size})");
                 }
                 else
                 {
-                    _logger.ApiWarning($"{request.Method} {requestUri} - {(int)response.StatusCode} {response.StatusCode} in {stopwatch.GetElapsedTime().TotalMilliseconds}ms. ({response.GetResponseSize().Result.FormatSize()})" +
+                    _logger.ApiWarning($"{request.Method} {requestUri} - {(int)response.StatusCode} {response.StatusCode} in {elapsedMs}ms. ({size})" +
                         $"\n{response}");
                 }
                 return response;
