@@ -1,0 +1,26 @@
+# AGENTS.md: every PR into develop closes an issue. Separate from CI so that editing the description re-runs only this.
+name: Linked issue
+on:
+  pull_request:
+    branches: [develop]
+    types: [opened, edited, reopened, synchronize]
+permissions:
+  pull-requests: read
+  issues: read
+jobs:
+  linked-issue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # GitHub can take a few seconds to register "Closes #N".
+          for i in 1 2 3 4; do
+            n=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json closingIssuesReferences --jq '.closingIssuesReferences | length')
+            [ "$n" -gt 0 ] && exit 0
+            sleep 10
+          done
+          echo "::error::This PR closes no issue. Add 'Closes #N' to the description."
+          exit 1
