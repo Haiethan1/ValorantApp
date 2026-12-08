@@ -45,6 +45,27 @@ After this, use `sudo systemctl stop|start|restart valorantapp` in place of the 
 (the skill handles both: it checks whether the unit is enabled). Rollback: `sudo systemctl disable --now valorantapp`, then start with `nohup` as before.
 The unit reads `ValorantApp.dll.config` from `<app-dir>` exactly as today, so secrets handling is unchanged.
 
+### Daily prod digest
+`tools/digest/post.py` runs on the Pi at 12:00 UTC (units `deploy/valdigest.service` + `.timer`) and comments on the locked
+"Prod health" issue (#181). It reads logs and the DB read-only. GitHub doesn't notify you about your own token's comments.
+
+**Copy the files** (from the repo, **on the commit the Pi is running**, normally `main`, so `log_sites.json` matches the binary):
+`ssh <pi-host> 'mkdir -p digest' && scp tools/digest/{digest,sitematch,privacy,post}.py tools/digest/*.json <pi-host>:digest/`.
+Until the release containing `post.py` is on `main`, copy from `develop` (fine while the C# is identical on both).
+
+**One-time setup (owner):**
+1. Create a fine-grained token: this repository only, **Issues: read and write**, longest expiry. Note the renewal date.
+2. On the Pi: `read -rs t && (umask 077; printf '%s' "$t" > ~/.digest-token); unset t` (paste the token, press Enter).
+3. Check journal access **without sudo**: `journalctl -u valorantapp -n 3` shows lines. If not: `sudo usermod -aG systemd-journal <pi-user>`, then log in again.
+4. `python3 ~/digest/post.py --app-dir <app-dir> --dry-run` prints the comment without posting.
+5. On the dev PC, fill in the placeholders and copy. Use absolute paths (`/home/<pi-user>/...`): systemd doesn't expand `~`.
+   `sed -e 's|<pi-user>|...|g' -e 's|<app-dir>|...|g' -e 's|<digest-dir>|...|g' -e 's|<token-file>|...|g' deploy/valdigest.service > valdigest.service`,
+   then `scp valdigest.service deploy/valdigest.timer <pi-host>:digest/`.
+6. On the Pi: `sudo cp ~/digest/valdigest.{service,timer} /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now valdigest.timer`, then `systemctl list-timers valdigest.timer` shows the next run at 12:00 UTC.
+7. Post once now: `sudo systemctl start valdigest`, check #181; on failure see `journalctl -u valdigest`.
+
+Turn it off: `sudo systemctl disable --now valdigest.timer`.
+
 ## Environments
 | | Dev | Prod |
 |---|---|---|

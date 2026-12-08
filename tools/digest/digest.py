@@ -435,7 +435,23 @@ def analyze_journal(journal_path: Optional[Path]) -> Dict[str, Any]:
     }
 
 
-def render_markdown(data: Dict[str, Any]) -> str:
+def load_messages(sites: Sequence[Dict[str, Any]]) -> Dict[str, str]:
+    """group id -> message pattern, made safe for a table cell. The text comes from the committed source only."""
+    out: Dict[str, str] = {}
+    for s in sites:
+        text = " ".join(s["template"].split()).replace("`", "'").replace("|", "\\|")
+        out[group_id(s)] = text if len(text) <= 100 else text[:97] + "..."
+    return out
+
+
+def _site_table(rows: Sequence[Dict[str, Any]], messages: Dict[str, str]) -> List[str]:
+    lines = ["| Level | Count | Message | Last Seen (UTC) |", "|---|---|---|---|"]
+    for s in sorted(rows, key=lambda r: -r["count"]):
+        lines.append(f"| {s['level']} | {s['count']} | `{messages.get(s['id'], s['id'])}` | {s['last_seen_utc']} |")
+    return lines
+
+
+def render_markdown(data: Dict[str, Any], messages: Optional[Dict[str, str]] = None) -> str:
     """Render the digest markdown with marker line, sections, and JSON <details> block."""
     lines: List[str] = [
         MARKER_LINE,
@@ -461,16 +477,18 @@ def render_markdown(data: Dict[str, Any]) -> str:
 
     lines.extend(["", "### Log sites"])
     log_sites = data["log_sites"]
-    if log_sites["sites"]:
-        lines.append("| Site ID | Level | Count | First Seen (UTC) | Last Seen (UTC) |")
-        lines.append("|---|---|---|---|---|")
-        for s in log_sites["sites"]:
-            lines.append(
-                f"| `{s['id']}` | {s['level']} | {s['count']} | {s['first_seen_utc']} | {s['last_seen_utc']} |"
-            )
+    routine = [s for s in log_sites["sites"] if s["level"] in ("VRB", "DBG", "INF")]
+    problems = [s for s in log_sites["sites"] if s not in routine]
+    if problems:
+        lines.extend(_site_table(problems, messages or {}))
     else:
-        lines.append("- No matched log sites.")
+        lines.append("- No warnings or errors.")
+    lines.append("")
     lines.append(f"- **Other (unmatched):** {log_sites['other_count']}")
+    if routine:
+        lines.extend(["", "<details>", "<summary>Info lines</summary>", ""])
+        lines.extend(_site_table(routine, messages or {}))
+        lines.extend(["", "</details>"])
 
     lines.extend(["", "### HenrikDev"])
     henrik = data["henrikdev"]
@@ -581,7 +599,7 @@ def build_digest(
         "content_gaps": content_gaps,
         "crashes": crashes_summary,
     }
-    return render_markdown(data), data, resolved_db
+    return render_markdown(data, load_messages(sites)), data, resolved_db
 
 
 def _write_error_latest(app_dir: Optional[Path], error_type: str) -> None:
@@ -633,7 +651,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         journal_path = Path(args.journal) if args.journal is not None else None
         db_path = Path(args.db) if args.db is not None else None
 
-        full_output, _, resolved_db = build_digest(
+        full_output, data, resolved_db = build_digest(
             app_dir=app_dir,
             now_utc=now_utc,
             hours=args.hours,
@@ -642,7 +660,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
 
         # Always runs. A missing or unreadable DB is itself a finding, so the digest aborts (fail closed).
-        findings = privacy.find_leaks(full_output, str(resolved_db))
+        # Checked without the message patterns: they are public source text, and a player named like a word in one
+        # would otherwise block every digest.
+        findings = privacy.find_leaks(render_markdown(data), str(resolved_db))
         if findings:
             print(
                 f"digest aborted: privacy check failed ({len(findings)} findings)",
