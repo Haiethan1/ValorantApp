@@ -15,7 +15,7 @@ to paste the output, or tell them where to save the files. Work on copies, never
 |---|---|---|
 | Dev PC (Windows 11, Git Bash) | n/a | Development, builds, publish. Keeps backups in `<backup-dir>` and logs in `<logs-dir>` |
 | Raspberry Pi 4 (4 GB), headless | `<pi-host>` | **Production bot.** App runs from `<app-dir>` on an external drive |
-| UGREEN NAS (UGOS) | `<nas-host>` | SQL Server 2022 (`mcr.microsoft.com/mssql/server:2022-latest`): two standalone Docker containers (dev `<sql-dev-container>`:`<sql-dev-port>`, prod `<sql-prod-container>`:`<sql-prod-port>`), managed in the UGOS Docker UI. No compose file. Volume mappings aren't recorded |
+| UGREEN NAS (UGOS) | `<nas-host>` | SQL Server 2022 (`mcr.microsoft.com/mssql/server:2022-latest`): two standalone Docker containers (dev `<sql-dev-container>`:`<sql-dev-port>`, prod `<sql-prod-container>`:`<sql-prod-port>`), managed in the UGOS Docker UI. No compose file. Volume mappings aren't recorded. Unused by the bot since #175 (`SqlServerEnabled` defaults to `false`) |
 
 ### How the bot runs on the Pi
 Since 2026-12-03 the bot runs as the systemd service `valorantapp` (see below). It starts at boot and restarts after a crash.
@@ -72,9 +72,9 @@ Turn it off: `sudo systemctl disable --now valdigest.timer`.
 | Selected when | Debugger attached (Visual Studio / Rider F5) | No debugger (published binary, or `dotnet run`!) |
 | Discord bot | `DevelopBotToken`: separate dev bot in a private test server | `BotToken`: the live bot in the friend-group servers |
 | SQLite | `myDatabase.db` in the local build output folder, seeded with the owner's own user | `<app-dir>/myDatabase.db` |
-| SQL Server | dev container (`DatabaseDev`) | prod container (`DatabaseProd`) |
+| SQL Server | Disabled by default (`DatabaseDev` if enabled) | Disabled by default (`DatabaseProd` if enabled) |
 
-⚠️ `dotnet run` without a debugger selects the **prod** token and prod SQL Server. This is planned
+⚠️ `dotnet run` without a debugger selects the **prod** token (and `DatabaseProd` if SQL Server is enabled). This is planned
 to change; see [plans/secrets-and-config.md](plans/secrets-and-config.md).
 
 ## Development
@@ -107,8 +107,8 @@ Console output goes to the journal (`journalctl -u valorantapp`; `nohup.out` bef
 `<logs-dir>` with scp.
 
 ## Backups
-- SQLite: manual copy of `<app-dir>/myDatabase.db` to `<backup-dir>/DB/<date>.db`. No schedule.
+- SQLite: manual copy of `<app-dir>/myDatabase.db` to `<backup-dir>/DB/<date>.db`. No schedule. **There is now no automatic off-device copy of the SQLite database** (SQL Server dual-writes are disabled by default).
 - Release binaries: copied to `<backup-dir>/releaseFiles/<date>/` before each deploy.
-- SQL Server: **none** (data lives only in the NAS Docker volumes).
+- SQL Server: **none** (disabled by default since #175; legacy data lives only in the NAS Docker volumes).
 - `<backup-dir>` also holds owner artifacts: year-end stats scripts, a post-match-analysis
   design diagram, and an embed prototype.

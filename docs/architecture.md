@@ -6,15 +6,9 @@
  Discord ◄──┤ ValorantApp (.NET 8, self-contained linux-arm64)      │
  gateway    │   ├─ Discord.Net client + slash commands              │
             │   ├─ BaseValorantProgram: 30s poll timer, daily timer │──► HenrikDev API
-            │   ├─ SQLite myDatabase.db  (source of truth for reads)│    api.henrikdev.xyz/valorant/
+            │   ├─ SQLite myDatabase.db                             │    api.henrikdev.xyz/valorant/
             │   └─ logs.txt / apilogs.txt (Serilog, rolling 10 MB)  │
-            └───────────────────────┬───────────────────────────────┘
-                                    │ dual writes + heatmap data
-                       ┌────────────▼────────────┐
-                       │ UGREEN NAS (UGOS)       │
-                       │ SQL Server in Docker    │
-                       │  dev + prod containers  │
-                       └─────────────────────────┘
+            └───────────────────────────────────────────────────────┘
 ```
 
 ## Startup (`ValorantApp/Program.cs`)
@@ -31,12 +25,13 @@
 ## Runtime loops (`Valorant/BaseValorantProgram.cs`)
 - **Match poll timer.** Starts after 1 min, then runs every 30 s. Dequeues up to 15 users from a
   round-robin queue, fetches each user's latest match from HenrikDev, skips already-stored matches,
-  writes `Matches`/`MatchStats` (and SQL Server copies, plus heatmap event data), then posts a
+  writes `Matches`/`MatchStats` to SQLite, then posts a
   recap embed to every channel mapped to that player. Also posts rank promotions and demotions.
 - **Poll watchdog.** A separate thread. If no poll tick has finished in 10 minutes it logs an error and exits with
   code 1, so systemd restarts the bot (not under a debugger).
-- **Daily timer.** Fires at 11:00 UTC (`GenericUtils/TimerUtils.cs`). Posts daily reports,
-  updates the bot's activity status, and purges match events older than 90 days.
+- **Daily timer.** Fires at 11:00 UTC (`GenericUtils/TimerUtils.cs`). Posts daily reports and
+  updates the bot's activity status (matches found and server count; no longer shows 'Events Processed').
+  The 90-day match-event purge is a no-op while SQL Server is disabled.
 
 ## Slash commands (`DiscordBot/DiscordBotSlashCommands.cs`, registered in `Program.cs`)
 | Command | Purpose |

@@ -17,6 +17,12 @@ namespace ValorantAppTests
     public class DbSettingsTests
     {
         [TestMethod]
+        public void SqlServer_IsOffByDefault()
+        {
+            Assert.IsFalse(TestSetup.DefaultSqlServerEnabled);
+        }
+
+        [TestMethod]
         public void SqlServer_IsDisabledInTests()
         {
             Assert.IsFalse(DbSettings.SqlServerEnabled);

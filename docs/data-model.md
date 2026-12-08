@@ -1,18 +1,19 @@
 # Data model
 
-## Two databases (partially migrated)
+## SQLite only (SQL Server disabled by default)
 | | SQLite | SQL Server |
 |---|---|---|
 | Where | `myDatabase.db` in the app's working dir (Pi: `<app-dir>`) | Docker on the NAS (`<nas-host>`), DB `Valorant`. Separate dev and prod containers (see docs/hosting.md) |
 | Connection | `ConnectionStrings["Database"]` | `ConnectionStrings["DatabaseDev" \| "DatabaseProd"]` by `Debugger.IsAttached` (`Database/Extensions/BaseTable.cs`) |
-| Role | **Source of truth for all reads.** Original DB. | Receives **dual writes** of core tables. **Only** store for heatmap tables. Never read for core features. |
+| Role | **Only active database.** Source of truth for all reads and writes. | **Disabled by default** (`DbSettings.SqlServerEnabled = false`). Code and `db/sqlserver/` scripts remain for a later cleanup; still exercised by the `SqlServer` tests via `SqlServerContainer`. |
 | Schema created by | App at startup (`CREATE TABLE IF NOT EXISTS`) + manual scripts in `db/sqlite/` | Manual: `db/sqlserver/2024-11_schema.sql`. No auto-creation. |
-| Backups | Manual copy to the dev PC (`<backup-dir>/DB/`) | **None yet** |
+| Backups | Manual copy to the dev PC (`<backup-dir>/DB/`) | **None** |
 
 **Why SQL Server exists:** heatmap data (per-kill events and player positions) caused SQLite
 performance problems in late 2024. The SQL Server migration started but wasn't finished, so core
-reads never moved. The SQLite problems might also be solvable by batching writes in a transaction.
-That decision is still open; see the backlog.
+reads never moved. Since #175, `DbSettings.SqlServerEnabled` defaults to `false`: the bot runs on
+SQLite only (no dual writes), and heatmap tables (events, player locations, match players) are no
+longer collected or moved to SQLite.
 
 ## Table name mapping
 | Concept | SQLite | SQL Server | Model (`Database/Tables/`) | DAO (`Database/Extensions/`) |
@@ -38,11 +39,11 @@ a copy of the prod DB before relying on them.
 No migration framework. Scripts in `db/` are applied **by hand** in filename order:
 - `db/sqlite/`: applied to the Pi's `myDatabase.db`. Copy the scripts to `<release-scripts-dir>`
   on the Pi, stop the app, run with `sqlite3`, restart (owner only; see the `deploy-pi` skill).
-- `db/sqlserver/`: applied with SSMS (or `sqlcmd`) against the dev instance first, then prod.
+- `db/sqlserver/`: legacy SQL Server scripts, still applied by `SqlServerContainer` in tests.
 - `db/queries/`: ad-hoc reporting queries, not migrations (e.g. year-end stats).
 
 When changing schema:
-1. Add a new dated script under `db/sqlite/` and/or `db/sqlserver/`. Never edit applied scripts.
+1. Add a new dated script under `db/sqlite/`. Never edit applied scripts.
 2. Update the `CREATE TABLE IF NOT EXISTS` DDL in the DAO so fresh databases match.
-3. Update the model in `Database/Tables/` and the DAO queries for **both** databases if dual-written.
+3. Update the model in `Database/Tables/` and the SQLite DAO queries.
 4. Test against a copy of the prod DB (`getValDB`), never the live file.
