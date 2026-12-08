@@ -133,23 +133,6 @@ def classify_endpoint(raw_url: str) -> str:
     return "other"
 
 
-def find_site_id(
-    sites: Sequence[Dict[str, Any]],
-    file_path: str,
-    method: str,
-    template_substring: str,
-) -> Optional[str]:
-    """Locate the group id (what match_line returns) of a site by file, method, and template substring."""
-    for site in sites:
-        if (
-            site.get("file") == file_path
-            and site.get("method") == method
-            and template_substring in site.get("template", "")
-        ):
-            return group_id(site)
-    return None
-
-
 def analyze_logs(
     records: Sequence[Tuple[datetime.datetime, str, str]],
     sites: Sequence[Dict[str, Any]],
@@ -157,12 +140,6 @@ def analyze_logs(
     window_end: datetime.datetime,
 ) -> Dict[str, Any]:
     """Compute ticks, log-site counts, and daily-report status from log records."""
-    tick_site_id = find_site_id(
-        sites,
-        "ValorantApp/Valorant/BaseValorantProgram.cs",
-        "SendScheduledMessage",
-        "Starting Send of scheduled messages.",
-    )
     # The daily report logs "Starting {nameof(SendDailyReport)}", whose template ("Starting {*}") is shared with other
     # methods, so its group can't identify it. The fixed text check below does.
     daily_report_site_id = None  # type: Optional[str]
@@ -194,14 +171,14 @@ def analyze_logs(
                 if dt_utc > entry["last_seen_utc"]:
                     entry["last_seen_utc"] = dt_utc
 
-            if tick_site_id is not None and site_id == tick_site_id:
-                tick_times.append(dt_utc)
             if daily_report_site_id is not None and site_id == daily_report_site_id:
                 daily_report_ran = True
         else:
             other_count += 1
-            if tick_site_id is None and message.strip() == "Starting Send of scheduled messages.":
-                tick_times.append(dt_utc)
+
+        # The old text still counts, so the first digest after a deploy has no false gap.
+        if message.startswith("Poll tick finished in ") or message.strip() == "Starting Send of scheduled messages.":
+            tick_times.append(dt_utc)
 
         if "Starting SendDailyReport" in message:
             daily_report_ran = True

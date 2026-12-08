@@ -88,17 +88,17 @@
     "method": "SendAsync"
   },
   {
-    "id": "c20ff6a0",
+    "id": "99439b82",
     "level": "WRN",
     "prefix": "",
-    "template": "{*} {*} - {*} {*} in {*}ms. ({*})\n{*}",
+    "template": "{*} {*} - {*} {*} in {*}ms. ({*})",
     "literals": [
       " ",
       " - ",
       " ",
       " in ",
       "ms. (",
-      ")\n"
+      ")"
     ],
     "file": "ValorantApp/GenericUtils/MinimalHttpLogger.cs",
     "method": "SendAsync"
@@ -145,11 +145,12 @@
     "method": "LogRateLimitWarningAndErrors"
   },
   {
-    "id": "80dca070",
+    "id": "70855e36",
     "level": "ERR",
-    "prefix": "",
-    "template": "{*}: {*} - {*}",
+    "prefix": "JSON parse failed in ",
+    "template": "JSON parse failed in {*}: {*} - {*}",
     "literals": [
+      "JSON parse failed in ",
       ": ",
       " - "
     ],
@@ -168,6 +169,50 @@
     "method": "HandleInteractionAsync"
   },
   {
+    "id": "29bac162",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*} failed to send error response",
+    "literals": [
+      " failed to send error response"
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "HandleInteractionAsync"
+  },
+  {
+    "id": "1859c1d2",
+    "level": "DBG",
+    "prefix": "Discord LogAsync ",
+    "template": "Discord LogAsync {*}",
+    "literals": [
+      "Discord LogAsync "
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "LogAsync"
+  },
+  {
+    "id": "6b70469c",
+    "level": "ERR",
+    "prefix": "Discord LogAsync ",
+    "template": "Discord LogAsync {*}",
+    "literals": [
+      "Discord LogAsync "
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "LogAsync"
+  },
+  {
+    "id": "8bc6a40a",
+    "level": "FTL",
+    "prefix": "Discord LogAsync ",
+    "template": "Discord LogAsync {*}",
+    "literals": [
+      "Discord LogAsync "
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "LogAsync"
+  },
+  {
     "id": "fe772972",
     "level": "INF",
     "prefix": "Discord LogAsync ",
@@ -177,6 +222,39 @@
     ],
     "file": "ValorantApp/Program.cs",
     "method": "LogAsync"
+  },
+  {
+    "id": "76fa6137",
+    "level": "WRN",
+    "prefix": "Discord LogAsync ",
+    "template": "Discord LogAsync {*}",
+    "literals": [
+      "Discord LogAsync "
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "LogAsync"
+  },
+  {
+    "id": "4d7a6779",
+    "level": "ERR",
+    "prefix": "Unobserved task exception.",
+    "template": "Unobserved task exception.",
+    "literals": [
+      "Unobserved task exception."
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "LogUnhandledExceptions"
+  },
+  {
+    "id": "d4cde53b",
+    "level": "FTL",
+    "prefix": "Unhandled exception, the process is exiting.",
+    "template": "Unhandled exception, the process is exiting.",
+    "literals": [
+      "Unhandled exception, the process is exiting."
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "LogUnhandledExceptions"
   },
   {
     "id": "ec6c9553",
@@ -207,6 +285,17 @@
     "template": "Starting ValorantApp",
     "literals": [
       "Starting ValorantApp"
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "ValorantApp"
+  },
+  {
+    "id": "74383e85",
+    "level": "INF",
+    "prefix": "ValorantApp version ",
+    "template": "ValorantApp version {*}",
+    "literals": [
+      "ValorantApp version "
     ],
     "file": "ValorantApp/Program.cs",
     "method": "ValorantApp"
@@ -470,6 +559,18 @@
     "method": "SendMatchRecap"
   },
   {
+    "id": "88277e32",
+    "level": "ERR",
+    "prefix": "",
+    "template": "{*}: Found 0 match stats for match id - {*}. Should never get to this.",
+    "literals": [
+      ": Found 0 match stats for match id - ",
+      ". Should never get to this."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendNewMatches"
+  },
+  {
     "id": "2991b315",
     "level": "ERR",
     "prefix": "Daily report error: ",
@@ -481,35 +582,16 @@
     "method": "SendReport"
   },
   {
-    "id": "8e7ccbeb",
-    "level": "ERR",
-    "prefix": "",
-    "template": "{*}: Found 0 match stats for match id - {*}. Should never get to this.",
-    "literals": [
-      ": Found 0 match stats for match id - ",
-      ". Should never get to this."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendScheduledMessage"
-  },
-  {
-    "id": "9bb866ff",
+    "id": "10ba87c4",
     "level": "INF",
-    "prefix": "Starting Send of scheduled messages.",
-    "template": "Starting Send of scheduled messages.",
+    "prefix": "Poll tick finished in ",
+    "template": "Poll tick finished in {*}s: {*} players polled, {*} new matches, {*} failed.",
     "literals": [
-      "Starting Send of scheduled messages."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendScheduledMessage"
-  },
-  {
-    "id": "6acb7459",
-    "level": "WRN",
-    "prefix": "",
-    "template": "{*}: Could not find user match stats",
-    "literals": [
-      ": Could not find user match stats"
+      "Poll tick finished in ",
+      "s: ",
+      " players polled, ",
+      " new matches, ",
+      " failed."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "SendScheduledMessage"
@@ -619,19 +701,6 @@
     "method": "UpdateMatchQueueUsers"
   },
   {
-    "id": "382bdf53",
-    "level": "INF",
-    "prefix": "Match stats did not update for ",
-    "template": "Match stats did not update for {*}#{*}.\n{*}",
-    "literals": [
-      "Match stats did not update for ",
-      "#",
-      ".\n"
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
     "id": "2c9a87e2",
     "level": "INF",
     "prefix": "Match stats updated for ",
@@ -641,6 +710,19 @@
       "#",
       ". Match ID: ",
       ", Match Date: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "6d13ecf6",
+    "level": "WRN",
+    "prefix": "Match stats did not update for ",
+    "template": "Match stats did not update for {*}#{*}.\n{*}",
+    "literals": [
+      "Match stats did not update for ",
+      "#",
+      ".\n"
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateMatchQueueUsers"

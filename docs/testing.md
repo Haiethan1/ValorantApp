@@ -192,7 +192,7 @@ heuristic, so it can't see a weakened fixture or a widened tolerance in a helper
 Run with a **debugger attached** (dev token + dev DBs). Never run the app without one from a dev machine except in
 test mode: that selects the prod token.
 1. Start the bot. Expect `ShameBotDevelop is connected!` and `Registered global commands: ...` in `logs.txt`
-   (next to the binary), then `Starting Send of scheduled messages.` one minute later and every ~30 s.
+   (next to the binary), then `Poll tick finished in ...` one minute later and every ~30 s.
 2. `/devdeletematch` (bot owner only, dev only) forgets your latest stored match in SQLite and SQL Server; the
    poller re-posts it on the next tick if it is still your latest match and under 3 days old.
 3. To check the SQL Server dual write, compare row counts/latest `match_id` between SQLite `Matches`/`MatchStats` and

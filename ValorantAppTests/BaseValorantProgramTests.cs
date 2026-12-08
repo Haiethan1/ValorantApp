@@ -1,6 +1,8 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using ValorantApp.Valorant;
@@ -32,6 +34,19 @@ namespace ValorantAppTests
             await program.RunPollTickAsync();
 
             Assert.AreEqual(0, notifier.Sent.Count);
+        }
+
+        [TestMethod]
+        public async Task RunPollTickAsync_LogsOneSummaryLine()
+        {
+            var logger = new Mock<ILogger<BaseValorantProgram>>();
+            var program = new BaseValorantProgram(new RecordingNotifier(), new Mock<IHttpClientFactory>().Object, logger.Object);
+            logger.Invocations.Clear();
+
+            await program.RunPollTickAsync();
+
+            var lines = logger.Invocations.Select(i => i.Arguments[2].ToString()!).ToList();
+            Assert.AreEqual(1, lines.Count(l => l.StartsWith("Poll tick finished in ")), string.Join("\n", lines));
         }
 
         [TestMethod]

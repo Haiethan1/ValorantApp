@@ -98,8 +98,7 @@ namespace Microsoft.Extensions.DependencyInjection
                 }
                 else
                 {
-                    _logger.ApiWarning($"{request.Method} {requestUri} - {(int)response.StatusCode} {response.StatusCode} in {elapsedMs}ms. ({size})" +
-                        $"\n{response}");
+                    _logger.ApiWarning($"{request.Method} {requestUri} - {(int)response.StatusCode} {response.StatusCode} in {elapsedMs}ms. ({size})", $"\n{response}");
                 }
                 return response;
             }

@@ -36,11 +36,12 @@ namespace ValorantApp
                 DbSettings.SqlServerEnabled = false;
             }
 
-            ITable.CreateTables(DbSettings.Sqlite);
-
             ConfigureLogging();
 
+            ITable.CreateTables(DbSettings.Sqlite);
+
             ServiceProvider serviceProvider = BuildServices(options);
+            LogUnhandledExceptions(serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
 
             if (options.TestMode)
             {
@@ -51,6 +52,12 @@ namespace ValorantApp
             ValorantApp program = serviceProvider.GetRequiredService<ValorantApp>();
 
             program.RunBotAsync().GetAwaiter().GetResult();
+        }
+
+        private static void LogUnhandledExceptions(ILogger<ValorantApp> logger)
+        {
+            AppDomain.CurrentDomain.UnhandledException += (_, e) => logger.LogCritical(e.ExceptionObject as Exception, "Unhandled exception, the process is exiting.");
+            TaskScheduler.UnobservedTaskException += (_, e) => logger.LogError(e.Exception, "Unobserved task exception.");
         }
 
         private static void ConfigureLogging()
@@ -71,7 +78,7 @@ namespace ValorantApp
                         "apilogs.txt",
                         rollOnFileSizeLimit: true,
                         fileSizeLimitBytes: 10485760, // 10 MB
-                        retainedFileCountLimit: 5
+                        retainedFileCountLimit: 30 // about a month, needed to investigate stalls
                     )
                 )
                 .CreateLogger();
@@ -195,7 +202,9 @@ namespace ValorantApp
             _client = client;
             _logger = logger;
 
+            string version = typeof(ValorantApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
             _logger.LogInformation("Starting ValorantApp");
+            _logger.LogInformation($"ValorantApp version {version}");
         }
 
         public async Task RunBotAsync()
@@ -220,7 +229,26 @@ namespace ValorantApp
 
         private Task LogAsync(LogMessage log)
         {
-            _logger.LogInformation($"Discord LogAsync {log}");
+            switch (log.Severity)
+            {
+                case LogSeverity.Critical:
+                    _logger.LogCritical($"Discord LogAsync {log}");
+                    break;
+                case LogSeverity.Error:
+                    _logger.LogError($"Discord LogAsync {log}");
+                    break;
+                case LogSeverity.Warning:
+                    _logger.LogWarning($"Discord LogAsync {log}");
+                    break;
+                case LogSeverity.Info:
+                    _logger.LogInformation($"Discord LogAsync {log}");
+                    break;
+                case LogSeverity.Verbose:
+                case LogSeverity.Debug:
+                default:
+                    _logger.LogDebug($"Discord LogAsync {log}");
+                    break;
+            }
             return Task.CompletedTask;
         }
 
@@ -351,8 +379,15 @@ namespace ValorantApp
             }
             catch (Exception ex)
             {
-                await arg.RespondAsync($"Error when executing command {arg.Data}");
-                _logger.LogError($"{nameof(HandleInteractionAsync)} exception: {ex}");
+                _logger.LogError(ex, $"{nameof(HandleInteractionAsync)} exception: {ex.Message}");
+                try
+                {
+                    await arg.RespondAsync($"Error when executing command {arg.Data}");
+                }
+                catch (Exception respondEx)
+                {
+                    _logger.LogWarning(respondEx, $"{nameof(HandleInteractionAsync)} failed to send error response");
+                }
             }
         }
 
