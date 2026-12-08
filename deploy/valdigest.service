@@ -9,6 +9,6 @@ After=network-online.target
 Type=oneshot
 User=<pi-user>
 # After a missed run (Persistent=true) this can start at boot, before the app drive is mounted.
-ExecStartPre=/bin/sh -c 'for i in $$(seq 60); do [ -f <app-dir>/logs.txt ] && exit 0; sleep 5; done; exit 0'
+ExecStartPre=/bin/sh -c 'for i in $$(seq 60); do [ -x <app-dir>/ValorantApp ] && exit 0; sleep 5; done; exit 0'
 ExecStart=/usr/bin/python3 <digest-dir>/post.py --app-dir <app-dir> --repo Haiethan1/ValorantApp --issue 181 --token-file <token-file>
 TimeoutStartSec=15min
