@@ -2,6 +2,7 @@
 using Discord.WebSocket;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
 using ValorantApp.DiscordBot;
@@ -40,7 +41,7 @@ namespace ValorantApp.Valorant
         /// Starts the poll and daily timers. Called once from <c>ValorantApp.RunBotAsync</c>; the constructor no longer
         /// starts timers, so tests can build the program and drive ticks themselves. Safe to call more than once.
         /// </summary>
-        public void Start(TimeSpan? pollInitialDelay = null, TimeSpan? pollInterval = null)
+        public void Start(TimeSpan? pollInitialDelay = null, TimeSpan? pollInterval = null, TimeSpan? stallLimit = null, Action? onStall = null)
         {
             lock (SendMessageTimerLock)
             {
@@ -52,6 +53,9 @@ namespace ValorantApp.Valorant
                 _pollInterval = pollInterval ?? DefaultPollInterval;
                 ScheduledMessageTimer = new Timer(SendScheduledMessageTimer, null, pollInitialDelay ?? DefaultPollInitialDelay, _pollInterval);
                 DailyCheckTimer = new Timer(SendDailyCheckTimer, null, TimerUtils.TimeSpanUntilUTC(11, 0, 0, NowUtc), TimeSpan.FromDays(1));
+
+                _lastTickFinished = Stopwatch.GetTimestamp();
+                new Thread(() => WatchPolling(stallLimit ?? DefaultStallLimit, onStall ?? ExitForRestart)) { IsBackground = true, Name = "PollWatchdog" }.Start();
             }
         }
 
@@ -73,6 +77,10 @@ namespace ValorantApp.Valorant
         private Timer? DailyCheckTimer;
 
         private bool _disposed;
+
+        private static readonly TimeSpan DefaultStallLimit = TimeSpan.FromMinutes(10);
+        private long _lastTickFinished;
+        private readonly ManualResetEventSlim _watchdogStop = new();
 
         #endregion
 
@@ -240,6 +248,7 @@ namespace ValorantApp.Valorant
             }
             finally
             {
+                Interlocked.Exchange(ref _lastTickFinished, Stopwatch.GetTimestamp());
                 StartScheduledMessageTimer();
             }
         }
@@ -1122,6 +1131,40 @@ namespace ValorantApp.Valorant
 
         #region Timer Utils
 
+        // A dedicated thread, not a Timer: timer callbacks need the thread pool, which a hang can exhaust.
+        private void WatchPolling(TimeSpan stallLimit, Action onStall)
+        {
+            while (!_watchdogStop.Wait(stallLimit / 10))
+            {
+                if (Stopwatch.GetElapsedTime(Interlocked.Read(ref _lastTickFinished)) < stallLimit)
+                {
+                    continue;
+                }
+
+                onStall();
+                return;
+            }
+        }
+
+        // A non-zero exit makes systemd restart the bot (deploy/valorantapp.service: Restart=on-failure).
+        private void ExitForRestart()
+        {
+            if (Debugger.IsAttached)
+            {
+                return; // paused at a breakpoint is not a hang
+            }
+
+            // Bounded: the log drive may be what hung, and that must not block the exit.
+            Thread log = new(() =>
+            {
+                Logger.LogError($"Poll watchdog: no poll tick finished in {DefaultStallLimit.TotalMinutes:0} minutes. Exiting.");
+                Serilog.Log.CloseAndFlush();
+            }) { IsBackground = true };
+            log.Start();
+            log.Join(TimeSpan.FromSeconds(10));
+            Environment.Exit(1);
+        }
+
         private void StopScheduledMessageTimer()
         {
             lock (SendMessageTimerLock)
@@ -1147,6 +1190,7 @@ namespace ValorantApp.Valorant
             lock (SendMessageTimerLock)
             {
                 _disposed = true;
+                _watchdogStop.Set();
                 ScheduledMessageTimer?.Dispose();
                 ScheduledMessageTimer = null;
                 DailyCheckTimer?.Dispose();
