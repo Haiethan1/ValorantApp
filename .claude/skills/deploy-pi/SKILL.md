@@ -44,7 +44,9 @@ Background: `docs/hosting.md`.
      already stopped, so skip step 1). If the user declines, fall back to `cd <app-dir> && nohup ./ValorantApp &`.
    Then `tail -f <app-dir>/logs.txt` (and `journalctl -u valorantapp -f` under systemd) for a clean startup
    (Discord connected, commands registered, first poll ~1 min later).
-8. Report what was deployed (commit SHA) and where the backups are.
+8. **Recopy the digest files** from the same commit (docs/hosting.md#daily-prod-digest, "Copy the files"), so its
+   table of log messages matches the new binary.
+9. Report what was deployed (commit SHA) and where the backups are.
 
 ## Rollback
 Stop the bot (as in step 4), copy the previous release from `<backup-dir>/releaseFiles/<date>/` back to `<app-dir>`,

@@ -6,6 +6,7 @@ Python 3.9+ compatible, stdlib only.
 - `log_sites.json` / `known_content.json`: Generated call-site templates and known game content.
 - `sitematch.py`: Matches log messages against `log_sites.json` templates (`match_line`).
 - `privacy.py`: Fail-closed leak detector (`find_leaks`) checked before posting any digest.
+- `post.py`: Builds the digest and posts it to the "Prod health" issue (docs/hosting.md#daily-prod-digest).
 - `fixtures/`: Synthetic log/DB fixtures (`fake_identities.json`, `make_fake_db.py`).
 - `test_sitematch.py` / `test_privacy.py`: Unit tests for site matching and privacy leak detection.
 
