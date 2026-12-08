@@ -94,7 +94,8 @@ These keep autonomous work honest. A passing check only means the outputs matche
 
 ## Conventions
 - Branches & commits: `VAL-<github issue #>` (e.g. branch `VAL-64`, commit `VAL-64: Added ...`).
-  Non-issue work uses a descriptive branch name as prefix (e.g. `presentationReady: ...`).
+  Every change to the repo has an issue: if none exists, create one first with the context and decisions behind it.
+- Every PR into `develop` links the issue and closes it (`Closes #N` in the description).
 - Flow: feature branch → PR into `develop` → `develop` merged into `main` for releases.
 - C# style: existing code uses file-scoped classes in block namespaces, `PascalCase` public members,
   static extension classes for DAO and enum helpers. Match the surrounding style. No reformatting churn.
