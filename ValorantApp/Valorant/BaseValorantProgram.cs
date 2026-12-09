@@ -318,7 +318,15 @@ namespace ValorantApp.Valorant
                         continue;
                     }
 
-                    await SendMatchRecap(sortedByMatchAndChannel, channelId);
+                    try
+                    {
+                        await SendMatchRecap(sortedByMatchAndChannel, channelId);
+                    }
+                    catch (Exception ex)
+                    {
+                        // One failing channel must not drop the other recaps or the tier update. The match is already stored, so this recap is not retried (#193).
+                        Logger.LogError(ex, $"{nameof(SendMatchRecap)}: Failed to send recap for match id {matchid} to channel {channelId} (Discord code {(ex as Discord.Net.HttpException)?.DiscordCode}). {ex.Message}");
+                    }
                 }
             }
 
@@ -795,10 +803,11 @@ namespace ValorantApp.Valorant
 
             SetUpMatchInfo(embed, setupMatchStats, setupMatches);
 
+            await _notifier.SendEmbedAsync(channelId, userUpdated, embed);
+
             Logger.LogInformation(isSingleUser
                 ? $"{nameof(SendScheduledMessage)}: Successfully sending user data for {baseValorantMatches[0].UserInfo.Val_username}#{baseValorantMatches[0].UserInfo.Val_tagname}"
                 : $"{nameof(SendScheduledMessage)}: Successfully sending users data for match id {setupMatches.Match_Id}");
-            await _notifier.SendEmbedAsync(channelId, userUpdated, embed);
         }
 
         private static void SetUpPlayerField(EmbedBuilder embed, MatchStats stats, Matches matches, ValorantUsers userInfo)
