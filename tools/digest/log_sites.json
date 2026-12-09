@@ -576,6 +576,20 @@
     "method": "SendMatchRecap"
   },
   {
+    "id": "97308b4d",
+    "level": "ERR",
+    "prefix": "",
+    "template": "{*}: Failed to send recap for match id {*} to channel {*} (Discord code {*}). {*}",
+    "literals": [
+      ": Failed to send recap for match id ",
+      " to channel ",
+      " (Discord code ",
+      "). "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendNewMatches"
+  },
+  {
     "id": "88277e32",
     "level": "ERR",
     "prefix": "",
