@@ -1,0 +1,14 @@
+# Posts the daily prod digest. TEMPLATE: replace <pi-user>, <app-dir>, <digest-dir> and <token-file>
+# (never commit real values). Install steps: docs/hosting.md#daily-prod-digest.
+[Unit]
+Description=ValorantApp daily prod digest
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=<pi-user>
+# After a missed run (Persistent=true) this can start at boot, before the app drive is mounted.
+ExecStartPre=/bin/sh -c 'for i in $$(seq 60); do [ -x <app-dir>/ValorantApp ] && exit 0; sleep 5; done; exit 0'
+ExecStart=/usr/bin/python3 <digest-dir>/post.py --app-dir <app-dir> --repo Haiethan1/ValorantApp --issue 181 --token-file <token-file>
+TimeoutStartSec=15min

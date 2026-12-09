@@ -27,9 +27,8 @@ This file covers code-level debt. When an item gets an issue, link it and remove
 
 ## Half-finished features
 - **Heatmap** (`/heatmap`): owner-gated by a hardcoded Discord ID, returns a placeholder `result.png`.
-  Event and location capture writes to SQL Server only.
-- **SQL Server migration:** dual writes exist, reads never moved. Decide whether to finish it or go
-  back to SQLite with batched/transactional writes. See [data-model.md](data-model.md).
+  Event and location capture is off since SQL Server was turned off (#175), so it needs a new storage plan.
+- **SQL Server:** turned off (#175). Deleting the code is #195. See [data-model.md](data-model.md).
 - Embed pagination for reports with >20 items (TODO in `BaseValorantProgram.cs`).
 
 ## Tech debt
@@ -40,11 +39,8 @@ This file covers code-level debt. When an item gets an issue, link it and remove
 - Dead code: `DiscordBot/DiscordBotCommand.cs`. Obsolete `MatchStats` columns (map/mode/rounds/length,
   moved to `Matches` in Mar 2024).
 - SQLite connection string declares `providerName="System.Data.SqlClient"` (cosmetic, unused).
-- CI runs build + tests (no deploy step). No Dockerfile, no automated backups (SQL Server has none at all).
-- No process supervision on the Pi: the bot runs under `nohup` and stays down after a reboot or crash
-  until someone starts it by hand. A systemd unit (`Restart=on-failure`, enabled at boot) would fix
-  both, and would also replace the unbounded `nohup.out` with journald.
-- Test coverage is ~52% lines (see docs/testing.md "Not covered yet"). Biggest gaps: SQL Server dual writes, slash command handlers other than linking. (API failures and routing are now covered by `ApiFailureE2ETests` and `RoutingE2ETests`.)
+- CI runs build + tests (no deploy step). No Dockerfile, no automated backups (#194).
+- Test coverage is ~52% lines (see docs/testing.md "Not covered yet"). Biggest gaps: slash command handlers other than linking. (API failures and routing are now covered by `ApiFailureE2ETests` and `RoutingE2ETests`.)
 - **Daily/act report can be silently dropped** (issue #142): `SendReport` (`BaseValorantProgram.cs` ~1077) paginates by 20 fields only. With worst-case animated emojis a page reaches ~6100+ chars, Discord.Net throws (limit 6000), and the `catch` logs it and drops that channel's report. Pinned by `[Ignore]`d test in `EmbedLimitTests`; fix by also splitting on total embed length, then un-ignore.
 - **Delete/unlink during a poll tick races with the tick:** `DeleteUser` -> `ReloadFromDB` calls `ReloadUsers()` (clears and rebuilds `Users`) *before* taking `QueueUsersLock`, so during that window the tick's `GetValorantUser` lookups can return null for users who were not deleted, and their recap is skipped for that tick. `ReloadQueue()` then blocks the slash-command thread until the tick finishes. Low impact (needs an /unlink during the few seconds of a tick). Not verified whether a skipped user's recap is picked up on a later tick. Fix: take the lock around the whole reload, or swap in a new dictionary instead of Clear+refill. `RoutingE2ETests.PollTick_UserDeletedMidTick_*` covers the post-rebuild interleaving.
 - **One user's network failure skips the whole poll batch:** in `UpdateMatchQueueUsers`, `GetQueueUsersMatchStats(...).Result` throws an AggregateException if any of the 15 requests fails at the transport level (connection refused/reset, timeout), and the outer catch drops the whole batch for that tick. Users are re-queued, so it's a delay, not data loss. HTTP error statuses don't trigger it (those return null per user). Found by the replay harness (2026-11-24).

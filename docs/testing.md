@@ -59,8 +59,7 @@ Never read `App.config` from a test. The **only** way a test may enable SQL Serv
 as the NAS), applies `db/sqlserver/*.sql`, refuses any non-local server, and returns a scope that turns SQL Server
 back off. Use it from `[TestInitialize]`/`[TestCleanup]` in a `[TestCategory("SqlServer")]` class, as
 `SqlServerDualWriteTests` does. Never set `DbSettings.SqlServerEnabled = true` or `DbSettings.SqlServer` directly. `DbSettings` (in
-`ValorantApp/Database/Extensions/DbSettings.cs`) defaults to the old behavior (config values, SQL Server on), so
-production is unchanged.
+`ValorantApp/Database/Extensions/DbSettings.cs`) defaults `SqlServerEnabled` to `false` (SQLite-only in production too).
 
 **Never start the real executable without `VALORANTAPP_TESTMODE=1` from a test or script.** Without a debugger the app
 selects the production bot token. See "Test mode" below.
@@ -176,7 +175,7 @@ heuristic, so it can't see a weakened fixture or a widened tolerance in a helper
   ids on first read.
 - **Fixtures are old.** The poller drops matches older than 3 days, so rewrite a fixture's start time before serving
   it (or fix the clock). Prefer the non-competitive Swiftplay fixture (`Matches_10_31_2023.json`) for poll-tick tests:
-  competitive matches also need an mmr-history response (see `CompetitiveE2ETests`) and trigger SQL-Server-only heatmap code. The
+  competitive matches also need an mmr-history response (see `CompetitiveE2ETests`) and enter the heatmap code path (skipped while `SqlServerEnabled` is `false`). The
   daily report only counts **competitive** matches, so its tests use the competitive fixture seeded straight into SQLite.
 - **Time:** inject a `FixedTimeProvider` instead of relying on the real date.
 - **E2E recipe** (copy `PollTickE2ETests`): seed via DAOs, build the program with `RecordingNotifier` and a
@@ -189,14 +188,12 @@ heuristic, so it can't see a weakened fixture or a widened tolerance in a helper
 - Don't "fix" a characterization test to what you think is right; fix the code (and the issue), then update it.
 
 ## Manual validation on the dev bot (until more is automated)
-Run with a **debugger attached** (dev token + dev DBs). Never run the app without one from a dev machine except in
+Run with a **debugger attached** (dev token + local SQLite DB). Never run the app without one from a dev machine except in
 test mode: that selects the prod token.
 1. Start the bot. Expect `ShameBotDevelop is connected!` and `Registered global commands: ...` in `logs.txt`
-   (next to the binary), then `Starting Send of scheduled messages.` one minute later and every ~30 s.
-2. `/devdeletematch` (bot owner only, dev only) forgets your latest stored match in SQLite and SQL Server; the
+   (next to the binary), then `Poll tick finished in ...` one minute later and every ~30 s.
+2. `/devdeletematch` (bot owner only, dev only) forgets your latest stored match in SQLite (and SQL Server if enabled); the
    poller re-posts it on the next tick if it is still your latest match and under 3 days old.
-3. To check the SQL Server dual write, compare row counts/latest `match_id` between SQLite `Matches`/`MatchStats` and
-   SQL Server `lu_matches`/`lu_match_stats`.
 
 ## Not covered yet
 - `/heatmap` and the other heatmap commands (unfinished, owner-only, still inside `DiscordBotSlashCommands`).

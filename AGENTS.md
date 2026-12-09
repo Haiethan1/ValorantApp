@@ -51,8 +51,9 @@ docs/                        project knowledge for humans and agents
   gitignored and exists only on the owner's machine. `docs/hosting.md` uses `<placeholders>` for them.
   Never copy those values into committed files (public repo). Cloud agents won't have the file and
   don't need it.
-- **Dev vs prod is `Debugger.IsAttached`.** With a debugger attached: `DevelopBotToken` + `DatabaseDev`.
-  Without one (including `dotnet run`): `BotToken` + `DatabaseProd`. There is no env-var switch yet.
+- **Dev vs prod is `Debugger.IsAttached`.** With a debugger attached: `DevelopBotToken` (and
+  `DatabaseDev` if SQL Server is enabled). Without one (including `dotnet run`): `BotToken` (and
+  `DatabaseProd` if SQL Server is enabled). There is no env-var switch yet.
 - **Secrets live in `ValorantApp/App.config`, which is committed with blank values** and marked
   `git update-index --assume-unchanged` locally so real values aren't committed. **Never commit
   real values, and never print them.** If you must edit App.config structure, coordinate with the user.
@@ -60,10 +61,11 @@ docs/                        project knowledge for humans and agents
 - **Enums are persisted as integers** (e.g. `Agents` → `MatchPlayers.agent TINYINT`, `TeamEnum`,
   `EventTypeEnum`). **Only append new members at the end, before nothing else. Never reorder,
   insert, or delete.** (`Maps` and `Modes` are stored as text, but keep the same discipline.)
-- **Two databases, half-migrated.** SQLite (`myDatabase.db`, next to the binary) is the source of
-  truth for reads. SQL Server (on the NAS) receives dual writes plus heatmap-only tables.
-  A schema change usually needs SQLite DDL, SQL Server DDL, a migration script in `db/`, and model
-  and DAO updates. See [docs/data-model.md](docs/data-model.md).
+- **SQLite-only at runtime.** SQLite (`myDatabase.db`, next to the binary) is the only active
+  database (`DbSettings.SqlServerEnabled` defaults to `false`). The SQL Server code, `db/sqlserver/`
+  scripts, and `SqlServer` tests still exist until a later cleanup, but the bot no longer dual-writes
+  or collects heatmap data. Schema changes now only need SQLite DDL, a `db/` migration script, and
+  model and DAO updates. See [docs/data-model.md](docs/data-model.md).
 - **HenrikDev rate limit** (~90 req/min on the key). The poller does 15 users per 30s tick. Don't add
   per-user API calls inside loops without accounting for the budget.
 - **Slash commands are registered globally** on every startup (`BulkOverwriteGlobalApplicationCommandsAsync`).
@@ -94,7 +96,8 @@ These keep autonomous work honest. A passing check only means the outputs matche
 
 ## Conventions
 - Branches & commits: `VAL-<github issue #>` (e.g. branch `VAL-64`, commit `VAL-64: Added ...`).
-  Non-issue work uses a descriptive branch name as prefix (e.g. `presentationReady: ...`).
+  Every change to the repo has an issue: if none exists, create one first with the context and decisions behind it.
+- Every PR into `develop` links the issue and closes it (`Closes #N` in the description). CI checks this (`linked-issue`).
 - Flow: feature branch → PR into `develop` → `develop` merged into `main` for releases.
 - C# style: existing code uses file-scoped classes in block namespaces, `PascalCase` public members,
   static extension classes for DAO and enum helpers. Match the surrounding style. No reformatting churn.
@@ -109,5 +112,5 @@ These keep autonomous work honest. A passing check only means the outputs matche
 - Refactors and other changes that shouldn't alter output: run the old-vs-new replay (`tools/replay/replay.py`, see
   docs/testing.md) with a DB copy the owner provides, and report whether it's IDENTICAL.
 - Re-triggering a recap on the dev bot: the dev-only slash command `/devdeletematch` (registered only with a
-  debugger attached, bot-owner only) deletes your latest stored match from SQLite and SQL Server so the poller
-  re-posts it on the next tick. Logic lives in `Database/Extensions/DevToolsExtension.cs`.
+  debugger attached, bot-owner only) deletes your latest stored match from SQLite (and SQL Server
+  if enabled) so the poller re-posts it on the next tick. Logic lives in `Database/Extensions/DevToolsExtension.cs`.

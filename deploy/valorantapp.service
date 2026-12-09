@@ -5,8 +5,8 @@
 Description=ValorantApp (shamebot)
 Wants=network-online.target
 After=network-online.target
-# The app lives on an external drive: don't start until it is mounted.
-RequiresMountsFor=<app-dir>
+# The app lives on an external drive. On the prod Pi it is a desktop automount (not in /etc/fstab), so it appears some
+# time after boot and RequiresMountsFor can't order against it. ExecStartPre below waits for it instead.
 # Give up after 5 failed starts in 10 minutes instead of flapping forever (and re-logging into Discord each time).
 StartLimitIntervalSec=600
 StartLimitBurst=5
@@ -15,7 +15,11 @@ StartLimitBurst=5
 Type=simple
 User=<pi-user>
 # logs.txt, apilogs.txt and myDatabase.db are all relative to the working directory.
-WorkingDirectory=<app-dir>
+# "-": don't fail if the drive isn't mounted yet; each command still chdirs here when it starts.
+WorkingDirectory=-<app-dir>
+# Wait up to 5 min for the drive (and the binary) to appear. $$ escapes $ for systemd.
+ExecStartPre=/bin/sh -c 'for i in $$(seq 60); do [ -x <app-dir>/ValorantApp ] && exit 0; sleep 5; done; echo "app drive not mounted after 5 min" >&2; exit 1'
+TimeoutStartSec=6min
 ExecStart=<app-dir>/ValorantApp
 # Restart after a crash or non-zero exit, but not after a clean stop (systemctl stop).
 Restart=on-failure

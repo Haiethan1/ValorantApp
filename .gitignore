@@ -30,6 +30,8 @@ __pycache__/
 # Running from the repo root (e.g. `dotnet run --project ValorantApp`) would otherwise leave them here.
 logs*.txt
 apilogs*.txt
+# Synthetic digest test fixtures (fake data) are committed.
+!tools/digest/fixtures/*.txt
 myDatabase.db
 *.db
 *.db-wal

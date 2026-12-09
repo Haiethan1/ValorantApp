@@ -1,0 +1,9 @@
+[Unit]
+Description=ValorantApp daily prod digest, 12:00 UTC (after the 11:00 daily report)
+
+[Timer]
+OnCalendar=*-*-* 12:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

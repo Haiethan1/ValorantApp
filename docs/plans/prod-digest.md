@@ -1,6 +1,9 @@
 # Plan: production digest and triage loop
 
-Status: **approved design, nothing built yet** (revised after an independent review that checked the first draft against the code; owner decisions recorded below).
+Status: **offline digest built (#170), checked against real logs (#171), Pi dry run passed 2026-12-08; daily posting added (#180)**.
+ Where #180 differs from the design below: a systemd timer instead of cron, `post.py` (Python) instead of `curl`, log rows show the
+ message pattern from the source (excluded from the privacy scan, being public already), and a failed run posts a fixed line.
+ Install steps: docs/hosting.md#daily-prod-digest. Next: owner enables it (revised after an independent review that checked the first draft against the code; owner decisions recorded below).
  Part of the agent-loop roadmap (phase 4, "outer loop from production").
 
 ## Why
@@ -32,7 +35,13 @@ Masking free text can't be made safe, so the digest never prints log text at all
 - `tools/digest/gen_sites.py` scans the C# source for `Logger.Log*(` / `_logger.Log*(` / `Api*(` calls and records, for each, the **fixed literal
   prefix** (text before the first interpolation) and the file/method. Output: `tools/digest/log_sites.json`, a list of
   `{id, level, prefix, file, method}`, where `id` is a short stable hash of file + method + prefix.
-- The generator on the Pi matches each log line against the table (longest prefix wins) and counts per site id.
+- **Revised 2026-12-03:** prefix-only matching doesn't work: 27 of 50 call sites start with an interpolation (`$"{user} ..."`), so their prefix is empty.
+  Each site now also stores its full `template` (holes as `{*}`) and `literals`; `id` hashes file + method + level + template and is unique.
+  `tools/digest/sitematch.py` compiles each template to a start-anchored regex and the match with the most literal characters wins.
+  Open points: use the line's level as a filter, not just a tie-break; sites with identical templates in different methods (e.g. `Starting {*}`,
+  `Error: {*} - {*}`) can't be told apart from the log and are reported as one group; very loose templates (`{*}: {*} - {*}`) need a minimum-literals rule.
+  Synthetic fixtures match 99% (326/329), but they were written from the same source, so the real check is the prod logs (#167).
+- The generator on the Pi matches each log line against the table (most literal characters wins) and counts per site id.
   A line that matches no site is counted in an `other` bucket **with no text**.
 - The same generator emits `known_content.json` (agents, maps, modes from the enum files) for the Unknown-content check below.
 - **Staleness check:** a test regenerates both files and fails if the committed copies differ, so adding a log call or an agent updates the table in the same PR.
@@ -54,11 +63,11 @@ Runs on the Pi once a day from the app directory. Reads the last 24 h of `logs*.
 | Section | Source | Content |
 |---|---|---|
 | Window, schema version, app version (when logged) | args | start/end UTC |
-| Ticks | logs | tick count, median and longest gap (minutes), first/last tick. Gap, not a fixed expected count |
+| Ticks | logs | tick count, median and longest gap (minutes), first/last tick, minutes since the last tick (shows an ongoing hang). Gap, not a fixed expected count |
 | Log sites | logs | per site id: level, count, first/last seen, plus the `other` count |
 | HenrikDev | apilogs | counts by endpoint name and status code, and counts by `errors[].code` |
 | Daily report | logs | ran yes/no (`Starting SendDailyReport`) |
-| Matches stored | SQLite | count of matches stored in the window |
+| Matches stored | SQLite | count of stored matches that *started* in the window |
 | Content gaps | SQLite | distinct raw agent/map/mode strings seen in the window that are **not** in `known_content.json` (the "Riot shipped new content" signal) |
 | Crashes | `journalctl -u valorantapp --since <window start>` | whether it contains an unhandled-exception marker, and how many times systemd restarted the unit (yes/no and counts only). The cron user must be able to read the journal (`adm` or `systemd-journal` group) |
 
@@ -96,6 +105,13 @@ Do those first, or ship the digest alone and bring the coordinator in later.
 4. **Decide.** If the digests are useful, build the coordinator. If you'd rather just read them, stop here. That is a fine outcome for ~30 players.
 5. **Coordinator**, first run supervised.
 6. **Version logging** (small C# change, own PR, with test), then post-deploy compare.
+
+## Real-log check (2026-12-07, #171)
+- Timestamps parse as written, across both UTC offsets (-04:00 and -05:00). 11 of 322,576 app log records are `other`, all from
+  `ParseAndLogJson`, whose template has too little fixed text. Fixing that means changing the log text in C#.
+- The poller has stopped ticking for days while the process stayed up (see #158). Hence "minutes since the last tick".
+- `--journal` counts the whole file, so pass it output already limited to the window (`journalctl --since "24 hours ago"`).
+- A 24 h run takes about 4 s on the dev PC; expect longer on the Pi.
 
 ## Decisions (owner, 2026-12-02)
 1. **Public** "Prod health" issue (safe by construction plus the DB backstop).

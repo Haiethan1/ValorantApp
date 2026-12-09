@@ -63,6 +63,23 @@ namespace ValorantAppTests
                 .Verifiable();
         }
 
+        private void SetEndpointStatus(string endpoint, HttpStatusCode status, string content)
+        {
+            _handlerMock
+                .Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(req => req.Method == HttpMethod.Get && req.RequestUri == new Uri(endpoint)),
+                    ItExpr.IsAny<CancellationToken>()
+                )
+                .ReturnsAsync(new HttpResponseMessage
+                {
+                    StatusCode = status,
+                    Content = new StringContent(content)
+                })
+                .Verifiable();
+        }
+
         private void TestNotNullableProperties<T>(T myObject)
         {
             Type type = typeof(T);
@@ -325,6 +342,59 @@ namespace ValorantAppTests
 
         #endregion
 
+        #region v2 Mmr
+
+        private string MmrEndpoint => $"https://api.henrikdev.xyz/valorant/v2/by-puuid/mmr/{_affinity}/{_puuid}";
+
+        [TestMethod]
+        public void MmrTest_Success()
+        {
+            SetEndpoint(MmrEndpoint, V2MmrMock);
+            HenrikApi api = CreateHenrikApi();
+
+            var mmr = api.Mmr()?.Result?.Data;
+            Assert.IsNotNull(mmr);
+            Assert.AreEqual("FakePlayer", mmr.Name);
+            Assert.AreEqual("NA1", mmr.Tag);
+            Assert.AreEqual(22, mmr.Current_Data.CurrentTier);
+            Assert.AreEqual("Ascendant 2", mmr.Current_Data.CurrentTierPatched);
+            Assert.AreEqual(50, mmr.Current_Data.Ranking_In_Tier);
+            Assert.AreEqual(18, mmr.Current_Data.Mmr_Change_To_Last_Game);
+            Assert.AreEqual(1750, mmr.Current_Data.Elo);
+            Assert.AreEqual(22, mmr.Highest_Rank.Tier);
+        }
+
+        [TestMethod]
+        public void MmrTest_RequestsExpectedEndpoint()
+        {
+            Uri? requested = null;
+            _handlerMock
+                .Protected()
+                .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+                .Callback<HttpRequestMessage, CancellationToken>((req, _) => requested = req.RequestUri)
+                .ReturnsAsync(new HttpResponseMessage { StatusCode = HttpStatusCode.OK, Content = new StringContent(V2MmrMock) });
+            HenrikApi api = CreateHenrikApi();
+
+            api.Mmr()!.Wait();
+
+            Assert.AreEqual(new Uri(MmrEndpoint), requested);
+        }
+
+        [TestMethod]
+        [DataRow(HttpStatusCode.NotFound)]
+        [DataRow(HttpStatusCode.TooManyRequests)]
+        public void MmrTest_NonSuccessStatus_ReturnsNull(HttpStatusCode status)
+        {
+            SetEndpointStatus(MmrEndpoint, status, "{\"status\":" + (int)status + ",\"errors\":[{\"code\":0,\"message\":\"nope\",\"status\":" + (int)status + ",\"details\":null}]}");
+            HenrikApi api = CreateHenrikApi();
+
+            var result = api.Mmr()!.Result;
+
+            Assert.IsNull(result);
+        }
+
+        #endregion
+
         #endregion
 
         #region Api responses
@@ -350,6 +420,12 @@ namespace ValorantAppTests
                 ""last_update_raw"": 1698807788
             }}
         }}";
+
+        #endregion
+
+        #region v2 Mmr
+
+        private readonly string V2MmrMock = File.ReadAllText("../../.././MockJsonResponse/MmrV2.json");
 
         #endregion
 

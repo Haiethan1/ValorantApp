@@ -57,7 +57,7 @@ namespace ValorantApp.DiscordBot
             }
             catch (Exception e)
             {
-                _logger.LogWarning($"{nameof(AddUser)} - Exception: {e.Message}");
+                _logger.LogWarning(e, $"{nameof(AddUser)} - Exception: {e.Message}");
             }
 
             // Could not find the valorant account

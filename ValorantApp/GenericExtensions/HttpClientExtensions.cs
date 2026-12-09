@@ -10,11 +10,11 @@
             return headersSize + contentSize;
         }
 
-        public static async Task<long> GetResponseSize(this HttpResponseMessage response)
+        public static async Task<long> GetResponseSize(this HttpResponseMessage response, CancellationToken cancellationToken)
         {
             // Calculate the size of the response (headers + content length)
             var headersSize = response.Headers.Sum(header => header.Key.Length + header.Value.Sum(value => value.Length));
-            var contentSize = response.Content.Headers.ContentLength ?? (await response.Content.ReadAsByteArrayAsync()).Length;
+            var contentSize = (await response.Content.ReadAsByteArrayAsync(cancellationToken)).Length; // always read: the caller times the download
             return headersSize + contentSize;
         }
 

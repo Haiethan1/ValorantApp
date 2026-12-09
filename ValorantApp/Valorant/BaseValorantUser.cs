@@ -15,8 +15,6 @@ namespace ValorantApp.Valorant
             this.puuid = HenrikApi.puuid;
             Logger = logger;
             userInfo = new ValorantUsers(username, tagName, affinity, Puuid, discId);
-
-            Console.WriteLine("Valorant user created");
         }
 
         public BaseValorantUser(ValorantUsers valorantUser, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger)
@@ -25,8 +23,6 @@ namespace ValorantApp.Valorant
             puuid = HenrikApi.puuid;
             Logger = logger;
             userInfo = valorantUser;
-
-            Console.WriteLine("Valorant user created");
         }
 
         #region Globals
