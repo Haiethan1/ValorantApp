@@ -170,6 +170,19 @@
     "method": "HandleInteractionAsync"
   },
   {
+    "id": "7efd5aa7",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: interaction {*} reached the handler {*}ms after Discord sent it",
+    "literals": [
+      ": interaction ",
+      " reached the handler ",
+      "ms after Discord sent it"
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "HandleInteractionAsync"
+  },
+  {
     "id": "29bac162",
     "level": "WRN",
     "prefix": "",
@@ -236,13 +249,24 @@
     "method": "LogAsync"
   },
   {
-    "id": "835e29ed",
+    "id": "7c057694",
     "level": "WRN",
     "prefix": "Command ",
-    "template": "Command {*} failed: {*} {*}",
+    "template": "Command {*}: could not tell the user it failed",
     "literals": [
       "Command ",
-      " failed: ",
+      ": could not tell the user it failed"
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "LogFailedCommand"
+  },
+  {
+    "id": "e28dd868",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*}, failed: {*} {*}",
+    "literals": [
+      ", failed: ",
       " "
     ],
     "file": "ValorantApp/Program.cs",
