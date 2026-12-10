@@ -355,13 +355,26 @@ namespace ValorantApp
             await _interactions.AddModulesAsync(Assembly.GetEntryAssembly(), _servicesProvider);
         }
 
-        private Task LogFailedCommand(ICommandInfo command, IInteractionContext context, Discord.Interactions.IResult result)
+        private async Task LogFailedCommand(ICommandInfo command, IInteractionContext context, Discord.Interactions.IResult result)
         {
-            if (!result.IsSuccess)
+            // Age since Discord created the interaction: the 3 second limit is measured from there (#198).
+            double ageMs = (DateTimeOffset.UtcNow - context.Interaction.CreatedAt).TotalMilliseconds;
+            string summary = $"Command {command?.Name ?? "unknown"} by user {context.User.Id} in channel {context.Channel?.Id}, finished {ageMs:0}ms after Discord sent it, responded={context.Interaction.HasResponded}";
+            if (result.IsSuccess)
             {
-                _logger.LogWarning($"Command {command?.Name ?? "unknown"} failed: {result.Error} {result.ErrorReason}");
+                _logger.LogInformation(summary);
+                return;
             }
-            return Task.CompletedTask;
+
+            _logger.LogWarning($"{summary}, failed: {result.Error} {result.ErrorReason}");
+            try
+            {
+                await InteractionReplies.SendFailureAsync(context.Interaction);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, $"Command {command?.Name ?? "unknown"}: could not tell the user it failed");
+            }
         }
 
         /// <summary>
@@ -393,6 +406,7 @@ namespace ValorantApp
             try
             {
                 SocketInteractionContext interactionContext = new SocketInteractionContext(_client, arg);
+                _logger.LogInformation($"{nameof(HandleInteractionAsync)}: interaction {arg.Id} reached the handler {(DateTimeOffset.UtcNow - arg.CreatedAt).TotalMilliseconds:0}ms after Discord sent it");
                 await _interactions.ExecuteCommandAsync(interactionContext, _servicesProvider);
             }
             catch (Exception ex)
@@ -400,7 +414,7 @@ namespace ValorantApp
                 _logger.LogError(ex, $"{nameof(HandleInteractionAsync)} exception: {ex.Message}");
                 try
                 {
-                    await arg.RespondAsync($"Error when executing command {arg.Data}");
+                    await InteractionReplies.SendFailureAsync(arg);
                 }
                 catch (Exception respondEx)
                 {
