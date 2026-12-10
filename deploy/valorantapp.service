@@ -10,6 +10,8 @@ After=network-online.target
 # Give up after 5 failed starts in 10 minutes instead of flapping forever (and re-logging into Discord each time).
 StartLimitIntervalSec=600
 StartLimitBurst=5
+# Secrets come from this file (chmod 600, owned by root, on the ROOT filesystem, not the automounted app drive, so it exists
+# before the drive appears). Template: deploy/valorantapp.env.example. "-" is deliberately NOT used: a missing file must fail the start loudly.
 
 [Service]
 Type=simple
@@ -17,6 +19,10 @@ User=<pi-user>
 # logs.txt, apilogs.txt and myDatabase.db are all relative to the working directory.
 # "-": don't fail if the drive isn't mounted yet; each command still chdirs here when it starts.
 WorkingDirectory=-<app-dir>
+EnvironmentFile=<env-file>
+# Set here, not only in the env file, so a secrets file without it can never start the prod bot as Development
+# (and register /devdeletematch on prod).
+Environment=VALORANTAPP_ENV=Production
 # Wait up to 5 min for the drive (and the binary) to appear. $$ escapes $ for systemd.
 ExecStartPre=/bin/sh -c 'for i in $$(seq 60); do [ -x <app-dir>/ValorantApp ] && exit 0; sleep 5; done; echo "app drive not mounted after 5 min" >&2; exit 1'
 TimeoutStartSec=6min

@@ -60,6 +60,27 @@ namespace ValorantAppTests
         }
 
         [DataTestMethod]
+        [DataRow(AppOptions.TestModeVar, "1")]
+        [DataRow(AppOptions.TestModeVar, "0")]
+        [DataRow(AppOptions.HenrikUrlVar, "http://127.0.0.1:5000")]
+        [DataRow(AppOptions.SqlitePathVar, "x.db")]
+        [DataRow(AppOptions.RecordPathVar, "r.jsonl")]
+        public void Production_RefusesTestModeVariables(string name, string value)
+        {
+            // Even a fully valid test-mode setup must not start when the environment says Production.
+            var vars = ValidTestMode().Append((AppConfig.EnvVar, "Production")).ToArray();
+
+            Assert.ThrowsException<InvalidOperationException>(() => Parse(vars));
+            Assert.ThrowsException<InvalidOperationException>(() => Parse((AppConfig.EnvVar, "Production"), (name, value)));
+        }
+
+        [TestMethod]
+        public void Production_WithoutTestVariables_Starts()
+        {
+            Assert.IsFalse(Parse((AppConfig.EnvVar, "Production")).TestMode);
+        }
+
+        [DataTestMethod]
         [DataRow("1")]
         [DataRow("true")]
         [DataRow("TRUE")]

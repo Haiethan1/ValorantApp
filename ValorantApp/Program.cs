@@ -8,7 +8,6 @@ using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Serilog;
 using Serilog.Extensions.Logging;
-using System.Configuration;
 using System.Diagnostics;
 using System.Reflection;
 using ValorantApp.Database.Extensions;
@@ -40,6 +39,9 @@ namespace ValorantApp
             ConfigureLogging();
             // Before anything else can fail, so a crash during startup is logged too.
             LogUnhandledExceptions(new SerilogLoggerFactory().CreateLogger<ValorantApp>());
+
+            // Fail fast on missing secrets, before the database is touched. Logs key names only.
+            AppConfig.Load(options);
 
             ITable.CreateTables(DbSettings.Sqlite);
 
@@ -110,7 +112,7 @@ namespace ValorantApp
             {
                 client.BaseAddress = new Uri(options.HenrikBaseUrl);
                 // Test mode never reads real credentials.
-                client.DefaultRequestHeaders.Add("Authorization", options.TestMode ? "test-mode-token" : ConfigurationManager.AppSettings["HenrikToken"]);
+                client.DefaultRequestHeaders.Add("Authorization", options.TestMode ? "test-mode-token" : AppConfig.Current.HenrikApiKey);
             });
             services.AddLogging(loggingBuilder => loggingBuilder.AddSerilog(dispose: true));
             services.UseMinimalHttpLogger();
@@ -207,12 +209,12 @@ namespace ValorantApp
 
             string version = typeof(ValorantApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
             _logger.LogInformation("Starting ValorantApp");
-            _logger.LogInformation($"ValorantApp version {version}, {(Debugger.IsAttached ? "dev" : "prod")} on {Environment.MachineName}, pid {Environment.ProcessId}, SQL Server {(DbSettings.SqlServerEnabled ? "on" : "off")}");
+            _logger.LogInformation($"ValorantApp version {version}, {(AppConfig.Current.IsProduction ? "prod" : "dev")} on {Environment.MachineName}, pid {Environment.ProcessId}, SQL Server {(DbSettings.SqlServerEnabled ? "on" : "off")}");
         }
 
         public async Task RunBotAsync()
         {
-            string? token = ConfigurationManager.AppSettings[Debugger.IsAttached ? "DevelopBotToken" : "BotToken"];
+            string? token = AppConfig.Current.BotToken;
 
             // Timers used to start in BaseValorantProgram's constructor; start them here, at the same point in startup.
             _program.Start();
@@ -296,9 +298,9 @@ namespace ValorantApp
 
             };
 
-            // Dev-only commands: only registered with a debugger attached (dev bot token). Because registration is a
+            // Dev-only commands: only registered outside Production (dev bot token). Because registration is a
             // bulk overwrite, a prod start removes them from the prod bot.
-            if (Debugger.IsAttached)
+            if (!AppConfig.Current.IsProduction)
             {
                 globalCommandList.Add(new SlashCommandBuilder()
                     .WithName("devdeletematch")

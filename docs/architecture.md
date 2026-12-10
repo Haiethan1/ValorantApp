@@ -17,9 +17,9 @@
 2. Serilog: two rolling file sinks in the working directory. `logs.txt` gets general logs.
    `apilogs.txt` gets entries tagged with the `ApiLog` property. 10 MB per file; 5 retained for `logs.txt`, 10 for `apilogs.txt`.
 3. DI container: named `HttpClient` for HenrikDev (base `https://api.henrikdev.xyz/valorant/`,
-   `Authorization: <HenrikToken>`, minimal HTTP logger), singletons for `BaseValorantProgram`,
+   `Authorization: <Henrik:ApiKey>`, minimal HTTP logger), singletons for `BaseValorantProgram`,
    `DiscordSocketClient` (all gateway intents), `InteractionService`, `DiscordBotSlashCommands`.
-4. Login with `BotToken` or `DevelopBotToken` (chosen by `Debugger.IsAttached`). On `Ready`, slash
+4. Login with `Discord:BotToken` (environment chosen by `VALORANTAPP_ENV`: `Development` by default, or `Production`). On `Ready`, slash
    commands are bulk-overwritten globally.
 
 ## Runtime loops (`Valorant/BaseValorantProgram.cs`)

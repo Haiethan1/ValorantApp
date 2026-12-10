@@ -1,0 +1,90 @@
+using Microsoft.Extensions.Configuration;
+
+namespace ValorantApp
+{
+    /// <summary>
+    /// Secrets and the dev/prod switch. Layers, later wins: dotnet user-secrets (Development only), then environment
+    /// variables with the VALORANTAPP_ prefix (VALORANTAPP_Discord__BotToken is the key Discord:BotToken). Prod gets its
+    /// variables from the systemd EnvironmentFile. Built once in Main, read through <see cref="Current"/> (the DAOs are
+    /// static, so no DI). See docs/plans/secrets-and-config.md.
+    /// </summary>
+    public sealed class AppConfig
+    {
+        public const string EnvVar = "VALORANTAPP_ENV";
+        public const string Prefix = "VALORANTAPP_";
+        public const string DefaultSqlite = "Data Source=myDatabase.db;";
+
+        public const string BotTokenKey = "Discord:BotToken";
+        public const string HenrikKeyKey = "Henrik:ApiKey";
+        public const string SqliteKey = "ConnectionStrings:Sqlite";
+
+        /// <summary>Until <see cref="Load"/> runs (tests that skip Main): production-like, so nothing dev-only is enabled, and no secrets.</summary>
+        public static AppConfig Current { get; private set; } = new() { IsProduction = true };
+
+        public bool IsProduction { get; init; }
+
+        public string? BotToken { get; init; }
+
+        public string? HenrikApiKey { get; init; }
+
+        public string Sqlite { get; init; } = DefaultSqlite;
+
+        /// <summary>VALORANTAPP_ENV: unset or empty is Development, so prod has to opt in. Anything else but Development/Production throws.</summary>
+        public static bool IsProductionEnv(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || value.Trim().Equals("Development", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (value.Trim().Equals("Production", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            throw new InvalidOperationException($"{EnvVar} has invalid value '{value}'. Expected Development or Production.");
+        }
+
+        /// <summary>Builds the config from user-secrets and the environment and makes it <see cref="Current"/>. Throws if a required key is missing.</summary>
+        public static AppConfig Load(AppOptions options)
+        {
+            bool production = IsProductionEnv(Environment.GetEnvironmentVariable(EnvVar));
+            ConfigurationBuilder builder = new();
+            if (!production)
+            {
+                builder.AddUserSecrets(typeof(AppConfig).Assembly, optional: true);
+            }
+
+            builder.AddEnvironmentVariables(Prefix);
+            return Current = From(builder.Build(), production, options.TestMode);
+        }
+
+        /// <summary>Test mode needs no secrets (it never logs into Discord or calls HenrikDev). Otherwise missing or blank keys throw, naming the keys and never values.</summary>
+        public static AppConfig From(IConfiguration config, bool production, bool testMode)
+        {
+            string? Get(string key) => string.IsNullOrWhiteSpace(config[key]) ? null : config[key];
+
+            AppConfig result = new()
+            {
+                IsProduction = production,
+                BotToken = Get(BotTokenKey),
+                HenrikApiKey = Get(HenrikKeyKey),
+                Sqlite = Get(SqliteKey) ?? DefaultSqlite,
+            };
+
+            if (!testMode)
+            {
+                string[] missing = new[] { (BotTokenKey, result.BotToken), (HenrikKeyKey, result.HenrikApiKey) }
+                    .Where(k => k.Item2 == null).Select(k => k.Item1).ToArray();
+                if (missing.Length > 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Missing required configuration: {string.Join(", ", missing)}. Refusing to start. Environment is {(production ? "Production" : "Development")}; " +
+                        $"set them as {Prefix}<key with : written as __> (Production) or with dotnet user-secrets (Development).");
+                }
+            }
+
+            return result;
+        }
+    }
+}

@@ -52,17 +52,17 @@ Notes:
 - sets `DbSettings.SqlServerEnabled = false`, so every SQL Server write is skipped or a no-op, and
 - points `DbSettings.Sqlite` at a throwaway temp file with the schema created.
 
-- the test build never contains `ValorantApp.dll.config` (guarded by `DbSettings.AppConfig_IsNotCopiedIntoTestOutput`).
+- the test build never contains `ValorantApp.dll.config` (guarded by `DbSettingsTests.AppConfig_IsNotCopiedIntoTestOutput`), and tests never read `dotnet user-secrets` or the prod `<env-file>`.
 
-Never read `App.config` from a test. The **only** way a test may enable SQL Server is `SqlServerContainer.Enable()`
+Never read `dotnet user-secrets` or `<env-file>` from a test. The **only** way a test may enable SQL Server is `SqlServerContainer.Enable()`
 (`ValorantAppTests/SqlServerContainer.cs`): it starts a throwaway SQL Server 2022 in Docker (Testcontainers, same image
 as the NAS), applies `db/sqlserver/*.sql`, refuses any non-local server, and returns a scope that turns SQL Server
 back off. Use it from `[TestInitialize]`/`[TestCleanup]` in a `[TestCategory("SqlServer")]` class, as
 `SqlServerDualWriteTests` does. Never set `DbSettings.SqlServerEnabled = true` or `DbSettings.SqlServer` directly. `DbSettings` (in
 `ValorantApp/Database/Extensions/DbSettings.cs`) defaults `SqlServerEnabled` to `false` (SQLite-only in production too).
 
-**Never start the real executable without `VALORANTAPP_TESTMODE=1` from a test or script.** Without a debugger the app
-selects the production bot token. See "Test mode" below.
+**Never start the real executable without `VALORANTAPP_TESTMODE=1` from a test or script.** In `Production`, any
+`VALORANTAPP_TESTMODE`-family variable makes startup refuse. See "Test mode" below.
 
 ## What exists
 | Layer | Files in `ValorantAppTests/` | Notes |
@@ -107,14 +107,15 @@ Opt-in with `VALORANTAPP_TESTMODE=1`; fails closed (`ValorantApp/AppOptions.cs`)
   tick), `daily` (the 11:00 UTC job) and `quit`. Each command runs to completion and is answered with
   `OK <command>` or `ERR <command>: <exception>`. This is what the replay uses.
 
-In test mode the app never reads bot tokens or `HenrikToken`, never logs into Discord, and disables SQL Server writes.
+In test mode the app never reads bot tokens or `Henrik:ApiKey` (nor user-secrets or `<env-file>`), never logs into Discord, and disables SQL Server writes.
 It prints `READY` once started (timers running, or waiting for commands in manual mode), then blocks until
 stdin is closed. Outside test mode these variables must not
 be set: startup throws if they are, so they can never look like production overrides.
 
 ## Real Discord smoke test (local only)
 `RealDiscordSmokeTests` posts one embed through the real `DiscordNotifier`, reads it back, deletes it, and sets the
-status. It checks what fakes cannot (the real client against real Discord). It is skipped unless you set:
+status. It checks what fakes cannot (the real client against real Discord). It does not read `dotnet user-secrets`
+or `<env-file>`; it is skipped unless you set:
 - `VALORANTAPP_SMOKE_BOT_TOKEN`: the **dev** bot token, and
 - `VALORANTAPP_SMOKE_CHANNEL_ID`: a channel in your dev server the bot can post in.
 
@@ -188,8 +189,8 @@ heuristic, so it can't see a weakened fixture or a widened tolerance in a helper
 - Don't "fix" a characterization test to what you think is right; fix the code (and the issue), then update it.
 
 ## Manual validation on the dev bot (until more is automated)
-Run with a **debugger attached** (dev token + local SQLite DB). Never run the app without one from a dev machine except in
-test mode: that selects the prod token.
+Run in `Development` (the default when `VALORANTAPP_ENV` is unset, using `dotnet user-secrets` + local SQLite DB;
+attach a debugger if pausing at breakpoints). Never run with `VALORANTAPP_ENV=Production` or prod secrets from a dev machine.
 1. Start the bot. Expect `ShameBotDevelop is connected!` and `Registered global commands: ...` in `logs.txt`
    (next to the binary), then `Poll tick finished in ...` one minute later and every ~30 s.
 2. `/devdeletematch` (bot owner only, dev only) forgets your latest stored match in SQLite (and SQL Server if enabled); the
