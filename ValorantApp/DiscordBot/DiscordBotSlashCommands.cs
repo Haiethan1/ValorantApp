@@ -33,6 +33,7 @@ namespace ValorantApp.DiscordBot
         [SlashCommand("mmr", "Get user's Valorant MMR")]
         public async Task SlashGetMMROfDiscordUser()
         {
+            await DeferAsync(); // calls HenrikDev, can take longer than Discord's 3 second limit (#198)
             SocketUser user = ((SocketSlashCommand)Context.Interaction).Data.Options.FirstOrDefault()?.Value as SocketUser ?? Context.User;
 
             MmrCommandResult result = _mmrCommands.GetMmr(user.Id, user.Username, Context.Channel.Id);
@@ -66,6 +67,7 @@ namespace ValorantApp.DiscordBot
         [SlashCommand("addme", "Add your Valorant account to the bot")]
         public async Task AddUser()
         {
+            await DeferAsync(); // calls HenrikDev and may wait for a poll tick (#198)
             IReadOnlyCollection<SocketSlashCommandDataOption> slashCommandOptions = ((SocketSlashCommand)Context.Interaction).Data.Options;
             string username = (string)slashCommandOptions.FirstOrDefault();
             string tagname = (string)slashCommandOptions.ElementAtOrDefault(1);
@@ -76,6 +78,7 @@ namespace ValorantApp.DiscordBot
         [SlashCommand("addchannel", "Add this channel to shamebot's send messages for you")]
         public async Task AddChannel()
         {
+            await DeferAsync();
             SocketUser user = Context.User;
 
             await RespondAsync(_linkCommands.AddChannel(user.Id, user.Username, Context.Channel.Id));
@@ -84,6 +87,7 @@ namespace ValorantApp.DiscordBot
         [SlashCommand("deletechannel", "Delete this channel to shamebot's send messages for you. This will delete shamebot's link to your account if this is the only channel it is linked to.")]
         public async Task DeleteChannel()
         {
+            await DeferAsync();
             SocketUser user = Context.User;
 
             await RespondAsync(_linkCommands.RemoveChannel(user.Id, user.Username, Context.Channel.Id));
@@ -92,6 +96,7 @@ namespace ValorantApp.DiscordBot
         [SlashCommand("deleteuser", "Delete a discord user from shamebot (Admins only)")]
         public async Task DeleteUser()
         {
+            await DeferAsync();
             SocketUser? user = ((SocketSlashCommand)Context.Interaction).Data.Options.FirstOrDefault()?.Value as SocketUser;
             if (user == null)
             {
@@ -109,6 +114,7 @@ namespace ValorantApp.DiscordBot
         [SlashCommand("devdeletematch", "DEV ONLY: forget your latest stored match so it is re-posted on the next poll")]
         public async Task DevDeleteLastMatch()
         {
+            await DeferAsync(); // the owner check below is a Discord request (#198)
             if (!Debugger.IsAttached)
             {
                 await RespondErrorAsync("This command is only available on the dev bot.");
@@ -379,6 +385,10 @@ namespace ValorantApp.DiscordBot
 
             return true;
         }
+
+        // Commands that deferred must reply with a follow-up, so every reply in this module goes through here.
+        protected override Task RespondAsync(string? text = null, Embed[]? embeds = null, bool isTTS = false, bool ephemeral = false, AllowedMentions? allowedMentions = null, RequestOptions? options = null, MessageComponent? components = null, Embed? embed = null, PollProperties? poll = null) =>
+            InteractionReplies.SendAsync(Context.Interaction, text, embed, components);
 
         private async Task RespondErrorAsync(string message)
         {
