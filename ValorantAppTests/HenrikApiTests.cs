@@ -395,6 +395,77 @@ namespace ValorantAppTests
 
         #endregion
 
+        #region v1 Mmr History
+
+        private string MmrHistoryEndpoint => $"https://api.henrikdev.xyz/valorant/v1/by-puuid/mmr-history/{_affinity}/{_puuid}";
+
+        [TestMethod]
+        public void MmrHistoryTest_RequestsExpectedEndpoint()
+        {
+            Uri? requested = null;
+            _handlerMock
+                .Protected()
+                .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+                .Callback<HttpRequestMessage, CancellationToken>((req, _) => requested = req.RequestUri)
+                .ReturnsAsync(new HttpResponseMessage { StatusCode = HttpStatusCode.OK, Content = new StringContent(V1MmrHistoryMock) });
+            HenrikApi api = CreateHenrikApi();
+
+            api.MmrHistory()!.Wait();
+
+            Assert.AreEqual(new Uri(MmrHistoryEndpoint), requested);
+        }
+
+        [TestMethod]
+        public void MmrHistoryTest_Success()
+        {
+            SetEndpoint(MmrHistoryEndpoint, V1MmrHistoryMock);
+            HenrikApi api = CreateHenrikApi();
+
+            var result = api.MmrHistory()!.Result;
+
+            Assert.IsNotNull(result);
+            Assert.IsNotNull(result.Data);
+            Assert.AreEqual(2, result.Data.Count);
+
+            MmrHistoryJson first = result.Data[0];
+            Assert.AreEqual(22, first.Currenttier);
+            Assert.AreEqual("Ascendant 2", first.Currenttierpatched);
+            Assert.AreEqual("bbbbbbbb-0000-4000-8000-000000000511", first.Match_id);
+            Assert.AreEqual("Lotus", first.Map?.Name);
+            Assert.AreEqual(50, first.Ranking_in_tier);
+            Assert.AreEqual(18, first.Mmr_change_to_last_game);
+            Assert.AreEqual(1750, first.Elo);
+            Assert.AreEqual(1699144485L, first.Date_raw);
+            Assert.IsNotNull(first.Images);
+            Assert.IsNotNull(first.Images.Small);
+        }
+
+        [TestMethod]
+        [DataRow(HttpStatusCode.NotFound)]
+        [DataRow(HttpStatusCode.InternalServerError)]
+        public void MmrHistoryTest_NonSuccessStatus_ReturnsNull(HttpStatusCode status)
+        {
+            SetEndpointStatus(MmrHistoryEndpoint, status, "{\"status\":" + (int)status + ",\"errors\":[{\"code\":0,\"message\":\"nope\",\"status\":" + (int)status + ",\"details\":null}]}");
+            HenrikApi api = CreateHenrikApi();
+
+            var result = api.MmrHistory()!.Result;
+
+            Assert.IsNull(result);
+        }
+
+        [TestMethod]
+        public void MmrHistoryTest_MalformedJson_ReturnsNull()
+        {
+            SetEndpoint(MmrHistoryEndpoint, "{ this is not json");
+            HenrikApi api = CreateHenrikApi();
+
+            var result = api.MmrHistory()!.Result;
+
+            Assert.IsNull(result);
+        }
+
+        #endregion
+
         #endregion
 
         #region Api responses
@@ -426,6 +497,7 @@ namespace ValorantAppTests
         #region v2 Mmr
 
         private readonly string V2MmrMock = File.ReadAllText("../../.././MockJsonResponse/MmrV2.json");
+        private readonly string V1MmrHistoryMock = File.ReadAllText("../../.././MockJsonResponse/MmrHistory.json");
 
         #endregion
 
