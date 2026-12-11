@@ -44,6 +44,16 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public void From_TrimsValues()
+        {
+            // A CRLF env file sourced by the nohup fallback leaves a trailing \r on every value.
+            AppConfig config = AppConfig.From(Config((AppConfig.BotTokenKey, "bot\r"), (AppConfig.HenrikKeyKey, " henrik ")), production: true, testMode: false);
+
+            Assert.AreEqual("bot", config.BotToken);
+            Assert.AreEqual("henrik", config.HenrikApiKey);
+        }
+
+        [TestMethod]
         public void From_SqliteDefaultsInCode()
         {
             AppConfig config = AppConfig.From(Config((AppConfig.BotTokenKey, "a"), (AppConfig.HenrikKeyKey, "b")), production: false, testMode: false);

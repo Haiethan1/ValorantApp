@@ -36,8 +36,9 @@ Background: `docs/hosting.md`.
    `enabled` → `sudo systemctl stop valorantapp`. Anything else (unit not installed yet) → `pkill -f ./ValorantApp`.
    Either way, `pgrep -af ValorantApp` should then print nothing.
 5. **Copy files** (user runs, from the publish folder). **No config file may be copied**: first check
-   `ls *.config` in the publish folder prints nothing (the build no longer produces `ValorantApp.dll.config`; if one
-   appears, stop and ask). Then:
+   `ls *.config` in the publish folder prints nothing. The build no longer produces `ValorantApp.dll.config`, but `dotnet publish`
+   doesn't clean the folder, so the first publish after #141 may still hold the old build's copy (with real tokens): delete
+   that one stale file (`rm ValorantApp.dll.config`) or the whole publish folder. Any other `*.config`: stop and ask. Then:
    code-only change → `scp -r ValorantApp* <pi-host>:<app-dir>`;
    dependency/runtime/content changes → `scp -r * <pi-host>:<app-dir>`.
 6. **Migrations** (only if the release includes new `db/sqlite/` scripts): copy them to

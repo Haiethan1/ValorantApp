@@ -39,7 +39,7 @@ These steps are how it was installed; repeat them only to reinstall or change th
 1. Stop the nohup instance: `pkill -f ./ValorantApp`, then `pgrep -af ValorantApp` prints nothing. (Two instances would double-post.)
 2. On the Pi: create `<env-file>` (e.g. `/etc/valorantapp/env`) on the **root filesystem** with `chmod 600` from
    `deploy/valorantapp.env.example` (no `export`, quotes, or spaces around `=`).
-3. On the dev PC: `sed -e 's|<pi-user>|...|' -e 's|<app-dir>|...|' deploy/valorantapp.service > valorantapp.service`, then `scp` it to the Pi.
+3. On the dev PC: `sed -e 's|<pi-user>|...|g' -e 's|<app-dir>|...|g' -e 's|<env-file>|...|g' deploy/valorantapp.service > valorantapp.service`, then `scp` it to the Pi.
    The unit sets `EnvironmentFile=<env-file>` and `Environment=VALORANTAPP_ENV=Production`.
 4. On the Pi: `sudo cp valorantapp.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now valorantapp`.
    (Any edit to `valorantapp.service` requires `sudo systemctl daemon-reload`.)

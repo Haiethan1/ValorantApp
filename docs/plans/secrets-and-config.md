@@ -1,6 +1,6 @@
 # Plan: secrets & configuration redesign
 
-**Status:** design approved by the owner 2026-12-10, not started. Tracked in [issue #141](https://github.com/Haiethan1/ValorantApp/issues/141).
+**Status:** design approved by the owner 2026-12-10; code implemented on branch `VAL-141`, pending the owner's rollout steps. Tracked in [issue #141](https://github.com/Haiethan1/ValorantApp/issues/141).
 Reviewed 2026-12-10 by an Opus agent and a Gemini agent; their findings are folded in below. The follow-up
 that deletes `App.config` and the old secret copies is tracked separately (see "Follow-up").
 
@@ -27,7 +27,7 @@ Replace `System.Configuration.ConfigurationManager` + `App.config` with `Microso
 No `appsettings.json`: the only non-secret values are two defaults, and a loose JSON file would need copying
 on code-only deploys. Add one later if non-secret values grow.
 
-- Prod source: a `chmod 600` systemd `EnvironmentFile` on the **root filesystem** (not the automounted drive),
+- Prod source: a `chmod 600` systemd `EnvironmentFile`, owned by the app user (systemd reads it as root; the nohup fallback sources it as the app user), on the **root filesystem** (not the automounted drive),
   e.g. `/etc/valorantapp/env`. Kubernetes later supplies the same variables from a Secret via `envFrom` (#177).
   EnvironmentFile lines have no `export`, quotes or spaces around `=`.
 - Keys: `Discord:BotToken`, `Henrik:ApiKey`, `ConnectionStrings:Sqlite` (env form `VALORANTAPP_Discord__BotToken`).
@@ -73,10 +73,9 @@ test-mode variable (including `TESTMODE` itself) makes startup **refuse**, not g
 - `RealDiscordSmokeTests` keeps its own `VALORANTAPP_SMOKE_BOT_TOKEN`. Reading user-secrets from the test
   assembly would break the rule that tests never read secrets (`docs/testing.md`).
 - Remove `using System.Configuration;` from `HenrikApiTests.cs:5`; drop the package from `ValorantApp.csproj`.
-- Update `DbSettingsTests.AppConfig_IsNotCopiedIntoTestOutput` and the test csproj comment (they would pass
-  without testing anything). Explain in the PR description, since the weakening guard will flag it.
-- Regenerate `tools/digest/log_sites.json` if the `Program.cs:210` log line changes; add `json` to the
-  `APP` regex in `tools/agent/verify.py:42`.
+- `DbSettingsTests.AppConfig_IsNotCopiedIntoTestOutput` would pass without testing anything, so the test csproj no longer
+  excludes `.dll.config` from the app's related files: the test now fails if the app build ever produces one again.
+- `log_sites.json` needed no regeneration (the log template is unchanged); no `json` regex change in `verify.py`, since there is no appsettings file.
 - Docs: `AGENTS.md`, `README.md`, `docs/hosting.md`, `docs/testing.md`, `.claude/skills/deploy-pi`.
 - Confirm `valdigest` doesn't read App.config (the reviews found it uses its own token file).
 

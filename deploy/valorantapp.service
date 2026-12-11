@@ -1,4 +1,4 @@
-# systemd unit for the production bot on the Raspberry Pi. TEMPLATE: replace <pi-user> and <app-dir>
+# systemd unit for the production bot on the Raspberry Pi. TEMPLATE: replace <pi-user>, <app-dir> and <env-file>
 # (values are in docs/hosting.local.md on the owner's machine; never commit them here).
 # Install steps: docs/hosting.md#run-under-systemd-optional.
 [Unit]
@@ -10,8 +10,6 @@ After=network-online.target
 # Give up after 5 failed starts in 10 minutes instead of flapping forever (and re-logging into Discord each time).
 StartLimitIntervalSec=600
 StartLimitBurst=5
-# Secrets come from this file (chmod 600, owned by root, on the ROOT filesystem, not the automounted app drive, so it exists
-# before the drive appears). Template: deploy/valorantapp.env.example. "-" is deliberately NOT used: a missing file must fail the start loudly.
 
 [Service]
 Type=simple
@@ -19,6 +17,9 @@ User=<pi-user>
 # logs.txt, apilogs.txt and myDatabase.db are all relative to the working directory.
 # "-": don't fail if the drive isn't mounted yet; each command still chdirs here when it starts.
 WorkingDirectory=-<app-dir>
+# Secrets: <env-file> (chmod 600, owned by <pi-user> so the nohup fallback can source it too) lives on the ROOT filesystem,
+# not the automounted app drive, so it exists before the drive appears. Template: deploy/valorantapp.env.example.
+# No "-" prefix on purpose: a missing file must fail the start loudly.
 EnvironmentFile=<env-file>
 # Set here, not only in the env file, so a secrets file without it can never start the prod bot as Development
 # (and register /devdeletematch on prod).

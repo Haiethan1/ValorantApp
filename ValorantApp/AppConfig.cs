@@ -50,19 +50,25 @@ namespace ValorantApp
         {
             bool production = IsProductionEnv(Environment.GetEnvironmentVariable(EnvVar));
             ConfigurationBuilder builder = new();
-            if (!production)
+            if (!options.TestMode)
             {
-                builder.AddUserSecrets(typeof(AppConfig).Assembly, optional: true);
+                // Test mode never reads secrets (it needs none), so a malformed secrets file can't break replay or E2E runs.
+                if (!production)
+                {
+                    builder.AddUserSecrets(typeof(AppConfig).Assembly, optional: true);
+                }
+
+                builder.AddEnvironmentVariables(Prefix);
             }
 
-            builder.AddEnvironmentVariables(Prefix);
             return Current = From(builder.Build(), production, options.TestMode);
         }
 
         /// <summary>Test mode needs no secrets (it never logs into Discord or calls HenrikDev). Otherwise missing or blank keys throw, naming the keys and never values.</summary>
         public static AppConfig From(IConfiguration config, bool production, bool testMode)
         {
-            string? Get(string key) => string.IsNullOrWhiteSpace(config[key]) ? null : config[key];
+            // Trimmed: a CRLF env file sourced by the nohup fallback would otherwise leave a \r in the token.
+            string? Get(string key) => string.IsNullOrWhiteSpace(config[key]) ? null : config[key]!.Trim();
 
             AppConfig result = new()
             {
