@@ -9,11 +9,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Keeps App.config out of the build output: it would be copied to ValorantApp.dll.config and ship secrets. Nothing reads it any more; the follow-up issue (#212) deletes the file. -->
-    <None Remove="App.config" />
-  </ItemGroup>
-
-  <ItemGroup>
     <InternalsVisibleTo Include="ValorantAppTests" />
   </ItemGroup>
 

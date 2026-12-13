@@ -61,8 +61,8 @@ docs/                        project knowledge for humans and agents
   `VALORANTAPP_Henrik__ApiKey`) from a `chmod 600` systemd `EnvironmentFile`. With no secrets set,
   `dotnet run` refuses to start (logs missing key names, never values). In `Production`, any
   `VALORANTAPP_TESTMODE`-family variable also refuses startup. **Never commit real values, and never
-  print them.** (`ValorantApp/App.config` is unused by code and slated for deletion in #212; don't
-  open it or any `*.dll.config`.)
+  print them.** (`App.config` was removed in #212; old copies in build output or release backups may hold
+  secrets, so don't open any `*.dll.config`.)
 - **Enums are persisted as integers** (e.g. `Agents` → `MatchPlayers.agent TINYINT`, `TeamEnum`,
   `EventTypeEnum`). **Only append new members at the end, before nothing else. Never reorder,
   insert, or delete.** (`Maps` and `Modes` are stored as text, but keep the same discipline.)
