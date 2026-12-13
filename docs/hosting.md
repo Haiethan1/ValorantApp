@@ -14,7 +14,7 @@ to paste the output, or tell them where to save the files. Work on copies, never
 | Machine | Placeholder | Role |
 |---|---|---|
 | Dev PC (Windows 11, Git Bash) | n/a | Development, builds, publish. Keeps backups in `<backup-dir>` and logs in `<logs-dir>` |
-| Raspberry Pi 4 (4 GB), headless | `<pi-host>` | **Production bot.** App runs from `<app-dir>` on an external drive |
+| Raspberry Pi 4B (2 GB), headless | `<pi-host>` | **Production bot.** App runs from `<app-dir>` on an external drive |
 | UGREEN NAS (UGOS) | `<nas-host>` | SQL Server 2022 (`mcr.microsoft.com/mssql/server:2022-latest`): two standalone Docker containers (dev `<sql-dev-container>`:`<sql-dev-port>`, prod `<sql-prod-container>`:`<sql-prod-port>`), managed in the UGOS Docker UI. No compose file. Volume mappings aren't recorded. Unused by the bot since #175 (`SqlServerEnabled` defaults to `false`) |
 
 ### How the bot runs on the Pi
