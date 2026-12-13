@@ -6,7 +6,6 @@ namespace ValorantApp.GenericExtensions
 {
     public static class SqlExtensions
     {
-        //private static readonly string connectionString = ConfigurationManager.ConnectionStrings[Debugger.IsAttached ? "DatabaseDev" : "DatabaseProd"].ConnectionString;
         //private static List<(string query, Dictionary<string, object> parameters, long executionTimeMs, byte retryCount, bool success, long timestamp)> queryLogBuffer = new();
 
         /// <summary>
