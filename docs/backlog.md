@@ -4,9 +4,11 @@ Found during the Nov 2026 repo audit. Feature requests live in GitHub issues (`g
 This file covers code-level debt. When an item gets an issue, link it and remove it here.
 
 ## Next up (planned)
-- [ ] **Secrets & config redesign:** move secrets out of `App.config` into user-secrets (dev) and a
-  prod secrets file outside the deploy dir, and replace `Debugger.IsAttached` with `VALORANTAPP_ENV`.
-  Full plan: [plans/secrets-and-config.md](plans/secrets-and-config.md). Issue: #141.
+- [ ] **Secrets & config redesign (#141):** in progress on branch `VAL-141` (code done, not yet deployed): secrets move out of
+  `App.config` into `dotnet user-secrets` (dev) and a prod `EnvironmentFile`, and `VALORANTAPP_ENV` replaces `Debugger.IsAttached`.
+  Plan: [plans/secrets-and-config.md](plans/secrets-and-config.md).
+- [ ] **Secrets follow-up (#212):** delete `App.config`, old `ValorantApp.dll.config` copies, and `ConfigurationManager`.
+  Plan: [plans/secrets-and-config.md](plans/secrets-and-config.md).
 - [ ] **Validation, remaining pieces.** Done: skill `verify` + `tools/agent/verify.py` (build, tests, test-weakening guard,
   synthetic replay, verdict block) and a Stop hook running the quick tier. Still open:
   - Seeding a local dev DB (owner's test user + channel mapping) without touching prod.
@@ -32,7 +34,7 @@ This file covers code-level debt. When an item gets an issue, link it and remove
 - Embed pagination for reports with >20 items (TODO in `BaseValorantProgram.cs`).
 
 ## Tech debt
-- Secrets in `App.config` and `Debugger.IsAttached` env selection: see "Next up".
+- Secrets cleanup follow-up (#212): see "Next up".
 - Sync-over-async (`.Result`, `.GetAwaiter().GetResult()`) in `HenrikApi.cs`, `SqlExtensions.cs`,
   `BaseValorantProgram.cs`, `Program.cs`.
 - Rate limiting is passive (logs only). No backoff on 429.

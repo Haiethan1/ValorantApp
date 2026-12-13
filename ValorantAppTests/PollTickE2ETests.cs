@@ -178,26 +178,41 @@ namespace ValorantAppTests
             }
         }
 
+        // #193: one failing send must not drop the other channels' recaps, and the failure is logged with match and channel.
         [TestMethod]
-        public async Task PollTick_SendFails_TickLineSaysAborted()
+        public async Task PollTick_OneChannelSendFails_OtherChannelStillPosts()
         {
+            const ulong SecondChannelId = 987654322UL;
             var (fixtureJson, matchId, _) = LoadRewrittenFixture(DateTime.UtcNow.AddMinutes(-30));
             try
             {
                 SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
-                var failing = new Mock<IDiscordNotifier>();
-                failing.Setup(x => x.SendEmbedAsync(It.IsAny<ulong>(), It.IsAny<string?>(), It.IsAny<EmbedBuilder>()))
-                    .ThrowsAsync(new InvalidOperationException("send failed"));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, SecondChannelId));
+                var sentTo = new List<ulong>();
+                int calls = 0;
+                var flaky = new Mock<IDiscordNotifier>();
+                flaky.Setup(x => x.SendEmbedAsync(It.IsAny<ulong>(), It.IsAny<string?>(), It.IsAny<EmbedBuilder>()))
+                    .Returns<ulong, string?, EmbedBuilder>((channelId, _, _) =>
+                    {
+                        // The first attempt fails, whichever channel it is for.
+                        if (calls++ == 0) throw new InvalidOperationException("send failed");
+                        sentTo.Add(channelId);
+                        return Task.CompletedTask;
+                    });
                 var logger = new ListLogger<BaseValorantProgram>();
-                var (program, _, _) = CreateProgram(fixtureJson, logger: logger, sendThrough: failing.Object);
+                var (program, _, _) = CreateProgram(fixtureJson, logger: logger, sendThrough: flaky.Object);
 
-                await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => program.RunPollTickAsync());
+                await program.RunPollTickAsync();
 
-                StringAssert.EndsWith(logger.Lines.Single(l => l.StartsWith("Poll tick finished")), "failed. Aborted.");
+                Assert.AreEqual(2, calls, "Both channels must be attempted");
+                Assert.AreEqual(1, sentTo.Count, "The channel after the failing one must still post");
+                Assert.IsTrue(logger.Lines.Any(l => l.Contains($"match id {matchId}") && l.Contains("to channel") && l.Contains("send failed")), "The failure must be logged with match and channel");
+                StringAssert.EndsWith(logger.Lines.Single(l => l.StartsWith("Poll tick finished")), "failed.");
             }
             finally
             {
                 DevToolsExtension.DeleteMatchEverywhere(matchId);
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(EthanPuuid, SecondChannelId));
                 CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
             }
         }

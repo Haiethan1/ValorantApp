@@ -20,11 +20,12 @@ so treat prod data and deploys with care.
 ```bash
 dotnet build                      # from repo root (ValorantApp.sln)
 dotnet test                       # MSTest + Moq; some tests are [Ignore]d on purpose (see docs/testing.md)
-dotnet run --project ValorantApp  # needs a filled-in App.config (see Secrets); connects to Discord!
+dotnet run --project ValorantApp  # uses Development env + dotnet user-secrets; connects to Discord!
 dotnet publish ValorantApp -p:PublishProfile=FolderProfile   # linux-arm64 self-contained build for the Pi
 ```
-Running the app logs into Discord with a real bot token and starts polling. Never run it with the
-**prod** token from a dev machine (two instances would double-post). Dev vs prod selection is explained below.
+Running the app logs into Discord with a real bot token and starts polling. `Development` is the default
+(`VALORANTAPP_ENV=Production` selects prod); never run with prod secrets or `VALORANTAPP_ENV=Production`
+from a dev machine (two instances would double-post). Dev vs prod selection is explained below.
 
 ## Layout
 ```
@@ -51,13 +52,17 @@ docs/                        project knowledge for humans and agents
   gitignored and exists only on the owner's machine. `docs/hosting.md` uses `<placeholders>` for them.
   Never copy those values into committed files (public repo). Cloud agents won't have the file and
   don't need it.
-- **Dev vs prod is `Debugger.IsAttached`.** With a debugger attached: `DevelopBotToken` (and
-  `DatabaseDev` if SQL Server is enabled). Without one (including `dotnet run`): `BotToken` (and
-  `DatabaseProd` if SQL Server is enabled). There is no env-var switch yet.
-- **Secrets live in `ValorantApp/App.config`, which is committed with blank values** and marked
-  `git update-index --assume-unchanged` locally so real values aren't committed. **Never commit
-  real values, and never print them.** If you must edit App.config structure, coordinate with the user.
-  Moving to a proper secrets mechanism is planned (backlog).
+- **Dev vs prod is `VALORANTAPP_ENV`.** Defaults to `Development` when unset; `VALORANTAPP_ENV=Production`
+  selects prod. (`Debugger.IsAttached` is only used by the poll watchdog in `BaseValorantProgram` so
+  breakpoints don't trigger a restart.)
+- **Secrets live outside the repo.** Dev uses `dotnet user-secrets` (keys `Discord:BotToken`,
+  `Henrik:ApiKey`, optional `ConnectionStrings:Sqlite`, loaded only in `Development`). Prod uses
+  `VALORANTAPP_`-prefixed environment variables (`VALORANTAPP_Discord__BotToken`,
+  `VALORANTAPP_Henrik__ApiKey`) from a `chmod 600` systemd `EnvironmentFile`. With no secrets set,
+  `dotnet run` refuses to start (logs missing key names, never values). In `Production`, any
+  `VALORANTAPP_TESTMODE`-family variable also refuses startup. **Never commit real values, and never
+  print them.** (`ValorantApp/App.config` is unused by code and slated for deletion in #212; don't
+  open it or any `*.dll.config`.)
 - **Enums are persisted as integers** (e.g. `Agents` → `MatchPlayers.agent TINYINT`, `TeamEnum`,
   `EventTypeEnum`). **Only append new members at the end, before nothing else. Never reorder,
   insert, or delete.** (`Maps` and `Modes` are stored as text, but keep the same discipline.)
@@ -107,10 +112,11 @@ These keep autonomous work honest. A passing check only means the outputs matche
 - New agent / map / game mode / episode-act → skill `update-game-content` (`.claude/skills/`).
 - Deploying to the Pi → skill `deploy-pi` (user-triggered only, never deploy on your own).
 - Validating a change: build, `dotnet test`, then (for behavior changes) run against the **dev** bot/Discord server
-  with a debugger attached (see docs/hosting.md#development). How tests are organized, the safety rules (tests can
+  (`Development` is the default; attach a debugger if pausing at breakpoints so the poll watchdog doesn't restart)
+  (see docs/hosting.md#development). How tests are organized, the safety rules (tests can
   never reach SQL Server or prod), and how to write them: [docs/testing.md](docs/testing.md).
 - Refactors and other changes that shouldn't alter output: run the old-vs-new replay (`tools/replay/replay.py`, see
   docs/testing.md) with a DB copy the owner provides, and report whether it's IDENTICAL.
-- Re-triggering a recap on the dev bot: the dev-only slash command `/devdeletematch` (registered only with a
-  debugger attached, bot-owner only) deletes your latest stored match from SQLite (and SQL Server
+- Re-triggering a recap on the dev bot: the dev-only slash command `/devdeletematch` (registered only in
+  `Development`, bot-owner only) deletes your latest stored match from SQLite (and SQL Server
   if enabled) so the poller re-posts it on the next tick. Logic lives in `Database/Extensions/DevToolsExtension.cs`.

@@ -11,7 +11,7 @@ When HenrikDev returns a value the code doesn't know, it falls back to `Unknown`
 
 ## 0. Find what's missing
 - Compare against a current source of truth: HenrikDev content endpoint
-  (`GET https://api.henrikdev.xyz/valorant/v1/content`, needs the `HenrikToken` header; ask the user to run
+  (`GET https://api.henrikdev.xyz/valorant/v1/content`, needs the `Henrik:ApiKey` in the `Authorization` header; ask the user to run
   it, don't read the token yourself) or https://valorant-api.com/v1/agents, /v1/maps, /v1/gamemodes (no key).
 - Or search prod logs/DB for `Unknown` values.
 - Make a list (new agents, maps, modes, latest act dates). In an interactive session, confirm it with the user before

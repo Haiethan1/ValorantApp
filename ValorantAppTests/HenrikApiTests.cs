@@ -2,7 +2,6 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Moq.Protected;
 using System;
-using System.Configuration;
 using System.Net;
 using System.Reflection;
 using System.Text.RegularExpressions;

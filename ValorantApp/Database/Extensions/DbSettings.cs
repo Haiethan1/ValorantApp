@@ -1,10 +1,7 @@
-using System.Configuration;
-using System.Diagnostics;
-
 namespace ValorantApp.Database.Extensions
 {
     /// <summary>
-    /// Connection settings for the DAO classes. Defaults come from App.config exactly as before
+    /// Connection settings for the DAO classes. The SQLite default comes from AppConfig
     /// (read lazily on first use), but can be overridden, e.g. by tests.
     /// </summary>
     public static class DbSettings
@@ -15,7 +12,7 @@ namespace ValorantApp.Database.Extensions
         /// <summary>SQLite connection string (source of truth for reads).</summary>
         public static string Sqlite
         {
-            get => _sqlite ??= ConfigurationManager.ConnectionStrings["Database"].ConnectionString;
+            get => _sqlite ??= AppConfig.Current.Sqlite;
             set => _sqlite = value;
         }
 
@@ -33,7 +30,8 @@ namespace ValorantApp.Database.Extensions
                     throw new InvalidOperationException("SQL Server access is disabled (DbSettings.SqlServerEnabled = false); the caller must check SqlServerEnabled before using the connection string.");
                 }
 
-                return _sqlServer ??= ConfigurationManager.ConnectionStrings[Debugger.IsAttached ? "DatabaseDev" : "DatabaseProd"].ConnectionString;
+                // No configured source any more (#175, #195): only tests set it, through SqlServerContainer.
+                return _sqlServer ?? throw new InvalidOperationException("SQL Server connection string is not set.");
             }
             set => _sqlServer = value;
         }

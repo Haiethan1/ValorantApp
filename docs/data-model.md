@@ -4,7 +4,7 @@
 | | SQLite | SQL Server |
 |---|---|---|
 | Where | `myDatabase.db` in the app's working dir (Pi: `<app-dir>`) | Docker on the NAS (`<nas-host>`), DB `Valorant`. Separate dev and prod containers (see docs/hosting.md) |
-| Connection | `ConnectionStrings["Database"]` | `ConnectionStrings["DatabaseDev" \| "DatabaseProd"]` by `Debugger.IsAttached` (`Database/Extensions/BaseTable.cs`) |
+| Connection | `ConnectionStrings:Sqlite` (defaults to `myDatabase.db`) | Removed in #141 (SQL Server disabled by default) |
 | Role | **Only active database.** Source of truth for all reads and writes. | **Disabled by default** (`DbSettings.SqlServerEnabled = false`). Code and `db/sqlserver/` scripts remain for a later cleanup; still exercised by the `SqlServer` tests via `SqlServerContainer`. |
 | Schema created by | App at startup (`CREATE TABLE IF NOT EXISTS`) + manual scripts in `db/sqlite/` | Manual: `db/sqlserver/2024-11_schema.sql`. No auto-creation. |
 | Backups | Manual copy to the dev PC (`<backup-dir>/DB/`) | **None** |

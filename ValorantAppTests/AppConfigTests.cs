@@ -1,0 +1,105 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System;
+using System.Linq;
+using ValorantApp;
+
+namespace ValorantAppTests
+{
+    /// <summary>Secrets and environment selection (issue #141). Only fake values; the one env var test cleans up after itself.</summary>
+    [TestClass]
+    public class AppConfigTests
+    {
+        private static IConfiguration Config(params (string Key, string? Value)[] values) =>
+            new ConfigurationBuilder().AddInMemoryCollection(values.ToDictionary(v => v.Key, v => v.Value)).Build();
+
+        [DataTestMethod]
+        [DataRow(null, false)]
+        [DataRow("", false)]
+        [DataRow("  ", false)]
+        [DataRow("Development", false)]
+        [DataRow("development", false)]
+        [DataRow("Production", true)]
+        [DataRow("production", true)]
+        public void Environment_DefaultsToDevelopment(string? value, bool expectedProduction)
+        {
+            Assert.AreEqual(expectedProduction, AppConfig.IsProductionEnv(value));
+        }
+
+        [TestMethod]
+        public void Environment_UnknownValueThrows()
+        {
+            Assert.ThrowsException<InvalidOperationException>(() => AppConfig.IsProductionEnv("Staging"));
+        }
+
+        [TestMethod]
+        public void From_ReadsKeys()
+        {
+            AppConfig config = AppConfig.From(Config((AppConfig.BotTokenKey, "bot"), (AppConfig.HenrikKeyKey, "henrik"), (AppConfig.SqliteKey, "Data Source=x.db;")), production: true, testMode: false);
+
+            Assert.IsTrue(config.IsProduction);
+            Assert.AreEqual("bot", config.BotToken);
+            Assert.AreEqual("henrik", config.HenrikApiKey);
+            Assert.AreEqual("Data Source=x.db;", config.Sqlite);
+        }
+
+        [TestMethod]
+        public void From_TrimsValues()
+        {
+            // A CRLF env file sourced by the nohup fallback leaves a trailing \r on every value.
+            AppConfig config = AppConfig.From(Config((AppConfig.BotTokenKey, "bot\r"), (AppConfig.HenrikKeyKey, " henrik ")), production: true, testMode: false);
+
+            Assert.AreEqual("bot", config.BotToken);
+            Assert.AreEqual("henrik", config.HenrikApiKey);
+        }
+
+        [TestMethod]
+        public void From_SqliteDefaultsInCode()
+        {
+            AppConfig config = AppConfig.From(Config((AppConfig.BotTokenKey, "a"), (AppConfig.HenrikKeyKey, "b")), production: false, testMode: false);
+
+            Assert.AreEqual(AppConfig.DefaultSqlite, config.Sqlite);
+        }
+
+        [DataTestMethod]
+        [DataRow(null)]
+        [DataRow("")]
+        [DataRow("   ")]
+        public void From_MissingOrBlankKey_ThrowsNamingKeysButNoValues(string? blank)
+        {
+            InvalidOperationException ex = Assert.ThrowsException<InvalidOperationException>(() =>
+                AppConfig.From(Config((AppConfig.BotTokenKey, "super-secret-value"), (AppConfig.HenrikKeyKey, blank)), production: true, testMode: false));
+
+            StringAssert.Contains(ex.Message, AppConfig.HenrikKeyKey);
+            Assert.IsFalse(ex.Message.Contains(AppConfig.BotTokenKey), "a present key must not be reported as missing");
+            Assert.IsFalse(ex.Message.Contains("super-secret-value"), "values must never appear in the message");
+        }
+
+        [TestMethod]
+        public void From_TestModeNeedsNoSecrets()
+        {
+            AppConfig config = AppConfig.From(Config(), production: false, testMode: true);
+
+            Assert.IsNull(config.BotToken);
+            Assert.IsNull(config.HenrikApiKey);
+        }
+
+        [TestMethod]
+        public void EnvironmentVariable_MapsToKey()
+        {
+            // VALORANTAPP_Discord__BotToken is how the systemd EnvironmentFile (and later a Kubernetes Secret) sets Discord:BotToken.
+            const string name = AppConfig.Prefix + "Discord__BotToken";
+            Environment.SetEnvironmentVariable(name, "fake-token");
+            try
+            {
+                IConfiguration config = new ConfigurationBuilder().AddEnvironmentVariables(AppConfig.Prefix).Build();
+
+                Assert.AreEqual("fake-token", config[AppConfig.BotTokenKey]);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(name, null);
+            }
+        }
+    }
+}

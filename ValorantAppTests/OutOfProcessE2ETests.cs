@@ -248,6 +248,8 @@ namespace ValorantAppTests
                     RedirectStandardError = true,
                     CreateNoWindow = true
                 };
+                // Don't inherit a production selector from the shell running the tests: Production refuses test mode.
+                psi.EnvironmentVariables.Remove(AppConfig.EnvVar);
                 psi.EnvironmentVariables[AppOptions.TestModeVar] = "1";
                 psi.EnvironmentVariables[AppOptions.HenrikUrlVar] = henrikUrl;
                 psi.EnvironmentVariables[AppOptions.SqlitePathVar] = sqlitePath;
