@@ -19,13 +19,14 @@ Requirements: .NET 8 SDK, a Discord bot token (separate **dev** bot recommended)
 
 ```bash
 git clone git@github.com:Haiethan1/ValorantApp.git && cd ValorantApp
-git update-index --assume-unchanged ValorantApp/App.config   # keep your secrets out of git
-# fill in ValorantApp/App.config: DevelopBotToken, HenrikToken (and BotToken if needed)
+dotnet user-secrets set "Discord:BotToken" "<your-dev-bot-token>" --project ValorantApp
+dotnet user-secrets set "Henrik:ApiKey" "<your-henrik-api-key>" --project ValorantApp
 dotnet build
 dotnet test
+dotnet run --project ValorantApp
 ```
-Run from Visual Studio/Rider **with the debugger attached**. That selects the dev bot token and dev
-database. Running without a debugger (including `dotnet run`) uses the **production** settings.
+`VALORANTAPP_ENV` defaults to `Development` when unset (using `dotnet user-secrets`); `VALORANTAPP_ENV=Production`
+selects prod via `VALORANTAPP_`-prefixed environment variables. With no secrets set, `dotnet run` refuses to start.
 The SQLite database (`myDatabase.db`) is created automatically in the working directory.
 
 ## How it works

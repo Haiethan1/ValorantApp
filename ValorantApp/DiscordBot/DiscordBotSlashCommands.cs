@@ -108,14 +108,14 @@ namespace ValorantApp.DiscordBot
         }
 
         /// <summary>
-        /// DEV ONLY. Registered in Program.ReadyAsync only when a debugger is attached (dev bot), and guarded again here.
+        /// DEV ONLY. Registered in Program.ReadyAsync only outside Production (dev bot), and guarded again here.
         /// Forgets your latest stored match (SQLite + SQL Server) so the poller re-fetches and re-posts it.
         /// </summary>
         [SlashCommand("devdeletematch", "DEV ONLY: forget your latest stored match so it is re-posted on the next poll")]
         public async Task DevDeleteLastMatch()
         {
             await DeferAsync(); // the owner check below is a Discord request (#198)
-            if (!Debugger.IsAttached)
+            if (AppConfig.Current.IsProduction)
             {
                 await RespondErrorAsync("This command is only available on the dev bot.");
                 return;

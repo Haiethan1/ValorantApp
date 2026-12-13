@@ -59,6 +59,16 @@ namespace ValorantApp
                 return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
             }
 
+            if (AppConfig.IsProductionEnv(Get(AppConfig.EnvVar)))
+            {
+                // Refuse rather than ignore: a stray test variable on the prod bot is a mistake worth a loud failure.
+                string? stray = new[] { TestModeVar }.Concat(TestOnlyVars).FirstOrDefault(v => Get(v) != null);
+                if (stray != null)
+                {
+                    throw new InvalidOperationException($"{stray} is set but {AppConfig.EnvVar} is Production. Refusing to start: test variables are never valid in production.");
+                }
+            }
+
             string? testModeValue = Get(TestModeVar);
             bool testMode = testModeValue?.ToLowerInvariant() switch
             {
