@@ -66,6 +66,8 @@ namespace ValorantApp
         private static void ConfigureLogging()
         {
             Log.Logger = new LoggerConfiguration()
+                // For docker logs and the journal. API logs stay in their file only.
+                .WriteTo.Conditional(x => !x.Properties.ContainsKey("ApiLog"), y => y.Console())
                 .WriteTo.Conditional(
                     x => !x.Properties.ContainsKey("ApiLog"),
                     y => y.File(
