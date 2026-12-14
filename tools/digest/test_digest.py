@@ -129,6 +129,7 @@ class TestDigestUnit(unittest.TestCase):
                 "\n".join(
                     [
                         "Dec 03 05:00:00 pi dotnet[100]: Unhandled exception. System.InvalidOperationException: boom",
+                        "Dec 03 05:00:00 pi dotnet[100]: [05:00:00 FTL] Unhandled exception, the process is exiting.",
                         "Dec 03 05:00:05 pi systemd[1]: valorantapp.service: Scheduled restart job, restart counter is at 1.",
                         "Dec 03 05:10:00 pi dotnet[200]: Unhandled exception. System.Exception: boom2",
                     ]

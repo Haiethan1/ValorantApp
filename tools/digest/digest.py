@@ -400,7 +400,8 @@ def analyze_journal(journal_path: Optional[Path]) -> Dict[str, Any]:
     unhandled = 0
     restarts = 0
     for line in text.splitlines():
-        if "unhandled exception" in line.lower():
+        # "the process is exiting" is the app's own console line for the same crash the runtime already reports.
+        if "unhandled exception" in line.lower() and "the process is exiting" not in line:
             unhandled += 1
         if "Scheduled restart job" in line:
             restarts += 1

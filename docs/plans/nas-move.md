@@ -22,7 +22,7 @@ its `VALORANTAPP_ENV=Production` line. Then:
 docker build -t ghcr.io/haiethan1/valorantapp:dev .
 VALORANTAPP_TAG=dev VALORANTAPP_ENV=Development docker compose up
 ```
-Check `dev` in the startup log, then `/devdeletematch` to drive a recap through.
+Check `dev` in the startup log (the console, or `data/logs.txt`), then `/devdeletematch` to drive a recap through.
 
 ## Cutover
 Only one bot may run at any time.
@@ -31,7 +31,7 @@ Only one bot may run at any time.
 2. On the Pi: `sudo systemctl disable --now valorantapp`, then `pgrep -af ValorantApp` prints nothing. *Disable*, not just stop,
    or a Pi reboot starts a second bot. Also `sudo systemctl disable --now valdigest.timer`.
 3. Copy the Pi's `myDatabase.db` to `<backup-dir>` and into the NAS `data/` folder (owned by 1654).
-4. On the NAS: `docker compose up -d`. Check `data/logs.txt`: `prod`, connected, first poll; then `/mmr`.
+4. On the NAS: `docker compose up -d`. Check `docker compose logs -f`: `prod`, connected, first poll; then `/mmr`.
 
 ## Updating and rollback
 Update: set `VALORANTAPP_TAG` to the new SHA, `docker compose pull && docker compose up -d`. Roll back a release: the previous SHA.
