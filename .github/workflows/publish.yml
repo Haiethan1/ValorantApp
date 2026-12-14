@@ -1,0 +1,26 @@
+name: Publish image
+
+# Pushes the bot image to GHCR on each release. The image holds no secrets (.dockerignore is an allowlist).
+# Nothing deploys from here: the NAS pulls only when the owner runs it (docs/plans/nas-move.md).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      IMAGE: ghcr.io/haiethan1/valorantapp
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - run: docker build -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+      - run: docker push --all-tags "$IMAGE"

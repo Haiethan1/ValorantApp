@@ -1,0 +1,23 @@
+# Runs exactly one bot (two would double-post). Put valorantapp.env (from deploy/valorantapp.env.example) and a data/
+# folder next to this file; see docs/plans/nas-move.md.
+services:
+  bot:
+    # Published by .github/workflows/publish.yml on each release. Pin a commit SHA in a .env file (VALORANTAPP_TAG=<sha>).
+    image: ghcr.io/haiethan1/valorantapp:${VALORANTAPP_TAG:-latest}
+    container_name: valorantapp
+    env_file: ${VALORANTAPP_ENV_FILE:-./valorantapp.env}
+    environment:
+      # Set here too, so a secrets file without it can't start the prod bot as Development. Override for the dev bot.
+      VALORANTAPP_ENV: ${VALORANTAPP_ENV:-Production}
+      # Same as the Pi.
+      TZ: America/New_York
+      LANG: en_US.UTF-8
+    volumes:
+      - ${VALORANTAPP_DATA:-./data}:/data
+    init: true # so a crash exits with the usual code instead of segfaulting as PID 1
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"

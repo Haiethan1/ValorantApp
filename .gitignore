@@ -38,3 +38,7 @@ myDatabase.db
 *.db-shm
 *.db-journal
 nohup.out
+
+# Container secrets and data (compose.yaml)
+*.env
+/data/

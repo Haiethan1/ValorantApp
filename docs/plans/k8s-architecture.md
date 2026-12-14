@@ -210,8 +210,7 @@ them without committing to them.
    recap) or mark `dead` for review (a rare lost recap)? #200 asks for "neither loses nor duplicates", which Discord cannot
    guarantee without a message id to check. Proposed: at-least-once with a lease timeout, and a check for the channel's recent
    messages if that proves cheap.
-2. **Target host.** Raspberry Pi 4 (arm64, 2 GB RAM) or the NAS (x86-64, runs Docker). Decides the image architectures and where Postgres
-   would live. Build multi-arch until decided.
+2. ~~Target host~~ **Decided 2026-12-12: the NAS** (x86-64), so images are linux-x64 only ([nas-move.md](nas-move.md)).
 3. **Default `VALORANTAPP_ENV` when unset (#141):** `Development` (proposed) or refuse to start.
 4. **Postgres vs reusing SQL Server (#205).** Default: Postgres (free, light on NAS RAM, the usual Kubernetes choice). Record the
    decision on #205.
