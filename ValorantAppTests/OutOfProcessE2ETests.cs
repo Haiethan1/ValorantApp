@@ -318,6 +318,8 @@ namespace ValorantAppTests
 
             await app.WaitForReadyAsync(TimeSpan.FromSeconds(60));
             var embeds = await WaitForEmbedsAsync(app.RecordPath, 1, TimeSpan.FromSeconds(30));
+            Assert.IsTrue(SpinWait.SpinUntil(() => app.GetStdout().Contains("Match stats updated for"), 5000),
+                "The app log must reach the console (docker logs)");
 
             var embed = embeds[0];
             Assert.AreEqual(TestChannelId, embed["channelId"]!.Value<ulong>());

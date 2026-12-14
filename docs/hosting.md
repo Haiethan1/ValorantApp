@@ -115,7 +115,8 @@ The procedure, with concrete commands, is the `deploy-pi` skill. Overview:
 `Dockerfile` and `compose.yaml` run the bot in one container. Plan, cutover and rollback: [plans/nas-move.md](plans/nas-move.md).
 
 ## Logs
-Console output goes to the journal (`journalctl -u valorantapp`; `nohup.out` before 2026-12-03). In `<app-dir>`: `logs.txt` (app) and `apilogs.txt`
+Console output, including the app log (not the API log), goes to the journal (`journalctl -u valorantapp`; `nohup.out` before 2026-12-03)
+or `docker compose logs`. In `<app-dir>`: `logs.txt` (app) and `apilogs.txt`
 (HenrikDev HTTP), rolling at 10 MB (`logs_001.txt`, …), with 5 `logs.txt` files and 10 `apilogs.txt` files kept. The owner copies them to
 `<logs-dir>` with scp.
 
