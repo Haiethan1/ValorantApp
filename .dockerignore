@@ -1,0 +1,9 @@
+# Allowlist: nothing but the app source reaches the build (the folder also holds databases, logs and local notes).
+*
+!ValorantApp/
+ValorantApp/bin/
+ValorantApp/obj/
+ValorantApp/**/*.config
+ValorantApp/**/*.db*
+ValorantApp/**/*.txt
+ValorantApp/**/*.env

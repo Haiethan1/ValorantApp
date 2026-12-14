@@ -124,6 +124,15 @@ jobs:
           name: coverage-report
           path: ./TestResults/**/coverage.cobertura.xml
 
+  # The NAS image builds, and without secrets it refuses to start (naming the missing keys).
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t valorantapp:ci .
+      - run: docker run --rm --init -e VALORANTAPP_ENV=Production valorantapp:ci 2>&1 | grep "Missing required configuration"
+
   digest-tools:
     runs-on: ubuntu-latest
     # The Pi runs Python 3.9.2. setup-python has no 3.9 build for newer Ubuntu runners, so use the official image.

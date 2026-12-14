@@ -111,6 +111,9 @@ The procedure, with concrete commands, is the `deploy-pi` skill. Overview:
 6. Apply any new `db/` migration scripts (see [data-model.md](data-model.md#migrations)).
 7. Start the bot and `tail -f logs.txt` until you see a clean startup (`prod` in logs) and the first poll (~1 min).
 
+## Docker (NAS, not live yet)
+`Dockerfile` and `compose.yaml` run the bot in one container. Plan, cutover and rollback: [plans/nas-move.md](plans/nas-move.md).
+
 ## Logs
 Console output goes to the journal (`journalctl -u valorantapp`; `nohup.out` before 2026-12-03). In `<app-dir>`: `logs.txt` (app) and `apilogs.txt`
 (HenrikDev HTTP), rolling at 10 MB (`logs_001.txt`, …), with 5 `logs.txt` files and 10 `apilogs.txt` files kept. The owner copies them to

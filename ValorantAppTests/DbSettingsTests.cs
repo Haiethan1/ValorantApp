@@ -55,10 +55,9 @@ namespace ValorantAppTests
         [TestMethod]
         public void AppConfig_IsNotCopiedIntoTestOutput()
         {
-            // The app build must not produce ValorantApp.dll.config (it would be built from App.config, which holds real
-            // secrets locally; ValorantApp.csproj removes App.config from the build, #141). The test project copies any
-            // such file next to the app dll, so this fails if one ever comes back. A stale one from an old build: delete
-            // ValorantApp/bin and ValorantApp/obj.
+            // The app build must not produce ValorantApp.dll.config: an App.config added back to the project would be built
+            // into it and ship its values. The test project copies any such file next to the app dll, so this fails if one
+            // ever comes back. A stale one from an old build: delete ValorantApp/bin and ValorantApp/obj.
             string path = Path.Combine(AppContext.BaseDirectory, "ValorantApp.dll.config");
             Assert.IsFalse(File.Exists(path), $"{path} should not be in the test output. Check ValorantAppTests.csproj.");
         }
