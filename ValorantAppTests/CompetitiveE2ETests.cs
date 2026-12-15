@@ -283,6 +283,32 @@ namespace ValorantAppTests
             }
         }
 
+        // #144: with no act in the table (here 2035) the tier-change message still posts, without season stats.
+        [TestMethod]
+        public async Task PollTick_CompetitiveMatch_Promotion_NoActInTable_StillPostsTierChangeMessage()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2035, 6, 1, 12, 0, 0, TimeSpan.Zero));
+            DateTime matchTime = new(2035, 6, 1, 11, 30, 0, DateTimeKind.Utc);
+            var (matchesJson, matchId, _) = LoadRewrittenMatchFixture(matchTime);
+            string mmrHistoryJson = LoadRewrittenMmrHistoryFixture(matchId, newTier: 23, rrChange: 21);
+
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                var (program, notifier, _) = CreateProgram(matchesJson, mmrHistoryJson, clock);
+
+                await program.RunPollTickAsync();
+
+                Assert.AreEqual(2, notifier.Sent.Count, "Recap and tier-change embed are both posted");
+                StringAssert.StartsWith(notifier.Sent[1].Embed.Fields[0].Value, "Matches: 0 | Minutes: 0");
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+            }
+        }
+
         [TestMethod]
         public async Task PollTick_CompetitiveMatch_Demotion_PostsTierChangeMessage()
         {

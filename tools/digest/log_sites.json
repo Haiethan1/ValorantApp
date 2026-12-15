@@ -735,6 +735,18 @@
     "method": "UpdateCurrentTierAllUsers"
   },
   {
+    "id": "744f159e",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*}: no act in the table for {*}; add the new year's acts to EpisodeActInfos.cs",
+    "literals": [
+      ": no act in the table for ",
+      "; add the new year's acts to EpisodeActInfos.cs"
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateCurrentTierAllUsers"
+  },
+  {
     "id": "2dd07e40",
     "level": "ERR",
     "prefix": "Error: ",
