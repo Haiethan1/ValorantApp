@@ -99,6 +99,19 @@ These keep autonomous work honest. A passing check only means the outputs matche
 - **Turn corrections into checks.** When the owner corrects you, propose where that lesson belongs: a rule here, a test,
   or an analyzer/CI check. Prefer the check.
 
+## Release runs
+When the owner names a release scope (an ordered list of issues, tracked on the roadmap issue #179), work through it without waiting for them.
+- **Per issue:** branch `VAL-<n>` from `develop` (never from an unmerged branch, stacked PRs break the `linked-issue` check), implement, run
+  `python -I tools/agent/verify.py` (Docker must be running for the full tier), open the PR, then follow the user skill `ship-pr` (two reviews, fixes, re-review).
+  Merge only what the "Who merges" rules below allow. Then start the next issue.
+- **Blocked on the owner** (owner-merge files, a decision, a secret, an upload, QA only they can do): label the PR `needs-owner`, add a
+  "Needs the owner" section saying exactly what is needed, and **keep working on the next issue**. Never use `--admin` or change rules to get past it.
+  If the next issue depends on the blocked one, say so on the PR and pick an independent issue instead.
+- **Status:** keep one running comment on #179 (done / in review / needs-owner with PR links / next), and the handoff note in memory current.
+- **Stop only when** the whole scope is done, Claude or Antigravity quota runs out (then ask before moving work between them), or nothing left is unblocked.
+  End with the summary: merged, waiting on the owner (with the exact asks), and the list the owner should QA before releasing.
+- **Releases stay the owner's:** never open or merge the `develop` to `main` PR; the owner does a final QA pass first.
+
 ## Conventions
 - Branches & commits: `VAL-<github issue #>` (e.g. branch `VAL-64`, commit `VAL-64: Added ...`).
   Every change to the repo has an issue: if none exists, create one first with the context and decisions behind it.
