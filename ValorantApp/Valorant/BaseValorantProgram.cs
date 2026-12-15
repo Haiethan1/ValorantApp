@@ -790,7 +790,10 @@ namespace ValorantApp.Valorant
                     }
                     catch (Exception ex)
                     {
-                        Logger.LogError(ex, $"Failed to get the last match for PUUID: {user.Puuid}. {ex.Message}");
+                        // No stack trace for network errors (as in the outer catch): up to 15 per tick would flood the log during an outage.
+                        Exception cause = ex is AggregateException aggregate ? aggregate.Flatten().InnerExceptions[0] : ex;
+                        bool network = cause is HttpRequestException or TaskCanceledException;
+                        Logger.LogError(network ? null : ex, $"Failed to get the last match for PUUID: {user.Puuid}. {ex.Message}");
                         return null;
                     }
                 }));
