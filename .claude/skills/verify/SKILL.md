@@ -23,6 +23,7 @@ python -I tools/agent/verify.py --tier quick         # build + tests without the
 | --- | --- | --- |
 | quick | build, tests minus SqlServer | Iterating. The Stop hook runs this automatically. |
 | full | build, all tests, test-weakening guard vs base, replay on the synthetic DB if `ValorantApp/` code changed | Before saying done, and in every PR description |
+| container | `python -I tools/agent/smoke_container.py`: builds the image, runs the bot against the **dev** bot with `valorantapp.env`, checks login, a poll tick, Prometheus and the Shamebot dashboard, always tears down. INCOMPLETE (exit 3) if Docker or the env files are missing | Changes to the Dockerfile, `compose.yaml`, metrics or `monitoring/`. Opt-in: needs the dev env files (docs/hosting.md#local-container-check-dev-pc) |
 | owner | replay on a real DB copy (`tools/replay/replay.py --db`), dev-bot run in Discord | Risky changes and visible behavior changes. Ask the user and give exact steps. Never fetch prod data yourself. |
 
 ## Reading the verdict

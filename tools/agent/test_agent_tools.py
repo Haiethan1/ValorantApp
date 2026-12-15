@@ -462,5 +462,26 @@ class HookTests(unittest.TestCase):
         self.assertIn("NOT verified", self.out)
 
 
+
+class SmokeContainerTests(unittest.TestCase):
+    """The env-file parser behind tools/agent/smoke_container.py (the rest needs Docker)."""
+
+    def parse(self, text):
+        spec = importlib.util.spec_from_file_location("smoke_container", os.path.join(HERE, "smoke_container.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "x.env")
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            return module.parse_env_file(path)
+
+    def test_parses_plain_quoted_export_and_comment_lines(self):
+        values = self.parse('# c\nA=1\nexport B="two"\nC=\n\nD=x=y\n')
+        self.assertEqual({"A": "1", "B": "two", "C": "", "D": "x=y"}, values)
+
+    def test_crlf_line_endings_do_not_leak_into_values(self):
+        self.assertEqual({"A": "1"}, self.parse("A=1\r\n"))
+
 if __name__ == "__main__":
     unittest.main()
