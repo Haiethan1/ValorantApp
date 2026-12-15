@@ -781,7 +781,19 @@ namespace ValorantApp.Valorant
                     continue;
                 }
 
-                matchTasks.Add(user.Puuid, Task.Run(user.GetLastMatch));
+                // One user's thrown error must not fail the whole batch (#239); the caller treats null as a failed user.
+                matchTasks.Add(user.Puuid, Task.Run(() =>
+                {
+                    try
+                    {
+                        return user.GetLastMatch();
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogError(ex, $"Failed to get the last match for PUUID: {user.Puuid}. {ex.Message}");
+                        return null;
+                    }
+                }));
             }
 
             await Task.WhenAll(matchTasks.Values.ToArray());
