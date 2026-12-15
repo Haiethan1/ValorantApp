@@ -781,7 +781,22 @@ namespace ValorantApp.Valorant
                     continue;
                 }
 
-                matchTasks.Add(user.Puuid, Task.Run(user.GetLastMatch));
+                // One user's thrown error must not fail the whole batch (#239); the caller treats null as a failed user.
+                matchTasks.Add(user.Puuid, Task.Run(() =>
+                {
+                    try
+                    {
+                        return user.GetLastMatch();
+                    }
+                    catch (Exception ex)
+                    {
+                        // No stack trace for network errors (as in the outer catch): up to 15 per tick would flood the log during an outage.
+                        Exception cause = ex is AggregateException aggregate ? aggregate.Flatten().InnerExceptions[0] : ex;
+                        bool network = cause is HttpRequestException or TaskCanceledException;
+                        Logger.LogError(network ? null : ex, $"Failed to get the last match for PUUID: {user.Puuid}. {ex.Message}");
+                        return null;
+                    }
+                }));
             }
 
             await Task.WhenAll(matchTasks.Values.ToArray());

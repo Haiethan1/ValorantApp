@@ -369,8 +369,12 @@ namespace ValorantAppTests
             }
         }
 
-        [TestMethod]
-        public async Task PollTick_OneUserFailsOneUserSucceeds_HealthyUserIsPosted()
+        // Thrown errors (timeout, connection refused) used to fail the whole batch of 15 users (#239, slice of #163).
+        [DataTestMethod]
+        [DataRow(FailureMode.Http500)]
+        [DataRow(FailureMode.TaskCanceled)]
+        [DataRow(FailureMode.HttpRequestException)]
+        public async Task PollTick_OneUserFailsOneUserSucceeds_HealthyUserIsPosted(FailureMode failureMode)
         {
             var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
             DateTime matchTime = new(2026, 11, 23, 11, 30, 0, DateTimeKind.Utc);
@@ -388,7 +392,7 @@ namespace ValorantAppTests
                 {
                     HealthyMatchesJson = fixtureJson
                 };
-                handler.PerUserMatchesFailures[failingPuuid] = FailureMode.Http500;
+                handler.PerUserMatchesFailures[failingPuuid] = failureMode;
 
                 var (program, notifier) = CreateProgram(handler, clock);
 

@@ -482,6 +482,18 @@
     "method": "InsertMatchEventsAndPlayerLocations"
   },
   {
+    "id": "cec8b958",
+    "level": "ERR",
+    "prefix": "Failed to get the last match for PUUID: ",
+    "template": "Failed to get the last match for PUUID: {*}. {*}",
+    "literals": [
+      "Failed to get the last match for PUUID: ",
+      ". "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "InsertPlayerLocations"
+  },
+  {
     "id": "831a75e7",
     "level": "ERR",
     "prefix": "Failed to insert player locations row for eventId=",
