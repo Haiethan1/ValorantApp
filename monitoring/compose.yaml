@@ -31,6 +31,8 @@ services:
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?set it in .env}
       - GF_ANALYTICS_REPORTING_ENABLED=false
+      # Alert notifications (#228). Unset sends to a dead address, so alerts still show in Grafana but go nowhere.
+      - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-http://alerts-not-configured.invalid/}
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana-dashboards:ro

@@ -102,7 +102,7 @@ Real host, user and path are in `docs/hosting.local.md`. Only one bot may run at
 
 ## Monitoring (NAS)
 Prometheus and a Grafana of its own for the bot, in `monitoring/`, deployed to `<nas-monitoring-dir>`. It joins the bot's
-`valorantapp_default` network and scrapes `valorantapp:9464`, so **start the bot first**. The network name assumes the bot's folder is named `valorantapp`. `docker compose down` on the bot deletes the network, so after a bot `down` (not `restart`/`up -d`) bring this stack up again. No alerting yet (#228), and it can't
+`valorantapp_default` network and scrapes `valorantapp:9464`, so **start the bot first**. The network name assumes the bot's folder is named `valorantapp`. `docker compose down` on the bot deletes the network, so after a bot `down` (not `restart`/`up -d`) bring this stack up again. Alert rules (bot down, poller stalled, restart loop, no players, HenrikDev 429/errors, Discord gateway, daily report overdue) are provisioned from `grafana/provisioning/alerting/` and post to a Discord webhook (below). It can't
 report the NAS itself being down.
 
 **Set up (owner):**
@@ -110,6 +110,7 @@ report the NAS itself being down.
 2. PC, from the repo root: `scp -O -r monitoring <nas-ssh>:<docker-dir>/` (only from a checkout with no `monitoring/data` or `.env`).
 3. NAS, in `<nas-monitoring-dir>`: `mkdir -p data/prometheus data/grafana`; create `.env` (`chmod 600`) with
    `MONITORING_USER=<uid>:<gid>` (from `id`, because of the UGOS ACLs), `GRAFANA_ADMIN_PASSWORD=...` and, if 3002 is taken, `GRAFANA_PORT=...`. The admin password only applies when Grafana first creates its database; changing it in `.env` later does nothing (reset it in Grafana or delete `data/grafana`).
+   For alerts add `DISCORD_WEBHOOK_URL=<webhook url>` (Discord: channel settings, Integrations, Webhooks, copy the URL). It is a secret: only in this `.env` (`chmod 600`). Without it alerts still show in Grafana but go nowhere. Changing it needs `sudo docker compose up -d` (recreates Grafana).
 4. `sudo docker compose up -d`, then open `http://<nas-host>:3002`, log in as `admin` and open the **Shamebot** dashboard.
 
 **Update:** re-copy the folder, then `sudo docker compose up -d && sudo docker compose restart`.
