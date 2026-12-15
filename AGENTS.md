@@ -104,6 +104,15 @@ These keep autonomous work honest. A passing check only means the outputs matche
   Every change to the repo has an issue: if none exists, create one first with the context and decisions behind it.
 - Every PR into `develop` links the issue and closes it (`Closes #N` in the description). CI checks this (`linked-issue`).
 - Flow: feature branch → PR into `develop` → `develop` merged into `main` for releases.
+- **Who merges** (flow: user skill `ship-pr`; rubric: [REVIEW.md](REVIEW.md)). **Only the owner merges into `main`**, after manual QA:
+  a merge there publishes the image prod pulls.
+  - Claude may merge into `develop` (merge commit) only when **all** of these hold: every required check is green; the test-weakening
+    guard has no findings and the replay is IDENTICAL or not needed (**CI is green either way, so read both results**); both reviews
+    of the latest commit say `VERDICT: ok`; and the change is docs, added tests, a small bug fix with a test that failed before,
+    game content, or a refactor.
+  - **The owner merges** anything else, in particular: `.github/`, `tools/agent/`, `tools/replay/`, `.claude/`, `AGENTS.md`,
+    `CLAUDE.md`, `REVIEW.md`; changed or removed assertions or snapshots; schema, migrations or persisted enums; secrets,
+    config, `compose.yaml`, `Dockerfile`, `deploy/`; the poll loop or rate limits; visible Discord changes; new dependencies.
 - C# style: existing code uses file-scoped classes in block namespaces, `PascalCase` public members,
   static extension classes for DAO and enum helpers. Match the surrounding style. No reformatting churn.
 - Backlog lives in GitHub issues (`gh issue list`).
