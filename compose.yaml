@@ -2,10 +2,12 @@
 # folder next to this file; see docs/plans/nas-move.md.
 services:
   bot:
-    # Published by .github/workflows/publish.yml on each release. Pin a commit SHA in a .env file (VALORANTAPP_TAG=<sha>).
+    # Published by .github/workflows/publish.yml on each release. Follows latest; to roll back, set VALORANTAPP_TAG=<sha> in .env.
     image: ghcr.io/haiethan1/valorantapp:${VALORANTAPP_TAG:-latest}
     container_name: valorantapp
     env_file: ${VALORANTAPP_ENV_FILE:-./valorantapp.env}
+    # UGOS ACLs deny the image's UID 1654, so the NAS sets its own user in .env (VALORANTAPP_USER=<uid>:<gid>).
+    user: "${VALORANTAPP_USER:-1654:1654}"
     environment:
       # Set here too, so a secrets file without it can't start the prod bot as Development. Override for the dev bot.
       VALORANTAPP_ENV: ${VALORANTAPP_ENV:-Production}

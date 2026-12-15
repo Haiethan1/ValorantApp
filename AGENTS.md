@@ -6,7 +6,7 @@ Read the linked docs before non-trivial changes. They hold the context that isn'
 ## What this is
 A 24/7 .NET 8 console app that polls the HenrikDev Valorant API for tracked players, stores match
 stats, and posts match recaps and daily reports to Discord channels. It's a personal project for a
-small friend group (~30 tracked players). It runs in **production on a Raspberry Pi 4** and is live,
+small friend group (~30 tracked players). It runs in **production in Docker on a home NAS** and is live,
 so treat prod data and deploys with care.
 
 - Architecture & runtime flow: [docs/architecture.md](docs/architecture.md)
@@ -21,7 +21,7 @@ so treat prod data and deploys with care.
 dotnet build                      # from repo root (ValorantApp.sln)
 dotnet test                       # MSTest + Moq; some tests are [Ignore]d on purpose (see docs/testing.md)
 dotnet run --project ValorantApp  # uses Development env + dotnet user-secrets; connects to Discord!
-dotnet publish ValorantApp -p:PublishProfile=FolderProfile   # linux-arm64 self-contained build for the Pi
+dotnet publish ValorantApp -p:PublishProfile=FolderProfile   # linux-arm64 build for the retired Pi (prod is the Docker image)
 ```
 Running the app logs into Discord with a real bot token and starts polling. `Development` is the default
 (`VALORANTAPP_ENV=Production` selects prod); never run with prod secrets or `VALORANTAPP_ENV=Production`
@@ -45,7 +45,7 @@ docs/                        project knowledge for humans and agents
 ```
 
 ## Critical rules / gotchas
-- **No direct prod access.** Never SSH to the Pi or connect to the NAS SQL Server yourself. When you
+- **No direct prod access.** Never SSH to the NAS or the Pi, or connect to the NAS SQL Server yourself. When you
   need prod logs, data, or state, give the user exact commands to run and ask for the output. Work on
   copies (e.g. a downloaded `myDatabase.db`), never live data.
 - **Host-specific values** (IPs, paths, ports, aliases) are in `docs/hosting.local.md`, which is
@@ -110,7 +110,7 @@ These keep autonomous work honest. A passing check only means the outputs matche
 
 ## Common workflows
 - New agent / map / game mode / episode-act → skill `update-game-content` (`.claude/skills/`).
-- Deploying to the Pi → skill `deploy-pi` (user-triggered only, never deploy on your own).
+- Deploying to prod (NAS) → skill `deploy-nas` (user-triggered only, never deploy on your own).
 - Validating a change: build, `dotnet test`, then (for behavior changes) run against the **dev** bot/Discord server
   (`Development` is the default; attach a debugger if pausing at breakpoints so the poll watchdog doesn't restart)
   (see docs/hosting.md#development). How tests are organized, the safety rules (tests can
