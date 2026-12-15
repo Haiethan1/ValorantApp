@@ -93,6 +93,9 @@ def check_preconditions(rows):
         return EXIT_INCOMPLETE, "failed to check existing docker containers"
     if "valorantapp" in out.splitlines():
         return EXIT_FAIL, "refusing: container named 'valorantapp' already exists"
+    code, out = run(["docker", "ps", "-a", "--filter", "name=shamebot-monitoring", "--format", "{{.Names}}"], timeout=15)
+    if code == 0 and out.strip():
+        return EXIT_FAIL, "refusing: a shamebot-monitoring stack already exists (teardown would remove it)"
 
     rows.append(("Preconditions", "ok"))
     print("[ok] preconditions")
@@ -127,7 +130,7 @@ def start_and_verify_bot(root, compose_env, rows):
         code, logs = run(["docker", "compose", "logs", "--no-color"], cwd=root, env=compose_env, timeout=30)
         if code == 0:
             last_lines = logs.splitlines()
-            if any("[FTL" in l or "Unhandled exception" in l for l in last_lines):
+            if any(" FTL] " in l or "Unhandled exception" in l for l in last_lines):
                 print("[fail] fatal error in bot logs:\n" + "\n".join(last_lines[-20:]))
                 rows.append(("Bot startup", "fail (fatal log)"))
                 return False
@@ -155,14 +158,18 @@ def start_and_verify_monitoring(mon_dir, mon_env, rows):
         rows.append(("Monitoring", "fail (compose up)"))
         return False
 
-    time.sleep(40)
     prom_exec = ["docker", "compose", "exec", "-T", "prometheus", "wget", "-qO-"]
-    c1, o1 = run(prom_exec + ["http://localhost:9090/api/v1/targets"], cwd=mon_dir, timeout=30)
-    try:
-        targets = json.loads(o1).get("data", {}).get("activeTargets", []) if c1 == 0 else []
-        up = any(t.get("labels", {}).get("job") == "valorantapp" and t.get("health") == "up" for t in targets)
-    except (ValueError, AttributeError):
-        up = False
+    up = False
+    for _ in range(18):  # up to ~90 s for the first scrape
+        time.sleep(5)
+        c1, o1 = run(prom_exec + ["http://localhost:9090/api/v1/targets"], cwd=mon_dir, timeout=30)
+        try:
+            targets = json.loads(o1).get("data", {}).get("activeTargets", []) if c1 == 0 else []
+            up = any(t.get("labels", {}).get("job") == "valorantapp" and t.get("health") == "up" for t in targets)
+        except (ValueError, AttributeError):
+            up = False
+        if up:
+            break
     if not up:
         print("[fail] prometheus target job 'valorantapp' is not up")
         rows.append(("Prometheus", "fail (target down)"))
@@ -248,6 +255,12 @@ def main():
     compose_env = os.environ.copy()
     compose_env["VALORANTAPP_TAG"] = "dev"
     compose_env["VALORANTAPP_ENV"] = "Development"
+    # Never inherit these from the caller's shell: the bot must start with the files this script checked, in a fixed project
+    # (monitoring/compose.yaml joins the network valorantapp_default, which a worktree folder name would otherwise change).
+    compose_env["VALORANTAPP_ENV_FILE"] = os.path.join(root, "valorantapp.env")
+    compose_env["COMPOSE_PROJECT_NAME"] = "valorantapp"
+    for inherited in ("VALORANTAPP_DATA", "VALORANTAPP_USER"):
+        compose_env.pop(inherited, None)
 
     passed = False
     try:
