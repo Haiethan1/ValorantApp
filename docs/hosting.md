@@ -143,7 +143,7 @@ Cloud agents and CI can `dotnet build` and `dotnet test` with no secrets (tests 
 can't run the bot.
 
 ### Local container check (dev PC)
-Runs the real image against the **dev** bot. Use it for changes to the Dockerfile, `compose.yaml`, metrics or `monitoring/`. One-time: copy
+Runs the real image against the **dev** bot. `python -I tools/agent/smoke_container.py` does all of the steps below and tears down (exit 3 INCOMPLETE if an env file or key is missing). Use it for changes to the Dockerfile, `compose.yaml`, metrics or `monitoring/`. One-time: copy
 `deploy/valorantapp.env.example` to `valorantapp.env` in the repo root (gitignored) with the dev Discord token and a Henrik key, and create
 `monitoring/.env` (gitignored) with `MONITORING_USER=1000:1000`, `GRAFANA_ADMIN_PASSWORD=<anything local>`.
 ```bash
