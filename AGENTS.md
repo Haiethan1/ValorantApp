@@ -104,7 +104,7 @@ When the owner names a release scope (an ordered list of issues, tracked on the 
 - **Status:** keep one running comment on #179 (done / in review / needs-owner with PR links / next), and the handoff note in memory current.
 - **Stop only when** the whole scope is done, Claude or Antigravity quota runs out (then ask before moving work between them), or nothing left is unblocked.
   End with the summary: merged, waiting on the owner (with the exact asks), and the list the owner should QA before releasing.
-- **Releases stay the owner's:** never open or merge the `develop` to `main` PR; the owner does a final QA pass first.
+- **Releases stay the owner's:** never merge the `develop` to `main` PR; the owner does a final QA pass first. Only the user-triggered `deploy-nas` skill opens it (never on your own).
 
 ## Conventions
 - Branches & commits: `VAL-<github issue #>` (e.g. branch `VAL-64`, commit `VAL-64: Added ...`).
@@ -112,8 +112,8 @@ When the owner names a release scope (an ordered list of issues, tracked on the 
 - Every PR into `develop` links the issue and closes it (`Closes #N` in the description). CI checks this (`linked-issue`).
 - Flow: feature branch → PR into `develop` → `develop` merged into `main` for releases.
 - **Releases are batched, not one per issue.** Merged issues accumulate on `develop`; the owner asks for a release when a useful batch
-  is there. Cut one early only for a prod bug or a change with a deploy step the owner wants soon. Agents never open the
-  `develop` → `main` PR on their own.
+  is there. Cut one early only for a prod bug or a change with a deploy step the owner wants soon. Agents open the
+  `develop` → `main` PR only when the owner runs `/deploy-nas`, and never merge it.
 - **Who merges** (flow: user skill `ship-pr`; rubric: [REVIEW.md](REVIEW.md)). **Only the owner merges into `main`**, after manual QA:
   a merge there publishes the image prod pulls.
   - Claude may merge into `develop` (merge commit) only when **all** of these hold:
