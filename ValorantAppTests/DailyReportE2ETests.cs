@@ -255,6 +255,37 @@ namespace ValorantAppTests
             StringAssert.EndsWith(notifier.Statuses[0], $"| {expected}");
         }
 
+        // #235: alerts use the age of this timestamp (26 h), so it must move only when a run finishes.
+        [TestMethod]
+        public async Task DailyCheck_SetsLastSuccessTimestampWhenItFinishes()
+        {
+            var clock = new AdjustableClock(new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero));
+            var (program, _) = CreateProgram(clock);
+            long Read()
+            {
+                long value = -1;
+                using var listener = new System.Diagnostics.Metrics.MeterListener();
+                listener.InstrumentPublished = (i, l) => { if (i.Meter == program.Meter && i.Name == "daily.report.last.success.timestamp") l.EnableMeasurementEvents(i); };
+                listener.SetMeasurementEventCallback<long>((_, v, _, _) => value = v);
+                listener.Start();
+                listener.RecordObservableInstruments();
+                return value;
+            }
+
+            Assert.AreEqual(clock.GetUtcNow().ToUnixTimeSeconds(), Read(), "Starts at construction, so a restart doesn't look like a missed report");
+
+            clock.Now = clock.Now.AddHours(3.5);
+            await program.RunDailyCheckAsync();
+
+            Assert.AreEqual(clock.Now.ToUnixTimeSeconds(), Read());
+        }
+
+        private sealed class AdjustableClock(DateTimeOffset now) : TimeProvider
+        {
+            public DateTimeOffset Now { get; set; } = now;
+            public override DateTimeOffset GetUtcNow() => Now;
+        }
+
         #endregion
     }
 }

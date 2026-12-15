@@ -27,6 +27,7 @@ using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Http.Logging;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using ValorantApp.GenericExtensions;
 
 namespace Microsoft.Extensions.DependencyInjection
@@ -76,6 +77,28 @@ namespace Microsoft.Extensions.DependencyInjection
             _logger = logger;
         }
 
+        // Requests by endpoint and status (a few series), and latency by endpoint only (histograms are the costly part).
+        internal static readonly Meter HttpMeter = new("ValorantApp");
+        private static readonly Counter<long> Requests = HttpMeter.CreateCounter<long>("http.requests");
+        private static readonly Histogram<double> RequestDuration = HttpMeter.CreateHistogram<double>("http.request.duration", "s");
+
+        private static void RecordRequest(string endpoint, string status, TimeSpan elapsed)
+        {
+            Requests.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint), new KeyValuePair<string, object?>("status", status));
+            RequestDuration.Record(elapsed.TotalSeconds, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>Maps a HenrikDev path to one of a few fixed names. Order matters: mmr-history before mmr.</summary>
+        internal static string HenrikEndpoint(string? path) => path switch
+        {
+            null => "other",
+            _ when path.Contains("mmr-history", StringComparison.OrdinalIgnoreCase) => "mmr-history",
+            _ when path.Contains("/mmr/", StringComparison.OrdinalIgnoreCase) => "mmr",
+            _ when path.Contains("by-puuid/matches", StringComparison.OrdinalIgnoreCase) => "matches",
+            _ when path.Contains("account/", StringComparison.OrdinalIgnoreCase) => "account",
+            _ => "other",
+        };
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request == null)
@@ -88,6 +111,8 @@ namespace Microsoft.Extensions.DependencyInjection
             {
                 requestUri = requestUri["/valorant/".Length..];
             }
+            // Bounded tags, never the path itself, which holds names and PUUIDs (#235). .NET 8 can't add tags to the built-in HTTP metric.
+            string endpoint = HenrikEndpoint(requestUri);
             var stopwatch = ValueStopwatch.StartNew();
             try
             {
@@ -98,6 +123,7 @@ namespace Microsoft.Extensions.DependencyInjection
                 catch { response.Dispose(); throw; }
                 // After the body, so a slow download shows in the time.
                 string elapsedMs = stopwatch.GetElapsedTime().TotalMilliseconds.ToString("0");
+                RecordRequest(endpoint, ((int)response.StatusCode).ToString(), stopwatch.GetElapsedTime());
                 if (response.StatusCode == System.Net.HttpStatusCode.OK)
                 {
                     _logger.ApiInformation($"{request.Method} {requestUri} - {(int)response.StatusCode} {response.StatusCode} in {elapsedMs}ms. ({size})");
@@ -110,6 +136,7 @@ namespace Microsoft.Extensions.DependencyInjection
             }
             catch (Exception ex)
             {
+                RecordRequest(endpoint, "error", stopwatch.GetElapsedTime());
                 _logger.ApiError($"{request.Method} {requestUri} failed to respond in {stopwatch.GetElapsedTime().TotalMilliseconds:0}ms: {ex.GetType().Name}: {ex.Message}");
                 throw;
             }

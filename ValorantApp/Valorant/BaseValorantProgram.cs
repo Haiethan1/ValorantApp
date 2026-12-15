@@ -51,6 +51,8 @@ namespace ValorantApp.Valorant
                 return last == 0 ? 0 : Stopwatch.GetElapsedTime(last).TotalSeconds;
             });
             Meter.CreateObservableGauge("players.tracked", () => Users.Count);
+            _dailyLastSuccessUnix = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
+            Meter.CreateObservableGauge("daily.report.last.success.timestamp", () => Interlocked.Read(ref _dailyLastSuccessUnix));
             ReloadFromDB();
         }
 
@@ -100,6 +102,8 @@ namespace ValorantApp.Valorant
 
         private static readonly TimeSpan DefaultStallLimit = TimeSpan.FromMinutes(10);
         private long _lastTickFinished;
+        // Starts at construction so an alert on its age can't fire before the first run after a restart (#235).
+        private long _dailyLastSuccessUnix;
         private readonly ManualResetEventSlim _watchdogStop = new();
 
         #endregion
@@ -996,6 +1000,7 @@ namespace ValorantApp.Valorant
 
             await UpdateDiscordBotConfig();
             CleanUpMatchEvents();
+            Interlocked.Exchange(ref _dailyLastSuccessUnix, _timeProvider.GetUtcNow().ToUnixTimeSeconds());
         }
 
         private async Task SendDailyReport()
