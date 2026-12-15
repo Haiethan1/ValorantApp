@@ -104,6 +104,19 @@ These keep autonomous work honest. A passing check only means the outputs matche
   Every change to the repo has an issue: if none exists, create one first with the context and decisions behind it.
 - Every PR into `develop` links the issue and closes it (`Closes #N` in the description). CI checks this (`linked-issue`).
 - Flow: feature branch → PR into `develop` → `develop` merged into `main` for releases.
+- **Who merges** (flow: user skill `ship-pr`; rubric: [REVIEW.md](REVIEW.md)). **Only the owner merges into `main`**, after manual QA:
+  a merge there publishes the image prod pulls.
+  - Claude may merge into `develop` (merge commit) only when **all** of these hold:
+    - every CI job on the PR finished green (`build-and-test`, `linked-issue`, `docker`, `digest-tools`, `test-guard`, `replay`);
+    - the test-weakening guard has no findings, and the replay is IDENTICAL or not needed because no app code changed
+      (**CI is green either way, so read both results**; DIFFERENT or SKIPPED goes to the owner);
+    - two reviewers other than the authoring session both posted `VERDICT: ok` for the PR's current head commit;
+    - the change is docs, added tests, a small bug fix with a test that failed before (say so in the PR), game content, or a refactor.
+  - **The owner merges** anything else, and anything touching these, whatever kind of change it is:
+    - `.github/`, `tools/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `deploy/`, `compose.yaml`, `Dockerfile`, `.dockerignore`;
+    - `Program.cs`, `AppConfig.cs`, `BaseValorantProgram.cs`, `HenrikApi.cs`, `Database/`, `db/`, `*.csproj` (including version bumps);
+    - changed or removed assertions, snapshots, test helpers or fixtures;
+    - persisted enums (appending members for game content is fine), secrets, rate limits, visible Discord changes.
 - C# style: existing code uses file-scoped classes in block namespaces, `PascalCase` public members,
   static extension classes for DAO and enum helpers. Match the surrounding style. No reformatting churn.
 - Backlog lives in GitHub issues (`gh issue list`).
