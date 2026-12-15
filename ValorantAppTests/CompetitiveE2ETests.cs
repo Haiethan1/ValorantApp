@@ -155,7 +155,7 @@ namespace ValorantAppTests
         #region Tests
 
         [TestMethod]
-        public async Task PollTick_CompetitiveMatch_SqlServerOff_LogsNoInsertFailures()
+        public async Task PollTick_CompetitiveMatch_LogsNoInsertFailures()
         {
             var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
             var (matchesJson, matchId, _) = LoadRewrittenMatchFixture(new DateTime(2026, 11, 23, 11, 30, 0, DateTimeKind.Utc));
@@ -166,8 +166,6 @@ namespace ValorantAppTests
                 var (program, _, _) = CreateProgram(matchesJson, LoadRewrittenMmrHistoryFixture(matchId, newTier: 22, rrChange: 18), clock, logger);
 
                 await program.RunPollTickAsync();
-                // Event inserts ran fire-and-forget, so give them time to log.
-                await Task.Delay(TimeSpan.FromSeconds(2));
 
                 Assert.AreEqual(0, logger.Lines.ToList().Count(l => l.StartsWith("Failed to insert")));
             }

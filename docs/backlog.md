@@ -30,7 +30,7 @@ This file covers code-level debt. When an item gets an issue, link it and remove
 
 ## Tech debt
 - Secrets cleanup follow-up (#212): see "Next up".
-- Sync-over-async (`.Result`, `.GetAwaiter().GetResult()`) in `HenrikApi.cs`, `SqlExtensions.cs`,
+- Sync-over-async (`.Result`, `.GetAwaiter().GetResult()`) in `HenrikApi.cs`,
   `BaseValorantProgram.cs`, `Program.cs`.
 - Rate limiting is passive (logs only). No backoff on 429.
 - Dead code: `DiscordBot/DiscordBotCommand.cs`. Obsolete `MatchStats` columns (map/mode/rounds/length,

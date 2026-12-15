@@ -45,7 +45,7 @@ More detail:
 - [docs/backlog.md](docs/backlog.md): known issues and tech debt
 
 ## Tech stack
-C# / .NET 8 · Discord.Net · Microsoft.Data.Sqlite · Microsoft.Data.SqlClient · Serilog ·
+C# / .NET 8 · Discord.Net · Microsoft.Data.Sqlite · Serilog ·
 OpenTelemetry · MSTest + Moq · deployed as a `linux-x64` Docker image to a home NAS.
 
 ## Working on this repo with AI
