@@ -1,5 +1,5 @@
 # Alert rules for the bot (#228). Each query returns 1 when the problem exists (== bool / > bool), so "no data" is its own case:
-# only "Bot is down" alerts on no data. The Henrik rules use the built-in HTTP client metric. Rules on the Discord gateway and the daily report ship with the metrics in #235.
+# only "Bot is down" alerts on no data. The Henrik rules use the built-in HTTP client metric. The gateway and daily-report rules use the Discord and daily-report metrics.
 apiVersion: 1
 groups:
   - orgId: 1
@@ -131,5 +131,47 @@ groups:
         for: 5m
         annotations:
           summary: 'More than 10 HenrikDev 5xx responses in 10 minutes .'
+        labels:
+          severity: warning
+      - uid: gateway-down
+        title: 'Discord gateway disconnected'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, expr: 'valorantapp_discord_gateway_connected == bool 0', instant: true }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'The Discord client has been disconnected for 5 minutes.'
+        labels:
+          severity: critical
+      - uid: daily-report-old
+        title: 'Daily report is overdue'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, expr: '(time() - valorantapp_daily_report_last_success_timestamp) / 3600 > bool 26', instant: true }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: 'No daily report finished in the last 26 hours. A report where every channel failed still counts as finished.'
         labels:
           severity: warning
