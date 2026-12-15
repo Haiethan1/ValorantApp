@@ -128,6 +128,19 @@ In `Production`, setting any `VALORANTAPP_TESTMODE`-family variable also refuses
 Cloud agents and CI can `dotnet build` and `dotnet test` with no secrets (tests mock HTTP), but
 can't run the bot.
 
+### Local container check (dev PC)
+Runs the real image against the **dev** bot. Use it for changes to the Dockerfile, `compose.yaml`, metrics or `monitoring/`. One-time: copy
+`deploy/valorantapp.env.example` to `valorantapp.env` in the repo root (gitignored) with the dev Discord token and a Henrik key, and create
+`monitoring/.env` (gitignored) with `MONITORING_USER=1000:1000`, `GRAFANA_ADMIN_PASSWORD=<anything local>`.
+```bash
+docker build -t ghcr.io/haiethan1/valorantapp:dev .
+VALORANTAPP_TAG=dev VALORANTAPP_ENV=Development docker compose up -d     # bot first
+(cd monitoring && docker compose up -d)                                    # Grafana on http://localhost:3002
+docker compose logs -f                                                     # expect Development, Discord connected, "Poll tick finished"
+(cd monitoring && docker compose down) && docker compose down             # tear down, bot last (it owns the network)
+```
+Never use prod secrets or `VALORANTAPP_ENV=Production` here (two bots double-post). Automating this check: #233.
+
 ## Logs
 Console output, including the app log (not the API log), goes to `docker compose logs`. In `<nas-app-dir>/data`: `logs.txt` (app) and `apilogs.txt`
 (HenrikDev HTTP), rolling at 10 MB (`logs_001.txt`, …), with 5 `logs.txt` files and 10 `apilogs.txt` files kept. The owner copies them to
