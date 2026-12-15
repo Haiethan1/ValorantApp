@@ -44,7 +44,11 @@ namespace ValorantApp
             // Fail fast on missing secrets, before the database is touched. Logs key names only.
             AppConfig.Load(options);
 
-            ITable.CreateTables(DbSettings.Sqlite);
+            // A bot that can't open its database would still log in and look healthy while tracking nobody (#226): exit instead.
+            if (!ITable.CreateTables(DbSettings.Sqlite))
+            {
+                throw new InvalidOperationException("Could not open or create the SQLite database. Refusing to start; see the earlier error for the cause.");
+            }
 
             ServiceProvider serviceProvider = BuildServices(options);
             if (options.TestMode)
