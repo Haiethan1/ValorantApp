@@ -65,6 +65,13 @@ namespace ValorantApp.Valorant.Enums
         Glitch,
         #endregion
 
+        #region Gauntlet
+
+        [Description("Gauntlet")]
+        Gauntlet,
+
+        #endregion
+
         #region Unknown
 
         [Description("Unknown")]
@@ -115,6 +122,8 @@ namespace ValorantApp.Valorant.Enums
                     return Maps.Drift;
                 case "Glitch":
                     return Maps.Glitch;
+                case "Gauntlet":
+                    return Maps.Gauntlet;
                 default:
                     return Maps.Unknown;
             }
@@ -160,6 +169,8 @@ namespace ValorantApp.Valorant.Enums
                     return "Drift";
                 case Maps.Glitch:
                     return "Glitch";
+                case Maps.Gauntlet:
+                    return "Gauntlet";
                 default:
                     return "";
             }
@@ -206,6 +217,8 @@ namespace ValorantApp.Valorant.Enums
                     return "https://media.valorant-api.com/maps/2c09d728-42d5-30d8-43dc-96a05cc7ee9d/splash.png";
                 case Maps.Glitch:
                     return "https://media.valorant-api.com/maps/d6336a5a-428f-c591-98db-c8a291159134/splash.png";
+                case Maps.Gauntlet:
+                    return "https://media.valorant-api.com/maps/dd3a1cd9-41b1-50ea-3bd6-a7bb3c5978bd/splash.png";
                 default:
                     return "";
             }
