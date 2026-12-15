@@ -109,7 +109,7 @@ namespace ValorantApp.DiscordBot
 
         /// <summary>
         /// DEV ONLY. Registered in Program.ReadyAsync only outside Production (dev bot), and guarded again here.
-        /// Forgets your latest stored match (SQLite + SQL Server) so the poller re-fetches and re-posts it.
+        /// Forgets your latest stored match (SQLite) so the poller re-fetches and re-posts it.
         /// </summary>
         [SlashCommand("devdeletematch", "DEV ONLY: forget your latest stored match so it is re-posted on the next poll")]
         public async Task DevDeleteLastMatch()

@@ -520,16 +520,6 @@ namespace ValorantApp.Valorant
                     return false;
                 }
                 MatchesExtension.InsertRow(matches);
-
-                // A new competitive match should insert all of the puuids into ValorantPlayers and MatchPlayers
-                // Heatmap data lives only in SQL Server. With it off, every insert would be logged as a failure.
-                if (isComp && DbSettings.SqlServerEnabled)
-                {
-                    // Insert all users
-                    InsertValorantUsersInMatch(match);
-                    // Insert all events asynchronously
-                    InsertMatchEventsAndPlayerLocations(match);
-                }
             }
 
             if (matches == null)
@@ -594,184 +584,6 @@ namespace ValorantApp.Valorant
             }
 
             return usersInMatch;
-        }
-
-        private void InsertValorantUsersInMatch(MatchJson? match)
-        {
-            if (match?.Players?.All_Players == null
-                || match?.Metadata?.MatchId == null)
-            {
-                return;
-            }
-
-            string matchId = match.Metadata.MatchId;
-
-            foreach (MatchPlayerJson matchPlayer in match.Players?.All_Players ?? [])
-            {
-                if (matchPlayer?.Puuid == null
-                    || matchPlayer.Character == null)
-                {
-                    continue;
-                }
-
-                byte? team = matchPlayer.Team == null ? null : (byte)TeamExtension.TeamFromString(matchPlayer.Team);
-                Agents agent = AgentsExtension.AgentFromString(matchPlayer.Character);
-
-                try
-                {
-                    ValorantPlayersExtension.InsertRow(matchPlayer.Puuid);
-                    MatchPlayersExtension.InsertRow(matchId, matchPlayer.Puuid, team, agent);
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError(ex, $"Failed to insert player row for puuid={matchPlayer.Puuid}. {ex.Message}");
-                }
-            }
-        }
-
-        private async Task InsertMatchEventsAndPlayerLocations(MatchJson? match)
-        {
-            await Task.Run(() =>
-            {
-                if (match?.Rounds == null || match?.Metadata?.MatchId == null)
-                {
-                    return;
-                }
-
-                string matchId = match.Metadata.MatchId;
-
-                for (int i = 0; i < match.Rounds.Length; i++)
-                {
-                    MatchRoundsJson round = match.Rounds[i];
-
-                    try
-                    {
-                        if (round.Bomb_Planted == true && round.Plant_Events?.Planted_By?.Puuid != null)
-                        {
-                            MatchRoundsPlantEventsJson plantEvent = round.Plant_Events;
-                            if (MatchEventsExtension.InsertRow(matchId, i, EventType.Plant, plantEvent.Plant_Time_In_Round ?? 0, null, plantEvent.Planted_By.Puuid, null, out long plantEventIndex))
-                            {
-                                InsertPlayerLocations(plantEvent.Player_Locations_On_Plant, plantEventIndex);
-                            }
-                            else
-                            {
-                                Logger.LogWarning($"Failed to insert plant event row for match={match.Metadata?.MatchId ?? "unknown"} round={i}.");
-                            }
-                        }
-
-                        if (round.Bomb_Defused == true && round.Defuse_Events?.Defused_By?.Puuid != null)
-                        {
-                            MatchRoundsDefuseEventsJson defuseEvent = round.Defuse_Events;
-                            if (MatchEventsExtension.InsertRow(matchId, i, EventType.Defuse, defuseEvent.Defuse_Time_In_Round ?? 0, null, defuseEvent.Defused_By.Puuid, null, out long defuseEventIndex))
-                            {
-                                InsertPlayerLocations(defuseEvent.Player_Locations_On_Defuse, defuseEventIndex);
-                            }
-                            else
-                            {
-                                Logger.LogWarning($"Failed to insert defuse event row for match={match.Metadata?.MatchId ?? "unknown"} round={i}.");
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.LogError(ex, $"Failed to insert event row for match={match.Metadata?.MatchId ?? "unknown"} round={i}. {ex.Message}");
-                    }
-
-                    InsertKillEventsAndPlayerLocations(round.Player_Stats, i, matchId);
-                }
-            });
-
-        }
-
-        private void InsertKillEventsAndPlayerLocations(MatchRoundPlayerStatsJson[]? playerStats, int round, string matchId)
-        {
-            if (playerStats == null || playerStats.IsNullOrEmpty())
-            {
-                return;
-            }
-
-            foreach (MatchRoundPlayerStatsJson playerStat in playerStats)
-            {
-                if (playerStat.Kill_Events == null
-                    || playerStat.Kill_Events.IsNullOrEmpty()
-                    || playerStat.Player_Puuid == null)
-                {
-                    continue;
-                }
-
-                string puuid = playerStat.Player_Puuid;
-
-                foreach (RoundKillEventsJson killEvent in playerStat.Kill_Events)
-                {
-                    if (killEvent.Kill_Time_In_Round == null)
-                    {
-                        continue;
-                    }
-
-                    if (killEvent.Player_Locations_On_kill != null
-                        && killEvent.Victim_Puuid != null
-                        && killEvent.Victim_Death_Location != null)
-                    {
-                        RoundPlayerLocationOnEventJson victimLocationEvent = new()
-                        { 
-                            Location = killEvent.Victim_Death_Location,
-                            Player_Puuid = killEvent.Victim_Puuid,
-                            View_Radians = null,
-                        };
-
-                        killEvent.Player_Locations_On_kill = [.. killEvent.Player_Locations_On_kill, victimLocationEvent];
-                    }
-
-                    try
-                    {
-                        if (MatchEventsExtension.InsertRow(matchId, round, EventType.Kill, (int)killEvent.Kill_Time_In_Round, killEvent.Kill_Time_In_Match, killEvent.Killer_Puuid, killEvent.Victim_Puuid, out long eventIndex))
-                        {
-                            InsertPlayerLocations(killEvent.Player_Locations_On_kill, eventIndex);
-                        }
-                        else
-                        {
-                            Logger.LogWarning($"Failed to insert kill events row for round={round} puuid={puuid}.");
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.LogError(ex, $"Failed to insert kill events row for round={round} puuid={puuid}. {ex.Message}");
-                    }
-                }
-            }
-        }
-
-        private void InsertPlayerLocations(RoundPlayerLocationOnEventJson[]? playerLocations, long eventIndex)
-        {
-            if (playerLocations == null || playerLocations.IsNullOrEmpty())
-            {
-                return;
-            }
-
-            foreach (RoundPlayerLocationOnEventJson playerLocation in playerLocations)
-            {
-                if (playerLocation.Player_Puuid == null
-                    || playerLocation.Location?.X == null
-                    || playerLocation.Location.Y == null)
-                {
-                    continue;
-                }
-
-                string puuid = playerLocation.Player_Puuid;
-                int x = (int)playerLocation.Location.X;
-                int y = (int)playerLocation.Location.Y;
-                double? viewRadians = playerLocation.View_Radians;
-
-                try
-                {
-                    PlayerLocationsExtension.InsertRow(eventIndex, puuid, x, y, viewRadians);
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError(ex, $"Failed to insert player locations row for eventId={eventIndex} puuid={puuid}. {ex.Message}");
-                }
-            }
-
         }
 
         private async Task<(Dictionary<string, Task<MatchJson?>>, Dictionary<string, MmrHistoryJson>)> GetQueueUsersMatchStats(IEnumerable<string> users)
@@ -1020,7 +832,6 @@ namespace ValorantApp.Valorant
             }
 
             await UpdateDiscordBotConfig();
-            CleanUpMatchEvents();
             Interlocked.Exchange(ref _dailyLastSuccessUnix, _timeProvider.GetUtcNow().ToUnixTimeSeconds());
         }
 
@@ -1203,15 +1014,6 @@ namespace ValorantApp.Valorant
             int serverCount = _notifier.GuildCount;
             int matchesFound = MatchStatsExtension.MatchTotalCount();
             await _notifier.SetStatusAsync($"Matches Found {matchesFound} | {serverCount} Server{(serverCount == 1 ? string.Empty : "s")}");
-        }
-
-        /// <summary>
-        /// Delete MatchEvents rows older than 90 days
-        /// </summary>
-        /// <returns></returns>
-        public void CleanUpMatchEvents()
-        {
-            MatchEventsExtension.DeleteRows(90);
         }
 
         #endregion Daily Check

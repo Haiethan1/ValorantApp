@@ -2,16 +2,15 @@
 """One entry point for "is this change verified?", for agents and humans.
 
 Tiers:
-  quick  build + tests without the Docker SQL Server category (~35 s). The Stop hook runs this.
-  full   build + every test (SqlServer category only if Docker is up; CI always runs it)
+  quick  build + every test (~35 s). The Stop hook runs this.
+  full   build + every test
          + test-weakening guard vs merge-base(--base, HEAD) + old-vs-new replay on the synthetic DB when app code changed.
 Prints a markdown verdict block to paste into the PR description.
 Verdicts / exit codes: 0 PASS, 1 FAIL, 2 harness error (e.g. no dotnet), 3 INCOMPLETE (a check that should run didn't:
-SqlServer tests without Docker, guard error, --no-replay). Guard findings and a replay DIFFERENT don't fail the verdict:
+guard error, --no-replay). Guard findings and a replay DIFFERENT don't fail the verdict:
 they must be explained in the PR (AGENTS.md "Agent loop rules"). What no machine checks is listed at the end.
 
-Prerequisites: .NET 8 SDK, Python 3.10+ (stdlib only), git. Docker (Docker Desktop on Windows) for the SqlServer test
-category in the full tier: without it those tests are reported as not run and the verdict is INCOMPLETE.
+Prerequisites: .NET 8 SDK, Python 3.10+ (stdlib only), git.
 
 Usage:
   python -I tools/agent/verify.py                     # full tier vs origin/develop
@@ -83,10 +82,6 @@ def base_ref():
     return DEFAULT_BASE
 
 
-def docker_up():
-    return shutil.which("docker") is not None and run(["docker", "info"], timeout=20)[0] == 0
-
-
 def build(timeout):
     code, out = run(["dotnet", "build", SLN, "-nologo", "-v", "q", "-clp:ErrorsOnly"], timeout=timeout)
     if code == 124:
@@ -95,13 +90,11 @@ def build(timeout):
     return code == 0, errors[:20] or out.splitlines()[-15:]
 
 
-def tests(include_sqlserver, timeout):
+def tests(timeout):
     res_dir = tempfile.mkdtemp(prefix="verify-")
     try:
         cmd = ["dotnet", "test", SLN, "--no-build", "--nologo", "-v", "q",
                "--logger", "trx;LogFileName=verify.trx", "--results-directory", res_dir]
-        if not include_sqlserver:
-            cmd += ["--filter", "TestCategory!=SqlServer"]
         code, out = run(cmd, timeout=timeout)
         if code == 124:
             return False, {}, [out]
@@ -161,15 +154,8 @@ def check(tier, base, do_replay, timeouts):
     rows.append(("Build", "PASS" if ok else "FAIL"))
     if not ok:
         return Result("FAIL", rows, ["Build errors:"] + errs, [])
-    sql = tier == "full" and docker_up()
-    ok, counts, failures = tests(sql, timeouts["test"])
+    ok, counts, failures = tests(timeouts["test"])
     t = f"{counts.get('passed', '?')} passed, {counts.get('failed', '?')} failed, {counts.get('skipped', '?')} skipped"
-    if not sql:
-        if tier == "quick":
-            t += " (SqlServer category not run: quick tier)"
-        else:
-            t += " (SqlServer category NOT RUN: Docker not running. Start Docker Desktop; CI always runs them)"
-            incomplete = True
     rows.append(("Tests", ("PASS " if ok else "FAIL ") + t))
     if not ok:
         fail = True

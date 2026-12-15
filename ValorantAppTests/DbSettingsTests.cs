@@ -5,29 +5,15 @@ using System.IO;
 using System.Linq;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
-using ValorantApp.Valorant.Enums;
 
 namespace ValorantAppTests
 {
     /// <summary>
-    /// Component tests for DbSettings: with SQL Server disabled (see TestSetup) the DAOs work purely
-    /// against the temp SQLite file and never open a SQL Server connection.
+    /// Component tests for DbSettings and SQLite DAOs against the temp SQLite file.
     /// </summary>
     [TestClass]
     public class DbSettingsTests
     {
-        [TestMethod]
-        public void SqlServer_IsOffByDefault()
-        {
-            Assert.IsFalse(TestSetup.DefaultSqlServerEnabled);
-        }
-
-        [TestMethod]
-        public void SqlServer_IsDisabledInTests()
-        {
-            Assert.IsFalse(DbSettings.SqlServerEnabled);
-        }
-
         [TestMethod]
         public void DualWriteDao_WorksAgainstSqliteOnly()
         {
@@ -46,13 +32,6 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void SqlServerConnectionString_ThrowsWhenDisabled()
-        {
-            Assert.IsFalse(DbSettings.SqlServerEnabled);
-            Assert.ThrowsException<InvalidOperationException>(() => DbSettings.SqlServer);
-        }
-
-        [TestMethod]
         public void AppConfig_IsNotCopiedIntoTestOutput()
         {
             // The app build must not produce ValorantApp.dll.config: an App.config added back to the project would be built
@@ -60,38 +39,6 @@ namespace ValorantAppTests
             // ever comes back. A stale one from an old build: delete ValorantApp/bin and ValorantApp/obj.
             string path = Path.Combine(AppContext.BaseDirectory, "ValorantApp.dll.config");
             Assert.IsFalse(File.Exists(path), $"{path} should not be in the test output. Check ValorantAppTests.csproj.");
-        }
-
-        [DataTestMethod]
-        [DataRow("Server=nas-host,1433;Database=Valorant;User Id=sa;Password=x")]
-        [DataRow("Server=192.168.1.20,1433;Database=Valorant")]
-        [DataRow("Server=tcp:valorant.example.com,1433;Database=Valorant")]
-        public void SqlServerContainerGuard_RejectsNonLocalServers(string connectionString)
-        {
-            // The only way a test may enable SQL Server is SqlServerContainer.Enable, which must refuse anything that
-            // isn't the local Testcontainers instance.
-            Assert.ThrowsException<AssertFailedException>(() => SqlServerContainer.AssertLocal(connectionString));
-        }
-
-        [DataTestMethod]
-        [DataRow("Server=127.0.0.1,49153;Database=Valorant")]
-        [DataRow("Server=localhost,49153;Database=Valorant")]
-        public void SqlServerContainerGuard_AcceptsLocalServers(string connectionString)
-        {
-            SqlServerContainer.AssertLocal(connectionString);
-        }
-
-        [TestMethod]
-        public void SqlServerOnlyDaos_AreNoOps()
-        {
-            Assert.AreEqual(0, MatchEventsExtension.EventTotalCount());
-            Assert.IsFalse(MatchEventsExtension.InsertRow("match", 1, EventType.Kill, 0, null, null, null, out long eventIndex));
-            Assert.AreEqual(0L, eventIndex);
-
-            MatchEventsExtension.DeleteRows(90);
-            ValorantPlayersExtension.InsertRow("puuid");
-            MatchPlayersExtension.InsertRow("match", "puuid", 0, Agents.Jett);
-            PlayerLocationsExtension.InsertRow(1, "puuid", 0, 0, null);
         }
 
         [TestMethod]

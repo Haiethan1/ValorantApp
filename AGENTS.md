@@ -40,7 +40,7 @@ ValorantApp/
   Database/Tables/           row models; Database/Extensions/ static DAO classes (raw ADO.NET SQL)
   GenericExtensions/, GenericUtils/  helpers (SQL retry, HTTP logging, timers)
 ValorantAppTests/            MSTest: unit, component, and end-to-end tests; JSON fixtures in MockJsonResponse/
-db/                          SQL migration history (SQLite + SQL Server), applied by hand
+db/                          SQLite migration history and queries, applied by hand
 docs/                        project knowledge for humans and agents
 ```
 
@@ -66,11 +66,7 @@ docs/                        project knowledge for humans and agents
 - **Enums are persisted as integers** (e.g. `Agents` → `MatchPlayers.agent TINYINT`, `TeamEnum`,
   `EventTypeEnum`). **Only append new members at the end, before nothing else. Never reorder,
   insert, or delete.** (`Maps` and `Modes` are stored as text, but keep the same discipline.)
-- **SQLite-only at runtime.** SQLite (`myDatabase.db`, next to the binary) is the only active
-  database (`DbSettings.SqlServerEnabled` defaults to `false`). The SQL Server code, `db/sqlserver/`
-  scripts, and `SqlServer` tests still exist until a later cleanup, but the bot no longer dual-writes
-  or collects heatmap data. Schema changes now only need SQLite DDL, a `db/` migration script, and
-  model and DAO updates. See [docs/data-model.md](docs/data-model.md).
+- **SQLite-only.** SQLite (`myDatabase.db`, next to the binary) is the only database (SQL Server support and heatmap collection were removed in #195). Schema changes only need SQLite DDL, a `db/sqlite/` migration script, and model and DAO updates. See [docs/data-model.md](docs/data-model.md).
 - **HenrikDev rate limit** (~90 req/min on the key). The poller does 15 users per 30s tick. Don't add
   per-user API calls inside loops without accounting for the budget.
 - **Slash commands are registered globally** on every startup (`BulkOverwriteGlobalApplicationCommandsAsync`).
@@ -89,20 +85,18 @@ These keep autonomous work honest. A passing check only means the outputs matche
 - **No hardcoded stand-ins for missing plumbing** (copied data, magic IDs, special cases keyed to a fixture). If the
   right fix needs something that doesn't exist yet, say so and stop.
 - **Definition of done:** `python -I tools/agent/verify.py` (skill `verify`) says PASS, every guard finding and replay
-  difference is explained, and its verdict block is in the PR description. It needs Docker running for the SqlServer
-  tests (docs/testing.md#prerequisites). A Stop hook runs the quick tier automatically when code changed.
+  difference is explained, and its verdict block is in the PR description. A Stop hook runs the quick tier automatically when code changed.
 - **Blocked on the owner? Say so in one line.** (During a release run, see "Release runs" below: label the PR `needs-owner` and keep going on other issues instead of stopping.) If only the owner can unblock you (an upload, a decision, access you
   don't have), stop, explain what you need and why, and end your message with `NEEDS-OWNER: <exactly what you need>`.
   The Stop hook still runs its check. If the check fails, it lets you stop and tells the owner the change is not
-  verified. Never use it to skip a failure you could fix. An INCOMPLETE verdict because Docker isn't running is not a
-  blocker and doesn't need NEEDS-OWNER: say it in the PR description (CI runs the SqlServer tests).
+  verified. Never use it to skip a failure you could fix.
 - **Turn corrections into checks.** When the owner corrects you, propose where that lesson belongs: a rule here, a test,
   or an analyzer/CI check. Prefer the check.
 
 ## Release runs
 When the owner names a release scope (an ordered list of issues, tracked on the roadmap issue #179), work through it without waiting for them.
 - **Per issue:** branch `VAL-<n>` from `develop` (never from an unmerged branch, stacked PRs break the `linked-issue` check), implement, run
-  `python -I tools/agent/verify.py` (Docker must be running for the full tier), open the PR, then follow the user skill `ship-pr` (two reviews, fixes, re-review).
+  `python -I tools/agent/verify.py`, open the PR, then follow the user skill `ship-pr` (two reviews, fixes, re-review).
   Merge only what the "Who merges" rules below allow. Then start the next issue.
 - **Blocked on the owner** (owner-merge files, a decision, a secret, an upload, QA only they can do): label the PR `needs-owner`, add a
   "Needs the owner" section saying exactly what is needed, and **keep working on the next issue**. Never use `--admin` or change rules to get past it.
@@ -147,5 +141,4 @@ When the owner names a release scope (an ordered list of issues, tracked on the 
 - Refactors and other changes that shouldn't alter output: run the old-vs-new replay (`tools/replay/replay.py`, see
   docs/testing.md) with a DB copy the owner provides, and report whether it's IDENTICAL.
 - Re-triggering a recap on the dev bot: the dev-only slash command `/devdeletematch` (registered only in
-  `Development`, bot-owner only) deletes your latest stored match from SQLite (and SQL Server
-  if enabled) so the poller re-posts it on the next tick. Logic lives in `Database/Extensions/DevToolsExtension.cs`.
+  `Development`, bot-owner only) deletes your latest stored match from SQLite so the poller re-posts it on the next tick. Logic lives in `Database/Extensions/DevToolsExtension.cs`.

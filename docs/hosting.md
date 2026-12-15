@@ -15,7 +15,7 @@ to paste the output, or tell them where to save the files. Work on copies, never
 |---|---|---|
 | Dev PC (Windows 11, Git Bash) | n/a | Development, builds, publish. Keeps backups in `<backup-dir>` and logs in `<logs-dir>` |
 | Raspberry Pi 4B (2 GB), headless | `<pi-host>` | Retired prod host, kept as the rollback. `valorantapp` and `valdigest.timer` are disabled |
-| UGREEN NAS (UGOS) | `<nas-host>` | **Production bot** (Docker, `<nas-app-dir>`). Also SQL Server 2022 (`mcr.microsoft.com/mssql/server:2022-latest`): two standalone Docker containers (dev `<sql-dev-container>`:`<sql-dev-port>`, prod `<sql-prod-container>`:`<sql-prod-port>`), managed in the UGOS Docker UI. No compose file. Volume mappings aren't recorded. Unused by the bot since #175 (`SqlServerEnabled` defaults to `false`) |
+| UGREEN NAS (UGOS) | `<nas-host>` | **Production bot** (Docker, `<nas-app-dir>`). Also legacy SQL Server 2022 (`mcr.microsoft.com/mssql/server:2022-latest`): two standalone Docker containers (dev `<sql-dev-container>`:`<sql-dev-port>`, prod `<sql-prod-container>`:`<sql-prod-port>`), managed in the UGOS Docker UI. No compose file. Volume mappings aren't recorded. Unused since #175; SQL Server code was removed from the bot in #195 |
 
 ### Retired: how the bot ran on the Pi (rollback only)
 Don't start it while the NAS bot is running (they would double-post). Follow the rollback in [plans/nas-move.md](plans/nas-move.md).
@@ -122,7 +122,7 @@ report the NAS itself being down.
 | Discord bot | `Discord:BotToken` via `dotnet user-secrets` (private test server) | `VALORANTAPP_Discord__BotToken` via `valorantapp.env` on the NAS (live friend-group servers) |
 | HenrikDev key | `Henrik:ApiKey` via `dotnet user-secrets` | `VALORANTAPP_Henrik__ApiKey` via `valorantapp.env` on the NAS |
 | SQLite | `myDatabase.db` in the local build output folder (or `ConnectionStrings:Sqlite`) | `<nas-app-dir>/data/myDatabase.db` |
-| SQL Server | Disabled by default (`SqlServerEnabled = false`, #175) | Disabled by default (`SqlServerEnabled = false`, #175) |
+| SQL Server | Removed (#195) | Removed (#195) |
 
 With no secrets set, `dotnet run` refuses to start (logging missing key names only, never values).
 In `Production`, setting any `VALORANTAPP_TESTMODE`-family variable also refuses startup.
@@ -162,8 +162,8 @@ Console output, including the app log (not the API log), goes to `docker compose
 `<logs-dir>` with `scp -O`.
 
 ## Backups
-- SQLite: manual, no schedule (#194). On the NAS: `sudo docker compose stop`; on the PC: `scp -O <nas-ssh>:<nas-app-dir>/data/myDatabase.db <backup-dir>/DB/<date>.db`; on the NAS: `sudo docker compose start`. **There is now no automatic off-device copy of the SQLite database** (SQL Server dual-writes are disabled by default).
+- SQLite: manual, no schedule (#194). On the NAS: `sudo docker compose stop`; on the PC: `scp -O <nas-ssh>:<nas-app-dir>/data/myDatabase.db <backup-dir>/DB/<date>.db`; on the NAS: `sudo docker compose start`. **There is now no automatic off-device copy of the SQLite database.**
 - Releases: every one is an image on GHCR tagged with its commit SHA. Old Pi builds are in `<backup-dir>/releaseFiles/<date>/`. After credential rotation, release backups from before #141 hold dead tokens and cannot log in.
-- SQL Server: **none** (disabled by default since #175; legacy data lives only in the NAS Docker volumes).
+- SQL Server: **none** (removed from the bot in #195; legacy data lives only in the NAS Docker volumes).
 - `<backup-dir>` also holds owner artifacts: year-end stats scripts, a post-match-analysis
   design diagram, and an embed prototype.
