@@ -17,17 +17,23 @@ namespace ValorantAppTests
             Assert.AreEqual(new DateTime(2020, 6, 1, 7, 0, 0, DateTimeKind.Utc), e1a1.StartDate);
             Assert.AreEqual(new DateTime(2020, 8, 4, 0, 0, 0, DateTimeKind.Utc), e1a1.EndDate);
 
-            // NOTE: possible bug: EpisodeActExtension.Mapping: E25A2 has Act = 1 hardcoded instead of 2
+            // #144: acts since 2025 carry their own number and real (valorant-api.com) end dates.
             var e25a2 = EpisodeActExtension.GetEpisodeActInfo("E25A2");
             Assert.IsNotNull(e25a2);
             Assert.AreEqual(25, e25a2.Episode);
-            Assert.AreEqual(1, e25a2.Act);
+            Assert.AreEqual(2, e25a2.Act);
+            Assert.AreEqual(new DateTime(2025, 4, 30, 0, 0, 0, DateTimeKind.Utc), e25a2.EndDate);
 
-            // NOTE: possible bug: EpisodeActExtension.Mapping: E25A3 has Act = 1 hardcoded instead of 3
             var e25a3 = EpisodeActExtension.GetEpisodeActInfo("E25A3");
             Assert.IsNotNull(e25a3);
-            Assert.AreEqual(25, e25a3.Episode);
-            Assert.AreEqual(1, e25a3.Act);
+            Assert.AreEqual(3, e25a3.Act);
+
+            var e26a6 = EpisodeActExtension.GetEpisodeActInfo("E26A6");
+            Assert.IsNotNull(e26a6);
+            Assert.AreEqual(26, e26a6.Episode);
+            Assert.AreEqual(6, e26a6.Act);
+            Assert.AreEqual(new DateTime(2026, 10, 14, 0, 0, 0, DateTimeKind.Utc), e26a6.StartDate);
+            Assert.AreEqual(new DateTime(2027, 1, 6, 0, 0, 0, DateTimeKind.Utc), e26a6.EndDate);
         }
 
         [TestMethod]
@@ -38,10 +44,29 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void GetEpisodeActInfo_NullInput_ThrowsArgumentNullException()
+        public void GetEpisodeActInfo_NullInput_ReturnsNull()
         {
-            // NOTE: possible bug: EpisodeActExtension.GetEpisodeActInfo does not check null before Dictionary.TryGetValue
-            Assert.ThrowsException<ArgumentNullException>(() => EpisodeActExtension.GetEpisodeActInfo(null!));
+            Assert.IsNull(EpisodeActExtension.GetEpisodeActInfo(null));
+        }
+
+        [TestMethod]
+        public void Table_ActsAreContiguousFromE25A1ToTheEnd()
+        {
+            // Within 2025-2027 each act starts when the previous one ends, and acts are numbered 1-6 per year.
+            DateTime previousEnd = EpisodeActExtension.GetEpisodeActInfo("E25A1")!.StartDate;
+            foreach (int episode in new[] { 25, 26, 27 })
+            {
+                for (int act = 1; act <= 6; act++)
+                {
+                    var info = EpisodeActExtension.GetEpisodeActInfo($"E{episode}A{act}");
+                    Assert.IsNotNull(info, $"E{episode}A{act}");
+                    Assert.AreEqual(episode, info.Episode);
+                    Assert.AreEqual(act, info.Act);
+                    Assert.AreEqual(previousEnd, info.StartDate, $"E{episode}A{act} must start where the previous act ended");
+                    Assert.IsTrue(info.EndDate > info.StartDate);
+                    previousEnd = info.EndDate;
+                }
+            }
         }
 
         [TestMethod]
@@ -76,34 +101,33 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void GetEpisodeActInfosForDate_StaleAndBoundaryDates_PinsCurrentBehavior()
+        public void GetEpisodeActInfosForDate_OutsideTheTable_ReturnsNull()
         {
-            // NOTE: possible bug: EpisodeActExtension.GetEpisodeActInfosForDate: dates before E1A1 fall back to Mapping.Last() (E25A3) instead of null
-            var beforeFirst = EpisodeActExtension.GetEpisodeActInfosForDate(new DateTime(2019, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-            Assert.AreEqual(25, beforeFirst.Episode);
-            Assert.AreEqual(1, beforeFirst.Act);
+            // #144: no more falling back to the last entry for dates before the first act, in a gap, or after the last act.
+            Assert.IsNull(EpisodeActExtension.GetEpisodeActInfosForDate(new DateTime(2019, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
+            Assert.IsNull(EpisodeActExtension.GetEpisodeActInfosForDate(new DateTime(2025, 1, 7, 12, 0, 0, DateTimeKind.Utc))); // gap between E9A3 and E25A1
+            Assert.IsNull(EpisodeActExtension.GetEpisodeActInfosForDate(new DateTime(2035, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
+        }
 
-            // NOTE: possible bug: EpisodeActExtension.GetEpisodeActInfosForDate: gap between E9A3 and E25A1 falls back to Mapping.Last() (E25A3)
-            var inGap = EpisodeActExtension.GetEpisodeActInfosForDate(new DateTime(2025, 1, 7, 12, 0, 0, DateTimeKind.Utc));
-            Assert.AreEqual(25, inGap.Episode);
-            Assert.AreEqual(1, inGap.Act);
-
-            // NOTE: possible bug: EpisodeActExtension.GetEpisodeActInfosForDate: E25A2 and E25A3 ranges overlap; FirstOrDefault returns E25A2 with Act = 1
-            var overlap = EpisodeActExtension.GetEpisodeActInfosForDate(new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc));
-            Assert.AreEqual(25, overlap.Episode);
-            Assert.AreEqual(1, overlap.Act);
-            Assert.AreEqual(new DateTime(2030, 4, 30, 0, 0, 0, DateTimeKind.Utc), overlap.EndDate);
-
-            // NOTE: possible bug: EpisodeActExtension.GetEpisodeActInfosForDate: dates after 2030 fall back to Mapping.Last() (E25A3) instead of null
-            var afterLast = EpisodeActExtension.GetEpisodeActInfosForDate(new DateTime(2035, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-            Assert.AreEqual(25, afterLast.Episode);
-            Assert.AreEqual(1, afterLast.Act);
+        [DataTestMethod]
+        [DataRow(2025, 3, 5, 25, 2)]      // E25A2 start boundary
+        [DataRow(2026, 6, 1, 26, 3)]      // used to resolve to E25A2 with Act = 1 (2030 end date)
+        [DataRow(2026, 12, 15, 26, 6)]    // today when this was written
+        [DataRow(2027, 1, 6, 27, 1)]      // E26A6 end boundary is E27A1 start
+        public void GetEpisodeActInfosForDate_CurrentActs_ReturnsTheRightAct(int year, int month, int day, int expectedEpisode, int expectedAct)
+        {
+            var act = EpisodeActExtension.GetEpisodeActInfosForDate(new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Utc));
+            Assert.IsNotNull(act);
+            Assert.AreEqual(expectedEpisode, act.Episode);
+            Assert.AreEqual(expectedAct, act.Act);
         }
 
         [DataTestMethod]
         [DataRow(2020, 8, 4, 0, 1, 1)]       // E1A1 exact end date
         [DataRow(2020, 8, 4, 18, 1, 1)]      // E1A1 end date with non-zero time (truncated to midnight)
         [DataRow(2024, 1, 9, 0, 7, 3)]       // E7A3 exact end date
+        [DataRow(2026, 6, 24, 0, 26, 3)]     // #144: act-end reports work again after E25A1 (they never matched the 2030 end dates)
+        [DataRow(2027, 1, 6, 0, 26, 6)]      // end of the 2026 episode
         public void GetEpisodeActInfosForEndDate_MatchingEndDates_ReturnsExpected(
             int year, int month, int day, int hour, int expectedEpisode, int expectedAct)
         {
