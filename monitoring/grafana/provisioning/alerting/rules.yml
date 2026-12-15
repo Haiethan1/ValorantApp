@@ -1,5 +1,5 @@
 # Alert rules for the bot (#228). Each query returns 1 when the problem exists (== bool / > bool), so "no data" is its own case:
-# only "Bot is down" alerts on no data. Rules marked "needs #235" use metrics added there and stay quiet until the bot has them.
+# only "Bot is down" alerts on no data. The Henrik rules use the built-in HTTP client metric. Rules on the Discord gateway and the daily report ship with the metrics in #235.
 apiVersion: 1
 groups:
   - orgId: 1
@@ -98,7 +98,7 @@ groups:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
             datasourceUid: prometheus
-            model: { refId: A, expr: 'sum(increase(valorantapp_http_requests{status="429"}[10m])) > bool 0', instant: true }
+            model: { refId: A, expr: 'sum(increase(system_net_http_http_client_request_duration_count{server_address=~"api\\.henrikdev.*", http_response_status_code="429"}[10m])) > bool 0', instant: true }
           - refId: B
             datasourceUid: __expr__
             model: { refId: B, type: reduce, expression: A, reducer: last }
@@ -109,7 +109,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'HenrikDev returned 429 for 10 minutes straight (needs the endpoint metrics from #235).'
+          summary: 'HenrikDev returned 429s for 10 minutes .'
         labels:
           severity: warning
       - uid: henrik-errors
@@ -119,7 +119,7 @@ groups:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
             datasourceUid: prometheus
-            model: { refId: A, expr: 'sum(increase(valorantapp_http_requests{status=~"5..|error"}[10m])) > bool 10', instant: true }
+            model: { refId: A, expr: 'sum(increase(system_net_http_http_client_request_duration_count{server_address=~"api\\.henrikdev.*", http_response_status_code=~"5.."}[10m])) > bool 10', instant: true }
           - refId: B
             datasourceUid: __expr__
             model: { refId: B, type: reduce, expression: A, reducer: last }
@@ -130,48 +130,6 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: 'More than 10 HenrikDev 5xx or failed requests in 10 minutes (needs #235).'
-        labels:
-          severity: warning
-      - uid: gateway-down
-        title: 'Discord gateway disconnected'
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 600, to: 0 }
-            datasourceUid: prometheus
-            model: { refId: A, expr: 'valorantapp_discord_gateway_connected == bool 0', instant: true }
-          - refId: B
-            datasourceUid: __expr__
-            model: { refId: B, type: reduce, expression: A, reducer: last }
-          - refId: C
-            datasourceUid: __expr__
-            model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        annotations:
-          summary: 'The Discord client has been disconnected for 5 minutes (needs #235).'
-        labels:
-          severity: critical
-      - uid: daily-report-old
-        title: 'Daily report is overdue'
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 600, to: 0 }
-            datasourceUid: prometheus
-            model: { refId: A, expr: '(time() - valorantapp_daily_report_last_success_timestamp) / 3600 > bool 26', instant: true }
-          - refId: B
-            datasourceUid: __expr__
-            model: { refId: B, type: reduce, expression: A, reducer: last }
-          - refId: C
-            datasourceUid: __expr__
-            model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
-        noDataState: OK
-        execErrState: Error
-        for: 0s
-        annotations:
-          summary: 'No daily report finished in the last 26 hours (needs #235). A report where every channel failed still counts as finished.'
+          summary: 'More than 10 HenrikDev 5xx responses in 10 minutes .'
         labels:
           severity: warning
