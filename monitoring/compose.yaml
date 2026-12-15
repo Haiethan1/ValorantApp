@@ -1,3 +1,6 @@
+# Project name (otherwise the folder name): keeps the containers recognizable next to TeslaMate's on the NAS.
+name: shamebot-monitoring
+
 services:
   prometheus:
     image: prom/prometheus:v3.16.0
