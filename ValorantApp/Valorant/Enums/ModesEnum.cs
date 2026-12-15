@@ -40,6 +40,9 @@ namespace ValorantApp.Valorant.Enums
         [Description("Premier")]
         Premier,
 
+        [Description("Gauntlet: Glitched")]
+        GauntletGlitched,
+
 
         [Description("Unknown")]
         Unknown,
@@ -75,6 +78,8 @@ namespace ValorantApp.Valorant.Enums
                     return Modes.SwiftPlay;
                 case "premier":
                     return Modes.Premier;
+                case "gauntlet:glitched":
+                    return Modes.GauntletGlitched;
                 default:
                     return Modes.Unknown;
             }
@@ -108,6 +113,8 @@ namespace ValorantApp.Valorant.Enums
                     return "SwiftPlay";
                 case Modes.Premier:
                     return "Premier";
+                case Modes.GauntletGlitched:
+                    return "Gauntlet: Glitched";
                 default:
                     return "";
             }
