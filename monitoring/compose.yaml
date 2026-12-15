@@ -1,0 +1,48 @@
+# Project name (otherwise the folder name): keeps the containers recognizable next to TeslaMate's on the NAS.
+name: shamebot-monitoring
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    user: "${MONITORING_USER:?set MONITORING_USER=uid:gid in .env}"
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=90d
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./data/prometheus:/prometheus
+    networks:
+      - default
+      - valorantapp_default
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    user: "${MONITORING_USER:?set MONITORING_USER=uid:gid in .env}"
+    restart: unless-stopped
+    ports:
+      - "${GRAFANA_PORT:-3002}:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?set it in .env}
+      - GF_ANALYTICS_REPORTING_ENABLED=false
+      # Alert notifications (#228). Unset sends to a dead address, so alerts still show in Grafana but go nowhere.
+      - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-http://alerts-not-configured.invalid/}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana-dashboards:ro
+      - ./data/grafana:/var/lib/grafana
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  valorantapp_default:
+    external: true

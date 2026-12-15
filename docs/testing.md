@@ -3,27 +3,22 @@
 How to prove a change works in this repo. Design and rationale: [plans/e2e-validation.md](plans/e2e-validation.md).
 
 ## Prerequisites
-.NET 8 SDK, Python 3.10+ (stdlib only, for `tools/`), git. **Docker** (Docker Desktop on Windows, running) for the
-`SqlServer` test category. Without it those tests are Inconclusive locally and are reported as not run by
-`tools/agent/verify.py`. CI always runs them.
+.NET 8 SDK, Python 3.10+ (stdlib only, for `tools/`), git.
 
 ## One command: verify
 ```bash
 python -I tools/agent/verify.py                 # full: build, all tests, test-weakening guard, synthetic replay
-python -I tools/agent/verify.py --tier quick    # build + tests minus SqlServer (~35 s), what the Stop hook runs
+python -I tools/agent/verify.py --tier quick    # build + all tests (~35 s), what the Stop hook runs
 ```
-Prints a verdict block for the PR description: PASS (0), FAIL (1), ERROR (2) or INCOMPLETE (3, e.g. Docker not running
-for the SqlServer tests). Skill: `.claude/skills/verify` (also documents the Stop hook). The commands below are what it
+Prints a verdict block for the PR description: PASS (0), FAIL (1), ERROR (2) or INCOMPLETE (3, e.g. `--no-replay`). Skill: `.claude/skills/verify` (also documents the Stop hook). The commands below are what it
 runs. The tools have their own regression tests: `python -I -m unittest discover -s tools/agent -p "test_*.py"`.
 
 ## Commands
 ```bash
 dotnet build
-dotnet test        # all tests: local, no secrets, no network, no Discord, never a real SQL Server
-dotnet test --filter "TestCategory!=SqlServer"   # skip the Docker-backed SQL Server tests (~1 min container start)
+dotnet test        # all tests: local, no secrets, no network, no Discord
 dotnet tool restore && dotnet stryker            # mutation testing (scope in stryker-config.json), per release
 ```
-The `SqlServer` category needs Docker. Without it those tests are Inconclusive locally and **fail in CI**.
 `dotnet test` must be green before you call anything done. Some tests are skipped on purpose: the opt-in
 real-Discord smoke test (below), and `[Ignore]`d tests that pin known bugs or stale game content until they're fixed
 (each has a [backlog](backlog.md) entry or issue; `grep -rn '\[Ignore' ValorantAppTests` lists them). Never treat an
@@ -49,17 +44,11 @@ Notes:
 
 ## Safety: tests can never touch prod
 `ValorantAppTests/TestSetup.cs` runs once per test run and:
-- sets `DbSettings.SqlServerEnabled = false`, so every SQL Server write is skipped or a no-op, and
 - points `DbSettings.Sqlite` at a throwaway temp file with the schema created.
 
 - the test build never contains `ValorantApp.dll.config` (guarded by `DbSettingsTests.AppConfig_IsNotCopiedIntoTestOutput`), and tests never read `dotnet user-secrets` or the prod `<env-file>`.
 
-Never read `dotnet user-secrets` or `<env-file>` from a test. The **only** way a test may enable SQL Server is `SqlServerContainer.Enable()`
-(`ValorantAppTests/SqlServerContainer.cs`): it starts a throwaway SQL Server 2022 in Docker (Testcontainers, same image
-as the NAS), applies `db/sqlserver/*.sql`, refuses any non-local server, and returns a scope that turns SQL Server
-back off. Use it from `[TestInitialize]`/`[TestCleanup]` in a `[TestCategory("SqlServer")]` class, as
-`SqlServerDualWriteTests` does. Never set `DbSettings.SqlServerEnabled = true` or `DbSettings.SqlServer` directly. `DbSettings` (in
-`ValorantApp/Database/Extensions/DbSettings.cs`) defaults `SqlServerEnabled` to `false` (SQLite-only in production too).
+Never read `dotnet user-secrets` or `<env-file>` from a test. (SQL Server code and `SqlServer` tests were removed in #195.)
 
 **Never start the real executable without `VALORANTAPP_TESTMODE=1` from a test or script.** In `Production`, any
 `VALORANTAPP_TESTMODE`-family variable makes startup refuse. See "Test mode" below.
@@ -81,7 +70,7 @@ Shared helpers: `RecordingNotifier` (fake `IDiscordNotifier`: records sent embed
 (test clock), `TestSetup`.
 
 ## Seams (how production code is made testable)
-- `DbSettings` (`Sqlite`, `SqlServer`, `SqlServerEnabled`): swap/disable databases.
+- `DbSettings` (`Sqlite`): swap the database path.
 - `IDiscordNotifier` / `DiscordNotifier`: all outbound Discord posts and the bot status go through it.
 - `BaseValorantProgram.Start()` starts the timers (called from `RunBotAsync`); the constructor does not.
   `internal RunPollTickAsync()` and `RunDailyCheckAsync()` run one tick/daily job on demand
@@ -107,7 +96,7 @@ Opt-in with `VALORANTAPP_TESTMODE=1`; fails closed (`ValorantApp/AppOptions.cs`)
   tick), `daily` (the 11:00 UTC job) and `quit`. Each command runs to completion and is answered with
   `OK <command>` or `ERR <command>: <exception>`. This is what the replay uses.
 
-In test mode the app never reads bot tokens or `Henrik:ApiKey` (nor user-secrets or `<env-file>`), never logs into Discord, and disables SQL Server writes.
+In test mode the app never reads bot tokens or `Henrik:ApiKey` (nor user-secrets or `<env-file>`), and never logs into Discord.
 It prints `READY` once started (timers running, or waiting for commands in manual mode), then blocks until
 stdin is closed. Outside test mode these variables must not
 be set: startup throws if they are, so they can never look like production overrides.
@@ -176,7 +165,7 @@ heuristic, so it can't see a weakened fixture or a widened tolerance in a helper
   ids on first read.
 - **Fixtures are old.** The poller drops matches older than 3 days, so rewrite a fixture's start time before serving
   it (or fix the clock). Prefer the non-competitive Swiftplay fixture (`Matches_10_31_2023.json`) for poll-tick tests:
-  competitive matches also need an mmr-history response (see `CompetitiveE2ETests`) and enter the heatmap code path (skipped while `SqlServerEnabled` is `false`). The
+  competitive matches also need an mmr-history response (see `CompetitiveE2ETests`). The
   daily report only counts **competitive** matches, so its tests use the competitive fixture seeded straight into SQLite.
 - **Time:** inject a `FixedTimeProvider` instead of relying on the real date.
 - **E2E recipe** (copy `PollTickE2ETests`): seed via DAOs, build the program with `RecordingNotifier` and a
@@ -193,7 +182,7 @@ Run in `Development` (the default when `VALORANTAPP_ENV` is unset, using `dotnet
 attach a debugger if pausing at breakpoints). Never run with `VALORANTAPP_ENV=Production` or prod secrets from a dev machine.
 1. Start the bot. Expect `ShameBotDevelop is connected!` and `Registered global commands: ...` in `logs.txt`
    (next to the binary), then `Poll tick finished in ...` one minute later and every ~30 s.
-2. `/devdeletematch` (bot owner only, dev only) forgets your latest stored match in SQLite (and SQL Server if enabled); the
+2. `/devdeletematch` (bot owner only, dev only) forgets your latest stored match in SQLite; the
    poller re-posts it on the next tick if it is still your latest match and under 3 days old.
 
 ## Not covered yet

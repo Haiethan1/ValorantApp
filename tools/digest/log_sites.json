@@ -328,6 +328,18 @@
     "method": "ReadyAsync"
   },
   {
+    "id": "c5a0aeda",
+    "level": "ERR",
+    "prefix": "Metrics server failed to start on port ",
+    "template": "Metrics server failed to start on port {*}.",
+    "literals": [
+      "Metrics server failed to start on port ",
+      "."
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "StartMetricsServer"
+  },
+  {
     "id": "b7599d5d",
     "level": "INF",
     "prefix": "Starting ValorantApp",
@@ -339,16 +351,15 @@
     "method": "ValorantApp"
   },
   {
-    "id": "526d28cb",
+    "id": "dcedb7a6",
     "level": "INF",
     "prefix": "ValorantApp version ",
-    "template": "ValorantApp version {*}, {*} on {*}, pid {*}, SQL Server {*}",
+    "template": "ValorantApp version {*}, {*} on {*}, pid {*}",
     "literals": [
       "ValorantApp version ",
       ", ",
       " on ",
-      ", pid ",
-      ", SQL Server "
+      ", pid "
     ],
     "file": "ValorantApp/Program.cs",
     "method": "ValorantApp"
@@ -382,6 +393,18 @@
     "method": "LogMatch"
   },
   {
+    "id": "7440506d",
+    "level": "ERR",
+    "prefix": "Failed to get the last match for PUUID: ",
+    "template": "Failed to get the last match for PUUID: {*}. {*}",
+    "literals": [
+      "Failed to get the last match for PUUID: ",
+      ". "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "CheckValorantUsersInMatch"
+  },
+  {
     "id": "bb07c538",
     "level": "ERR",
     "prefix": "Poll watchdog: no poll tick finished in ",
@@ -403,96 +426,6 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "GetValorantUser"
-  },
-  {
-    "id": "e75cba82",
-    "level": "ERR",
-    "prefix": "Failed to insert kill events row for round=",
-    "template": "Failed to insert kill events row for round={*} puuid={*}. {*}",
-    "literals": [
-      "Failed to insert kill events row for round=",
-      " puuid=",
-      ". "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "InsertKillEventsAndPlayerLocations"
-  },
-  {
-    "id": "929f7f86",
-    "level": "WRN",
-    "prefix": "Failed to insert kill events row for round=",
-    "template": "Failed to insert kill events row for round={*} puuid={*}.",
-    "literals": [
-      "Failed to insert kill events row for round=",
-      " puuid=",
-      "."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "InsertKillEventsAndPlayerLocations"
-  },
-  {
-    "id": "d5251383",
-    "level": "ERR",
-    "prefix": "Failed to insert event row for match=",
-    "template": "Failed to insert event row for match={*} round={*}. {*}",
-    "literals": [
-      "Failed to insert event row for match=",
-      " round=",
-      ". "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "InsertMatchEventsAndPlayerLocations"
-  },
-  {
-    "id": "82f3e747",
-    "level": "WRN",
-    "prefix": "Failed to insert defuse event row for match=",
-    "template": "Failed to insert defuse event row for match={*} round={*}.",
-    "literals": [
-      "Failed to insert defuse event row for match=",
-      " round=",
-      "."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "InsertMatchEventsAndPlayerLocations"
-  },
-  {
-    "id": "8a4613a3",
-    "level": "WRN",
-    "prefix": "Failed to insert plant event row for match=",
-    "template": "Failed to insert plant event row for match={*} round={*}.",
-    "literals": [
-      "Failed to insert plant event row for match=",
-      " round=",
-      "."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "InsertMatchEventsAndPlayerLocations"
-  },
-  {
-    "id": "831a75e7",
-    "level": "ERR",
-    "prefix": "Failed to insert player locations row for eventId=",
-    "template": "Failed to insert player locations row for eventId={*} puuid={*}. {*}",
-    "literals": [
-      "Failed to insert player locations row for eventId=",
-      " puuid=",
-      ". "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "InsertPlayerLocations"
-  },
-  {
-    "id": "4705937d",
-    "level": "ERR",
-    "prefix": "Failed to insert player row for puuid=",
-    "template": "Failed to insert player row for puuid={*}. {*}",
-    "literals": [
-      "Failed to insert player row for puuid=",
-      ". "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "InsertValorantUsersInMatch"
   },
   {
     "id": "acb3a4ad",
@@ -706,6 +639,18 @@
       "\n                        NumberOfMinutesAtPreviousTier = ",
       "\n                        AverageHeadshots = ",
       "\n                        AverageBodyshots = "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateCurrentTierAllUsers"
+  },
+  {
+    "id": "744f159e",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*}: no act in the table for {*}; add the new year's acts to EpisodeActInfos.cs",
+    "literals": [
+      ": no act in the table for ",
+      "; add the new year's acts to EpisodeActInfos.cs"
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateCurrentTierAllUsers"

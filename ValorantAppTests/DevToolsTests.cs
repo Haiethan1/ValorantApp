@@ -5,7 +5,7 @@ using ValorantApp.Database.Extensions;
 namespace ValorantAppTests
 {
     /// <summary>
-    /// Component tests for DevToolsExtension against the temp SQLite DB (SQL Server disabled, see TestSetup).
+    /// Component tests for DevToolsExtension against the temp SQLite DB (see TestSetup).
     /// </summary>
     [TestClass]
     public class DevToolsTests

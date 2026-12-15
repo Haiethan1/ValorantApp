@@ -41,6 +41,7 @@ namespace ValorantAppTests
         [DataRow("Summit", Maps.Summit)]
         [DataRow("Drift", Maps.Drift)]
         [DataRow("Glitch", Maps.Glitch)]
+        [DataRow("Gauntlet", Maps.Gauntlet)]
         [DataRow("ascent", Maps.Unknown)] // Exact case-sensitive match in switch
         [DataRow("BIND", Maps.Unknown)]
         [DataRow("InvalidMap", Maps.Unknown)]
@@ -57,6 +58,7 @@ namespace ValorantAppTests
         [DataRow(Maps.Summit, "Summit")]
         [DataRow(Maps.Drift, "Drift")]
         [DataRow(Maps.Glitch, "Glitch")]
+        [DataRow(Maps.Gauntlet, "Gauntlet")]
         [DataRow(Maps.Unknown, "")]
         public void StringFromMap_ReturnsExpected(Maps map, string expected)
         {
@@ -69,6 +71,7 @@ namespace ValorantAppTests
         [DataRow("Swift Play", Modes.SwiftPlay)]
         [DataRow("swiftplay", Modes.SwiftPlay)]
         [DataRow("Snowball Fight", Modes.SnowBallFight)]
+        [DataRow("Gauntlet: Glitched", Modes.GauntletGlitched)]
         [DataRow("InvalidMode", Modes.Unknown)]
         [DataRow("", Modes.Unknown)]
         public void ModeFromString_MapsExpected(string input, Modes expected)
@@ -85,6 +88,7 @@ namespace ValorantAppTests
         [DataTestMethod]
         [DataRow(Modes.Competitive, "Competitive")]
         [DataRow(Modes.SwiftPlay, "SwiftPlay")]
+        [DataRow(Modes.GauntletGlitched, "Gauntlet: Glitched")]
         [DataRow(Modes.Unknown, "")]
         public void StringFromMode_ReturnsExpected(Modes mode, string expected)
         {

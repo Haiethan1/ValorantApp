@@ -6,9 +6,11 @@ using Discord.WebSocket;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
+using Prometheus;
 using Serilog;
 using Serilog.Extensions.Logging;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Reflection;
 using ValorantApp.Database.Extensions;
 using ValorantApp.DiscordBot;
@@ -24,6 +26,8 @@ namespace ValorantApp
         private IServiceProvider _servicesProvider;
         private readonly BaseValorantProgram _program;
         private readonly ILogger<ValorantApp> _logger;
+        private readonly Counter<long> _commandCount;
+        private readonly Histogram<double> _interactionDelay;
 
         static void Main(string[] args)
         {
@@ -31,9 +35,8 @@ namespace ValorantApp
 
             if (options.TestMode)
             {
-                // Fail closed: never the configured database, never SQL Server.
+                // Fail closed: never the configured database.
                 DbSettings.Sqlite = $"Data Source={options.SqlitePath}";
-                DbSettings.SqlServerEnabled = false;
             }
 
             ConfigureLogging();
@@ -43,7 +46,11 @@ namespace ValorantApp
             // Fail fast on missing secrets, before the database is touched. Logs key names only.
             AppConfig.Load(options);
 
-            ITable.CreateTables(DbSettings.Sqlite);
+            // A bot that can't open its database would still log in and look healthy while tracking nobody (#226): exit instead.
+            if (!ITable.CreateTables(DbSettings.Sqlite))
+            {
+                throw new InvalidOperationException("Could not open or create the SQLite database. Refusing to start; see the earlier error for the cause.");
+            }
 
             ServiceProvider serviceProvider = BuildServices(options);
             if (options.TestMode)
@@ -53,8 +60,27 @@ namespace ValorantApp
             }
 
             ValorantApp program = serviceProvider.GetRequiredService<ValorantApp>();
+            StartMetricsServer(AppConfig.Current.MetricsPort, serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
 
             program.RunBotAsync().GetAwaiter().GetResult();
+        }
+
+        private static void StartMetricsServer(int? port, ILogger<ValorantApp> logger)
+        {
+            if (port == null)
+            {
+                return;
+            }
+
+            try
+            {
+                new MetricServer(port.Value).Start();
+            }
+            catch (Exception ex)
+            {
+                // Telemetry must never stop the bot.
+                logger.LogError(ex, $"Metrics server failed to start on port {port}.");
+            }
         }
 
         private static void LogUnhandledExceptions(ILogger<ValorantApp> logger)
@@ -209,9 +235,14 @@ namespace ValorantApp
             _client = client;
             _logger = logger;
 
+            // #235. Labels are command names (a handful) and a fixed outcome; never user or channel IDs.
+            _program.Meter.CreateObservableGauge("discord.gateway.connected", () => _client.ConnectionState == ConnectionState.Connected ? 1 : 0);
+            _commandCount = _program.Meter.CreateCounter<long>("discord.commands");
+            _interactionDelay = _program.Meter.CreateHistogram<double>("discord.interaction.handler.delay", "s");
+
             string version = typeof(ValorantApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
             _logger.LogInformation("Starting ValorantApp");
-            _logger.LogInformation($"ValorantApp version {version}, {(AppConfig.Current.IsProduction ? "prod" : "dev")} on {Environment.MachineName}, pid {Environment.ProcessId}, SQL Server {(DbSettings.SqlServerEnabled ? "on" : "off")}");
+            _logger.LogInformation($"ValorantApp version {version}, {(AppConfig.Current.IsProduction ? "prod" : "dev")} on {Environment.MachineName}, pid {Environment.ProcessId}");
         }
 
         public async Task RunBotAsync()
@@ -363,6 +394,7 @@ namespace ValorantApp
         {
             // Age since Discord created the interaction: the 3 second limit is measured from there (#198).
             double ageMs = (DateTimeOffset.UtcNow - context.Interaction.CreatedAt).TotalMilliseconds;
+            _commandCount.Add(1, new KeyValuePair<string, object?>("command", command?.Name ?? "unknown"), new KeyValuePair<string, object?>("outcome", result.IsSuccess ? "ok" : "error"));
             string summary = $"Command {command?.Name ?? "unknown"} by user {context.User.Id} in channel {context.Channel?.Id}, finished {ageMs:0}ms after Discord sent it, responded={context.Interaction.HasResponded}";
             if (result.IsSuccess)
             {
@@ -409,12 +441,15 @@ namespace ValorantApp
         {
             try
             {
+                // The 3 second reply deadline runs from when Discord created the interaction (#198).
+                _interactionDelay.Record((DateTimeOffset.UtcNow - arg.CreatedAt).TotalSeconds);
                 SocketInteractionContext interactionContext = new SocketInteractionContext(_client, arg);
                 _logger.LogInformation($"{nameof(HandleInteractionAsync)}: interaction {arg.Id} reached the handler {(DateTimeOffset.UtcNow - arg.CreatedAt).TotalMilliseconds:0}ms after Discord sent it");
                 await _interactions.ExecuteCommandAsync(interactionContext, _servicesProvider);
             }
             catch (Exception ex)
             {
+                _commandCount.Add(1, new KeyValuePair<string, object?>("command", "unknown"), new KeyValuePair<string, object?>("outcome", "exception"));
                 _logger.LogError(ex, $"{nameof(HandleInteractionAsync)} exception: {ex.Message}");
                 try
                 {

@@ -24,13 +24,13 @@ This file covers code-level debt. When an item gets an issue, link it and remove
 
 ## Half-finished features
 - **Heatmap** (`/heatmap`): owner-gated by a hardcoded Discord ID, returns a placeholder `result.png`.
-  Event and location capture is off since SQL Server was turned off (#175), so it needs a new storage plan.
-- **SQL Server:** turned off (#175). Deleting the code is #195. See [data-model.md](data-model.md).
+  Event and location capture was removed with the SQL Server code (#195), so it needs a new storage plan.
+- **SQL Server:** turned off (#175) and the code deleted (#195). See [data-model.md](data-model.md).
 - Embed pagination for reports with >20 items (TODO in `BaseValorantProgram.cs`).
 
 ## Tech debt
 - Secrets cleanup follow-up (#212): see "Next up".
-- Sync-over-async (`.Result`, `.GetAwaiter().GetResult()`) in `HenrikApi.cs`, `SqlExtensions.cs`,
+- Sync-over-async (`.Result`, `.GetAwaiter().GetResult()`) in `HenrikApi.cs`,
   `BaseValorantProgram.cs`, `Program.cs`.
 - Rate limiting is passive (logs only). No backoff on 429.
 - Dead code: `DiscordBot/DiscordBotCommand.cs`. Obsolete `MatchStats` columns (map/mode/rounds/length,

@@ -1,32 +1,32 @@
 # Data model
 
-## SQLite only (SQL Server disabled by default)
-| | SQLite | SQL Server |
+## SQLite only (SQL Server removed in #195)
+| | SQLite | SQL Server (removed in #195) |
 |---|---|---|
-| Where | `myDatabase.db` in the app's working dir (prod: `<nas-app-dir>/data`) | Docker on the NAS (`<nas-host>`), DB `Valorant`. Separate dev and prod containers (see docs/hosting.md) |
-| Connection | `ConnectionStrings:Sqlite` (defaults to `myDatabase.db`) | Removed in #141 (SQL Server disabled by default) |
-| Role | **Only active database.** Source of truth for all reads and writes. | **Disabled by default** (`DbSettings.SqlServerEnabled = false`). Code and `db/sqlserver/` scripts remain for a later cleanup; still exercised by the `SqlServer` tests via `SqlServerContainer`. |
-| Schema created by | App at startup (`CREATE TABLE IF NOT EXISTS`) + manual scripts in `db/sqlite/` | Manual: `db/sqlserver/2024-11_schema.sql`. No auto-creation. |
+| Where | `myDatabase.db` in the app's working dir (prod: `<nas-app-dir>/data`) | Legacy containers on the NAS (`<nas-host>`), DB `Valorant`. Separate dev and prod containers (see docs/hosting.md) |
+| Connection | `ConnectionStrings:Sqlite` (defaults to `myDatabase.db`) | Removed in #141 (config) and #195 (all code) |
+| Role | **Only database.** Source of truth for all reads and writes. | **Removed (#195).** Previously disabled by default since #175 (`SqlServerEnabled = false`). |
+| Schema created by | App at startup (`CREATE TABLE IF NOT EXISTS`) + manual scripts in `db/sqlite/` | Historically manual (`db/sqlserver/`, deleted in #195). |
 | Backups | Manual copy to the dev PC (`<backup-dir>/DB/`) | **None** |
 
-**Why SQL Server exists:** heatmap data (per-kill events and player positions) caused SQLite
+**Why SQL Server existed:** heatmap data (per-kill events and player positions) caused SQLite
 performance problems in late 2024. The SQL Server migration started but wasn't finished, so core
-reads never moved. Since #175, `DbSettings.SqlServerEnabled` defaults to `false`: the bot runs on
-SQLite only (no dual writes), and heatmap tables (players seen, match players, events, player locations) are no
-longer collected or moved to SQLite.
+reads never moved. From #175 it defaulted to off (`SqlServerEnabled = false`), and in #195 all SQL
+Server code, dual writes, heatmap collection, and `db/sqlserver/` scripts were removed: the bot
+runs on SQLite only.
 
 ## Table name mapping
-| Concept | SQLite | SQL Server | Model (`Database/Tables/`) | DAO (`Database/Extensions/`) |
+| Concept | SQLite | Historical SQL Server (removed #195) | Model (`Database/Tables/`) | DAO (`Database/Extensions/`) |
 |---|---|---|---|---|
 | Tracked users (Riot ↔ Discord) | `ValorantUsers` | `lu_valorant_users` | `ValorantUsers` | `ValorantUsersExtension` |
 | Channel subscriptions | `ValorantChannelMapping` | `lu_valorant_channel_mappings` | `ValorantChannelMappings` | `ValorantChannelMappingsExtension` |
 | Match metadata | `Matches` | `lu_matches` | `Matches` | `MatchesExtension` |
 | Per-player match stats (tracked users) | `MatchStats` | `lu_match_stats` | `MatchStats` | `MatchStatsExtension` |
-| All players seen (heatmap) | (script exists, unused) | `lu_valorant_players` | `ValorantPlayers` | `ValorantPlayersExtension` |
-| Players in a match + agent (heatmap) | (script exists, unused) | `lu_match_players` | `MatchPlayers` | `MatchPlayersExtension` |
-| Kill and other round events (heatmap) | (script exists, unused) | `lu_match_events` | `MatchEvents` | `MatchEventsExtension` |
-| Player x/y at each event (heatmap) | (script exists, unused) | `lu_player_locations` | `PlayerLocations` | `PlayerLocationsExtension` |
-| Query retry log | `QueryLog`? | `lu_query_log` | n/a | `GenericExtensions/SqlExtensions.cs` |
+| All players seen (heatmap) | (script exists, unused) | `lu_valorant_players` | (removed #195) | (removed #195) |
+| Players in a match + agent (heatmap) | (script exists, unused) | `lu_match_players` | (removed #195) | (removed #195) |
+| Kill and other round events (heatmap) | (script exists, unused) | `lu_match_events` | (removed #195) | (removed #195) |
+| Player x/y at each event (heatmap) | (script exists, unused) | `lu_player_locations` | (removed #195) | (removed #195) |
+| Query retry log | `QueryLog`? | `lu_query_log` | n/a | (removed #195) |
 
 Whether the Nov-2024 SQLite heatmap tables were ever applied on the Pi is unconfirmed. Verify against
 a copy of the prod DB before relying on them.
@@ -39,7 +39,7 @@ a copy of the prod DB before relying on them.
 No migration framework. Scripts in `db/` are applied **by hand** in filename order:
 - `db/sqlite/`: applied to prod's `myDatabase.db`, with the bot stopped
   (owner only; see docs/hosting.md and the `deploy-nas` skill).
-- `db/sqlserver/`: legacy SQL Server scripts, still applied by `SqlServerContainer` in tests.
+- `db/sqlserver/`: legacy SQL Server scripts, removed in #195 (previously `2024-11_schema.sql` and `2026-11_match_stats_rr_change_smallint.sql`).
 - `db/queries/`: ad-hoc reporting queries, not migrations (e.g. year-end stats).
 
 When changing schema:

@@ -178,6 +178,31 @@ namespace ValorantAppTests
 
         #region Service composition
 
+        // #235: the Discord metrics live on the program's meter; the gateway gauge reads 0 until the client is connected.
+        [TestMethod]
+        public void BuildServices_RegistersDiscordMetrics_GatewayDisconnectedReadsZero()
+        {
+            using ServiceProvider provider = global::ValorantApp.ValorantApp.BuildServices(new AppOptions());
+            var program = provider.GetRequiredService<BaseValorantProgram>();
+            provider.GetRequiredService<global::ValorantApp.ValorantApp>();
+
+            var names = new List<string>();
+            double gateway = -1;
+            using var listener = new System.Diagnostics.Metrics.MeterListener();
+            listener.InstrumentPublished = (i, l) =>
+            {
+                if (i.Meter != program.Meter) return;
+                names.Add(i.Name);
+                l.EnableMeasurementEvents(i);
+            };
+            listener.SetMeasurementEventCallback<int>((i, v, _, _) => { if (i.Name == "discord.gateway.connected") gateway = v; });
+            listener.Start();
+            listener.RecordObservableInstruments();
+
+            CollectionAssert.IsSubsetOf(new[] { "discord.gateway.connected", "discord.commands", "discord.interaction.handler.delay" }, names);
+            Assert.AreEqual(0, gateway);
+        }
+
         [TestMethod]
         public void BuildServices_Production_ResolvesFullGraphWithRealNotifier()
         {

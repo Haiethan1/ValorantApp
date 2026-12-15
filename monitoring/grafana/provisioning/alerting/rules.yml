@@ -1,0 +1,177 @@
+# Alert rules for the bot (#228). Each query returns 1 when the problem exists (== bool / > bool), so "no data" is its own case:
+# only "Bot is down" alerts on no data. The Henrik rules use the built-in HTTP client metric. The gateway and daily-report rules use the Discord and daily-report metrics.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: shamebot
+    folder: Shamebot
+    interval: 1m
+    rules:
+      - uid: bot-down
+        title: 'Bot is down'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, expr: 'up{job="valorantapp"} == bool 0', instant: true }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
+        noDataState: Alerting
+        execErrState: Error
+        for: 3m
+        annotations:
+          summary: 'Prometheus cannot scrape the bot (down, restarting, or the container is gone).'
+        labels:
+          severity: critical
+      - uid: poll-stalled
+        title: 'Poller stalled'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, expr: 'valorantapp_poll_seconds_since_last_tick > bool 120', instant: true }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        annotations:
+          summary: 'No poll tick finished for over 2 minutes (the watchdog restarts the bot at 10).'
+        labels:
+          severity: critical
+      - uid: restart-loop
+        title: 'Bot restarting repeatedly'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, expr: 'changes(process_start_time_seconds{job="valorantapp"}[30m]) >= bool 3', instant: true }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: 'The bot restarted 3 or more times in 30 minutes (crash or watchdog loop).'
+        labels:
+          severity: critical
+      - uid: no-players
+        title: 'No players tracked'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, expr: 'valorantapp_players_tracked == bool 0', instant: true }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'The bot is up but tracks nobody (database or user load problem, see #226).'
+        labels:
+          severity: warning
+      - uid: henrik-429
+        title: 'HenrikDev rate limited'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, expr: 'sum(increase(system_net_http_http_client_request_duration_count{server_address=~"api\\.henrikdev.*", http_response_status_code="429"}[10m])) > bool 0', instant: true }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: 'HenrikDev returned 429s for 10 minutes .'
+        labels:
+          severity: warning
+      - uid: henrik-errors
+        title: 'HenrikDev errors'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, expr: 'sum(increase(system_net_http_http_client_request_duration_count{server_address=~"api\\.henrikdev.*", http_response_status_code=~"5.."}[10m])) > bool 10', instant: true }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'More than 10 HenrikDev 5xx responses in 10 minutes .'
+        labels:
+          severity: warning
+      - uid: gateway-down
+        title: 'Discord gateway disconnected'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, expr: 'valorantapp_discord_gateway_connected == bool 0', instant: true }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'The Discord client has been disconnected for 5 minutes.'
+        labels:
+          severity: critical
+      - uid: daily-report-old
+        title: 'Daily report is overdue'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, expr: '(time() - valorantapp_daily_report_last_success_timestamp) / 3600 > bool 26', instant: true }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: 'No daily report finished in the last 26 hours. A report where every channel failed still counts as finished.'
+        labels:
+          severity: warning

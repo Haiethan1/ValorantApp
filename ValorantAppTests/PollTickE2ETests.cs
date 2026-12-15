@@ -6,6 +6,7 @@ using Moq;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -178,6 +179,59 @@ namespace ValorantAppTests
             }
         }
 
+        // #176: what Prometheus scrapes after a tick, and nothing in it identifies a player.
+        [TestMethod]
+        public async Task PollTick_RecordsMetrics_WithoutPlayerIdentifiers()
+        {
+            var (fixtureJson, matchId, _) = LoadRewrittenFixture(DateTime.UtcNow.AddMinutes(-30));
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                var (program, _, _) = CreateProgram(fixtureJson);
+                var values = new Dictionary<string, double>();
+                using var listener = new MeterListener();
+                listener.InstrumentPublished = (instrument, l) =>
+                {
+                    if (instrument.Meter == program.Meter) l.EnableMeasurementEvents(instrument);
+                };
+                listener.SetMeasurementEventCallback<long>((i, v, _, _) => values[i.Name] = v);
+                listener.SetMeasurementEventCallback<int>((i, v, _, _) => values[i.Name] = v);
+                listener.SetMeasurementEventCallback<double>((i, v, _, _) => values[i.Name] = v);
+                listener.Start();
+                await ExportAsync(); // starts prometheus-net's adapter, which only sees what is recorded after this
+
+                await program.RunPollTickAsync();
+                listener.RecordObservableInstruments();
+
+                Assert.AreEqual(1, values["players.tracked"]);
+                Assert.AreEqual(1, values["matches.found"]);
+                Assert.AreEqual(0, values["poll.player.failures"]);
+                Assert.IsTrue(values.ContainsKey("poll.tick.duration"));
+                string scrape = await ExportAsync();
+                StringAssert.Contains(scrape, "poll_tick_duration");
+                StringAssert.Contains(scrape, "poll_seconds_since_last_tick");
+                string MatchesFound(string s) => s.Split('\n').Single(l => l.StartsWith("valorantapp_matches_found ")); // the registry is process-wide, so compare instead of expecting 1
+                string before = MatchesFound(scrape);
+                await program.RunPollTickAsync(); // finds nothing new, so the running total must not move
+                string scrape2 = await ExportAsync();
+                Assert.AreEqual(before, MatchesFound(scrape2));
+                foreach (string s in new[] { scrape, scrape2 })
+                    Assert.IsFalse(s.Contains(EthanPuuid) || s.Contains("Player01") || s.Contains(EthanDiscordId.ToString()), "No player identifiers in metrics");
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+            }
+        }
+
+        private static async Task<string> ExportAsync()
+        {
+            using var stream = new MemoryStream();
+            await Prometheus.Metrics.DefaultRegistry.CollectAndExportAsTextAsync(stream);
+            return System.Text.Encoding.UTF8.GetString(stream.ToArray());
+        }
+
         // #193: one failing send must not drop the other channels' recaps, and the failure is logged with match and channel.
         [TestMethod]
         public async Task PollTick_OneChannelSendFails_OtherChannelStillPosts()
@@ -201,9 +255,21 @@ namespace ValorantAppTests
                     });
                 var logger = new ListLogger<BaseValorantProgram>();
                 var (program, _, _) = CreateProgram(fixtureJson, logger: logger, sendThrough: flaky.Object);
+                long recapFailures = 0;
+                using var listener = new MeterListener();
+                listener.InstrumentPublished = (instrument, l) =>
+                {
+                    if (instrument.Meter == program.Meter && instrument.Name == "discord.send.failures") l.EnableMeasurementEvents(instrument);
+                };
+                listener.SetMeasurementEventCallback<long>((_, v, tags, _) =>
+                {
+                    if (tags.ToArray().Any(t => t.Key == "kind" && (string?)t.Value == "recap")) recapFailures += v;
+                });
+                listener.Start();
 
                 await program.RunPollTickAsync();
 
+                Assert.AreEqual(1, recapFailures, "The failed send must count as one recap failure");
                 Assert.AreEqual(2, calls, "Both channels must be attempted");
                 Assert.AreEqual(1, sentTo.Count, "The channel after the failing one must still post");
                 Assert.IsTrue(logger.Lines.Any(l => l.Contains($"match id {matchId}") && l.Contains("to channel") && l.Contains("send failed")), "The failure must be logged with match and channel");

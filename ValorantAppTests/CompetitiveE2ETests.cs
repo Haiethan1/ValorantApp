@@ -155,7 +155,7 @@ namespace ValorantAppTests
         #region Tests
 
         [TestMethod]
-        public async Task PollTick_CompetitiveMatch_SqlServerOff_LogsNoInsertFailures()
+        public async Task PollTick_CompetitiveMatch_LogsNoInsertFailures()
         {
             var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
             var (matchesJson, matchId, _) = LoadRewrittenMatchFixture(new DateTime(2026, 11, 23, 11, 30, 0, DateTimeKind.Utc));
@@ -166,8 +166,6 @@ namespace ValorantAppTests
                 var (program, _, _) = CreateProgram(matchesJson, LoadRewrittenMmrHistoryFixture(matchId, newTier: 22, rrChange: 18), clock, logger);
 
                 await program.RunPollTickAsync();
-                // Event inserts ran fire-and-forget, so give them time to log.
-                await Task.Delay(TimeSpan.FromSeconds(2));
 
                 Assert.AreEqual(0, logger.Lines.ToList().Count(l => l.StartsWith("Failed to insert")));
             }
@@ -275,6 +273,32 @@ namespace ValorantAppTests
                 Assert.AreEqual(1, embed.Fields.Length);
                 Assert.AreEqual($"{RankEmojis.Ascendant2.ToDescriptionString()} Competitive Stats", embed.Fields[0].Name);
                 Assert.AreEqual("Matches: 1 | Minutes: 31\nK/D/A: 19/15/13\nHeadshot: 42.5% | Bodyshot: 52.5%", embed.Fields[0].Value);
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+            }
+        }
+
+        // #144: with no act in the table (here 2035) the tier-change message still posts, without season stats.
+        [TestMethod]
+        public async Task PollTick_CompetitiveMatch_Promotion_NoActInTable_StillPostsTierChangeMessage()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2035, 6, 1, 12, 0, 0, TimeSpan.Zero));
+            DateTime matchTime = new(2035, 6, 1, 11, 30, 0, DateTimeKind.Utc);
+            var (matchesJson, matchId, _) = LoadRewrittenMatchFixture(matchTime);
+            string mmrHistoryJson = LoadRewrittenMmrHistoryFixture(matchId, newTier: 23, rrChange: 21);
+
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                var (program, notifier, _) = CreateProgram(matchesJson, mmrHistoryJson, clock);
+
+                await program.RunPollTickAsync();
+
+                Assert.AreEqual(2, notifier.Sent.Count, "Recap and tier-change embed are both posted");
+                StringAssert.StartsWith(notifier.Sent[1].Embed.Fields[0].Value, "Matches: 0 | Minutes: 0");
             }
             finally
             {

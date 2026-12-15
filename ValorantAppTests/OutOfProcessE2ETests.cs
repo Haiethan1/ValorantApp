@@ -223,11 +223,11 @@ namespace ValorantAppTests
                 Process.BeginErrorReadLine();
             }
 
-            public static AppProcess Start(string henrikUrl, bool seedDatabase = true, int pollInitialDelayMs = 0, int pollIntervalMs = 300)
+            public static AppProcess Start(string henrikUrl, bool seedDatabase = true, int pollInitialDelayMs = 0, int pollIntervalMs = 300, string? unusableSqliteDir = null)
             {
                 string tempDir = Path.Combine(Path.GetTempPath(), $"valorantapp-oop-{Guid.NewGuid():N}");
                 Directory.CreateDirectory(tempDir);
-                string sqlitePath = Path.Combine(tempDir, "e2e.db");
+                string sqlitePath = Path.Combine(unusableSqliteDir ?? tempDir, "e2e.db");
                 string recordPath = Path.Combine(tempDir, "rec.jsonl");
 
                 if (seedDatabase)
@@ -382,6 +382,21 @@ namespace ValorantAppTests
 
             var embeds = ReadEmbedLines(app.RecordPath);
             Assert.AreEqual(1, embeds.Count, "rec.jsonl must still contain exactly one embed line");
+        }
+
+        // #226: a database that can't be opened must stop the bot before it logs in, not leave it running with no players.
+        [TestMethod]
+        public async Task OutOfProcess_DatabaseCannotBeOpened_ExitsNonZeroBeforeStarting()
+        {
+            string missingDir = Path.Combine(Path.GetTempPath(), $"valorantapp-nodir-{Guid.NewGuid():N}");
+            await using var app = AppProcess.Start("http://127.0.0.1:5999/", seedDatabase: false, unusableSqliteDir: missingDir);
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await app.Process.WaitForExitAsync(cts.Token);
+            app.Process.WaitForExit();
+
+            Assert.AreNotEqual(0, app.Process.ExitCode, "Process must exit non-zero when the database can't be opened.");
+            StringAssert.Contains(app.GetStderr(), "SQLite database");
         }
 
         [TestMethod]

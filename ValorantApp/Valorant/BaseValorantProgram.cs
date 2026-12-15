@@ -3,6 +3,7 @@ using Discord.WebSocket;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
 using ValorantApp.DiscordBot;
@@ -26,6 +27,11 @@ namespace ValorantApp.Valorant
         /// <summary>Current UTC time from the injected clock (the system clock in production).</summary>
         private DateTime NowUtc => _timeProvider.GetUtcNow().UtcDateTime;
 
+        // Scraped at /metrics (#176). No names, PUUIDs or channel IDs in labels.
+        internal Meter Meter { get; } = new("ValorantApp");
+        private readonly Histogram<double> _tickDuration;
+        private readonly Counter<long> _matchesFound, _pollFailures, _sendFailures;
+
         public BaseValorantProgram(IDiscordNotifier notifier, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider = null)
         {
             Users = new();
@@ -34,6 +40,19 @@ namespace ValorantApp.Valorant
             _notifier = notifier;
             _timeProvider = timeProvider ?? TimeProvider.System;
             Logger = logger;
+            _tickDuration = Meter.CreateHistogram<double>("poll.tick.duration", "s");
+            _matchesFound = Meter.CreateCounter<long>("matches.found");
+            _pollFailures = Meter.CreateCounter<long>("poll.player.failures");
+            _sendFailures = Meter.CreateCounter<long>("discord.send.failures");
+            // Read on the scrape thread, so it keeps rising while the poller is hung.
+            Meter.CreateObservableGauge("poll.seconds.since.last.tick", () =>
+            {
+                long last = Interlocked.Read(ref _lastTickFinished);
+                return last == 0 ? 0 : Stopwatch.GetElapsedTime(last).TotalSeconds;
+            });
+            Meter.CreateObservableGauge("players.tracked", () => Users.Count);
+            _dailyLastSuccessUnix = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
+            Meter.CreateObservableGauge("daily.report.last.success.timestamp", () => Interlocked.Read(ref _dailyLastSuccessUnix));
             ReloadFromDB();
         }
 
@@ -83,6 +102,8 @@ namespace ValorantApp.Valorant
 
         private static readonly TimeSpan DefaultStallLimit = TimeSpan.FromMinutes(10);
         private long _lastTickFinished;
+        // Starts at construction so an alert on its age can't fire before the first run after a restart (#235).
+        private long _dailyLastSuccessUnix;
         private readonly ManualResetEventSlim _watchdogStop = new();
 
         #endregion
@@ -278,6 +299,12 @@ namespace ValorantApp.Valorant
             }
             finally
             {
+                _tickDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds);
+                _matchesFound.Add(_tickMatches);
+                _pollFailures.Add(_tickFailed);
+                // Zero, so the series exists before the first failure.
+                _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "recap"));
+                _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "daily"));
                 // The digest counts ticks by this line (tools/digest/digest.py).
                 Logger.LogInformation($"Poll tick finished in {Stopwatch.GetElapsedTime(started).TotalSeconds:0.0}s: {_tickPolled} players polled, {_tickMatches} new matches, {_tickFailed} failed.{(aborted ? " Aborted." : "")}");
             }
@@ -324,6 +351,7 @@ namespace ValorantApp.Valorant
                     }
                     catch (Exception ex)
                     {
+                        _sendFailures.Add(1, new KeyValuePair<string, object?>("kind", "recap"));
                         // One failing channel must not drop the other recaps or the tier update. The match is already stored, so this recap is not retried (#193).
                         Logger.LogError(ex, $"{nameof(SendMatchRecap)}: Failed to send recap for match id {matchid} to channel {channelId} (Discord code {(ex as Discord.Net.HttpException)?.DiscordCode}). {ex.Message}");
                     }
@@ -492,16 +520,6 @@ namespace ValorantApp.Valorant
                     return false;
                 }
                 MatchesExtension.InsertRow(matches);
-
-                // A new competitive match should insert all of the puuids into ValorantPlayers and MatchPlayers
-                // Heatmap data lives only in SQL Server. With it off, every insert would be logged as a failure.
-                if (isComp && DbSettings.SqlServerEnabled)
-                {
-                    // Insert all users
-                    InsertValorantUsersInMatch(match);
-                    // Insert all events asynchronously
-                    InsertMatchEventsAndPlayerLocations(match);
-                }
             }
 
             if (matches == null)
@@ -568,184 +586,6 @@ namespace ValorantApp.Valorant
             return usersInMatch;
         }
 
-        private void InsertValorantUsersInMatch(MatchJson? match)
-        {
-            if (match?.Players?.All_Players == null
-                || match?.Metadata?.MatchId == null)
-            {
-                return;
-            }
-
-            string matchId = match.Metadata.MatchId;
-
-            foreach (MatchPlayerJson matchPlayer in match.Players?.All_Players ?? [])
-            {
-                if (matchPlayer?.Puuid == null
-                    || matchPlayer.Character == null)
-                {
-                    continue;
-                }
-
-                byte? team = matchPlayer.Team == null ? null : (byte)TeamExtension.TeamFromString(matchPlayer.Team);
-                Agents agent = AgentsExtension.AgentFromString(matchPlayer.Character);
-
-                try
-                {
-                    ValorantPlayersExtension.InsertRow(matchPlayer.Puuid);
-                    MatchPlayersExtension.InsertRow(matchId, matchPlayer.Puuid, team, agent);
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError(ex, $"Failed to insert player row for puuid={matchPlayer.Puuid}. {ex.Message}");
-                }
-            }
-        }
-
-        private async Task InsertMatchEventsAndPlayerLocations(MatchJson? match)
-        {
-            await Task.Run(() =>
-            {
-                if (match?.Rounds == null || match?.Metadata?.MatchId == null)
-                {
-                    return;
-                }
-
-                string matchId = match.Metadata.MatchId;
-
-                for (int i = 0; i < match.Rounds.Length; i++)
-                {
-                    MatchRoundsJson round = match.Rounds[i];
-
-                    try
-                    {
-                        if (round.Bomb_Planted == true && round.Plant_Events?.Planted_By?.Puuid != null)
-                        {
-                            MatchRoundsPlantEventsJson plantEvent = round.Plant_Events;
-                            if (MatchEventsExtension.InsertRow(matchId, i, EventType.Plant, plantEvent.Plant_Time_In_Round ?? 0, null, plantEvent.Planted_By.Puuid, null, out long plantEventIndex))
-                            {
-                                InsertPlayerLocations(plantEvent.Player_Locations_On_Plant, plantEventIndex);
-                            }
-                            else
-                            {
-                                Logger.LogWarning($"Failed to insert plant event row for match={match.Metadata?.MatchId ?? "unknown"} round={i}.");
-                            }
-                        }
-
-                        if (round.Bomb_Defused == true && round.Defuse_Events?.Defused_By?.Puuid != null)
-                        {
-                            MatchRoundsDefuseEventsJson defuseEvent = round.Defuse_Events;
-                            if (MatchEventsExtension.InsertRow(matchId, i, EventType.Defuse, defuseEvent.Defuse_Time_In_Round ?? 0, null, defuseEvent.Defused_By.Puuid, null, out long defuseEventIndex))
-                            {
-                                InsertPlayerLocations(defuseEvent.Player_Locations_On_Defuse, defuseEventIndex);
-                            }
-                            else
-                            {
-                                Logger.LogWarning($"Failed to insert defuse event row for match={match.Metadata?.MatchId ?? "unknown"} round={i}.");
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.LogError(ex, $"Failed to insert event row for match={match.Metadata?.MatchId ?? "unknown"} round={i}. {ex.Message}");
-                    }
-
-                    InsertKillEventsAndPlayerLocations(round.Player_Stats, i, matchId);
-                }
-            });
-
-        }
-
-        private void InsertKillEventsAndPlayerLocations(MatchRoundPlayerStatsJson[]? playerStats, int round, string matchId)
-        {
-            if (playerStats == null || playerStats.IsNullOrEmpty())
-            {
-                return;
-            }
-
-            foreach (MatchRoundPlayerStatsJson playerStat in playerStats)
-            {
-                if (playerStat.Kill_Events == null
-                    || playerStat.Kill_Events.IsNullOrEmpty()
-                    || playerStat.Player_Puuid == null)
-                {
-                    continue;
-                }
-
-                string puuid = playerStat.Player_Puuid;
-
-                foreach (RoundKillEventsJson killEvent in playerStat.Kill_Events)
-                {
-                    if (killEvent.Kill_Time_In_Round == null)
-                    {
-                        continue;
-                    }
-
-                    if (killEvent.Player_Locations_On_kill != null
-                        && killEvent.Victim_Puuid != null
-                        && killEvent.Victim_Death_Location != null)
-                    {
-                        RoundPlayerLocationOnEventJson victimLocationEvent = new()
-                        { 
-                            Location = killEvent.Victim_Death_Location,
-                            Player_Puuid = killEvent.Victim_Puuid,
-                            View_Radians = null,
-                        };
-
-                        killEvent.Player_Locations_On_kill = [.. killEvent.Player_Locations_On_kill, victimLocationEvent];
-                    }
-
-                    try
-                    {
-                        if (MatchEventsExtension.InsertRow(matchId, round, EventType.Kill, (int)killEvent.Kill_Time_In_Round, killEvent.Kill_Time_In_Match, killEvent.Killer_Puuid, killEvent.Victim_Puuid, out long eventIndex))
-                        {
-                            InsertPlayerLocations(killEvent.Player_Locations_On_kill, eventIndex);
-                        }
-                        else
-                        {
-                            Logger.LogWarning($"Failed to insert kill events row for round={round} puuid={puuid}.");
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.LogError(ex, $"Failed to insert kill events row for round={round} puuid={puuid}. {ex.Message}");
-                    }
-                }
-            }
-        }
-
-        private void InsertPlayerLocations(RoundPlayerLocationOnEventJson[]? playerLocations, long eventIndex)
-        {
-            if (playerLocations == null || playerLocations.IsNullOrEmpty())
-            {
-                return;
-            }
-
-            foreach (RoundPlayerLocationOnEventJson playerLocation in playerLocations)
-            {
-                if (playerLocation.Player_Puuid == null
-                    || playerLocation.Location?.X == null
-                    || playerLocation.Location.Y == null)
-                {
-                    continue;
-                }
-
-                string puuid = playerLocation.Player_Puuid;
-                int x = (int)playerLocation.Location.X;
-                int y = (int)playerLocation.Location.Y;
-                double? viewRadians = playerLocation.View_Radians;
-
-                try
-                {
-                    PlayerLocationsExtension.InsertRow(eventIndex, puuid, x, y, viewRadians);
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError(ex, $"Failed to insert player locations row for eventId={eventIndex} puuid={puuid}. {ex.Message}");
-                }
-            }
-
-        }
-
         private async Task<(Dictionary<string, Task<MatchJson?>>, Dictionary<string, MmrHistoryJson>)> GetQueueUsersMatchStats(IEnumerable<string> users)
         {
             Dictionary<string, Task<MatchJson?>> matchTasks = new();
@@ -757,7 +597,22 @@ namespace ValorantApp.Valorant
                     continue;
                 }
 
-                matchTasks.Add(user.Puuid, Task.Run(user.GetLastMatch));
+                // One user's thrown error must not fail the whole batch (#239); the caller treats null as a failed user.
+                matchTasks.Add(user.Puuid, Task.Run(() =>
+                {
+                    try
+                    {
+                        return user.GetLastMatch();
+                    }
+                    catch (Exception ex)
+                    {
+                        // No stack trace for network errors (as in the outer catch): up to 15 per tick would flood the log during an outage.
+                        Exception cause = ex is AggregateException aggregate ? aggregate.Flatten().InnerExceptions[0] : ex;
+                        bool network = cause is HttpRequestException or TaskCanceledException;
+                        Logger.LogError(network ? null : ex, $"Failed to get the last match for PUUID: {user.Puuid}. {ex.Message}");
+                        return null;
+                    }
+                }));
             }
 
             await Task.WhenAll(matchTasks.Values.ToArray());
@@ -882,7 +737,12 @@ namespace ValorantApp.Valorant
                 if (valorantUser.UpdateCurrentTier(match.MatchStats, match.Matches, out int previousTier))
                 {
                     int currentTier = valorantUser.CurrentTier ?? 0;
-                    IEnumerable<BaseValorantMatch> seasonMatchStats = valorantUser.GetBaseValorantMatchBySeason(EpisodeActExtension.GetEpisodeActInfosForDate(NowUtc));
+                    EpisodeActInfos? currentAct = EpisodeActExtension.GetEpisodeActInfosForDate(NowUtc);
+                    if (currentAct == null)
+                    {
+                        Logger.LogWarning($"{nameof(UpdateCurrentTierAllUsers)}: no act in the table for {NowUtc:O}; add the new year's acts to EpisodeActInfos.cs");
+                    }
+                    IEnumerable<BaseValorantMatch> seasonMatchStats = currentAct == null ? Enumerable.Empty<BaseValorantMatch>() : valorantUser.GetBaseValorantMatchBySeason(currentAct);
                     IEnumerable<BaseValorantMatch> seasonMatchStatsPreviousTier = seasonMatchStats.Where(x => x.MatchStats.Current_Tier?.Equals((byte)previousTier) ?? false);
 
                     string userUpdated = $"<@{match.UserInfo.Disc_id}>";
@@ -900,8 +760,9 @@ namespace ValorantApp.Valorant
                         .OrderByDescending(group => group.Count()) // Order groups by count in descending order
                         .FirstOrDefault()?.Key ?? "";
                     string kda = $"{kills}/{deaths}/{assists}";
-                    double averageHeadshots = seasonMatchStatsPreviousTier.Average(x => x.MatchStats.Headshots);
-                    double averageBodyshots = seasonMatchStatsPreviousTier.Average(x => x.MatchStats.Bodyshots);
+                    // DefaultIfEmpty: no matches at the old tier in the current act (just after an act change, or no act in the table) must not throw.
+                    double averageHeadshots = seasonMatchStatsPreviousTier.Select(x => (double)x.MatchStats.Headshots).DefaultIfEmpty(0).Average();
+                    double averageBodyshots = seasonMatchStatsPreviousTier.Select(x => (double)x.MatchStats.Bodyshots).DefaultIfEmpty(0).Average();
                     double averageLegshots = 100.0 - (averageHeadshots + averageBodyshots);
                     string clown = previousTier > currentTier ? $" {MemeEmojisEnum.Clown.Id()}" : $" {MemeEmojisEnum.Sunglasses.Id()}";
                     string toeShooter = averageLegshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && averageLegshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : "";
@@ -971,7 +832,7 @@ namespace ValorantApp.Valorant
             }
 
             await UpdateDiscordBotConfig();
-            CleanUpMatchEvents();
+            Interlocked.Exchange(ref _dailyLastSuccessUnix, _timeProvider.GetUtcNow().ToUnixTimeSeconds());
         }
 
         private async Task SendDailyReport()
@@ -1137,6 +998,7 @@ namespace ValorantApp.Valorant
                 }
                 catch (Exception ex)
                 {
+                    _sendFailures.Add(1, new KeyValuePair<string, object?>("kind", "daily"));
                     Logger.LogError(ex, $"Daily report error for channel {channelId}: {ex.Message}");
                 }
             }
@@ -1152,15 +1014,6 @@ namespace ValorantApp.Valorant
             int serverCount = _notifier.GuildCount;
             int matchesFound = MatchStatsExtension.MatchTotalCount();
             await _notifier.SetStatusAsync($"Matches Found {matchesFound} | {serverCount} Server{(serverCount == 1 ? string.Empty : "s")}");
-        }
-
-        /// <summary>
-        /// Delete MatchEvents rows older than 90 days
-        /// </summary>
-        /// <returns></returns>
-        public void CleanUpMatchEvents()
-        {
-            MatchEventsExtension.DeleteRows(90);
         }
 
         #endregion Daily Check
@@ -1227,6 +1080,7 @@ namespace ValorantApp.Valorant
             {
                 _disposed = true;
                 _watchdogStop.Set();
+                Meter.Dispose();
                 ScheduledMessageTimer?.Dispose();
                 ScheduledMessageTimer = null;
                 DailyCheckTimer?.Dispose();

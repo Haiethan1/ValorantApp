@@ -120,4 +120,4 @@ Do those first, or ship the digest alone and bring the coordinator in later.
 4. Coordinator: still open. Decide at rollout step 4 after a few weeks of digests.
 
 ## Not doing
-Prometheus, Grafana, a log shipper, per-user metrics, real-time alerting, regex masking of log text. Uptime metrics (#139) can reuse the Ticks section later.
+Prometheus, Grafana (reversed 2026-12-14: #176 added both, see hosting.md#monitoring-nas), a log shipper, per-user metrics, real-time alerting, regex masking of log text. Uptime metrics (#139) can reuse the Ticks section later.
