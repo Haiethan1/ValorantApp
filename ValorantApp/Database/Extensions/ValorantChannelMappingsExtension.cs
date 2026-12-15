@@ -1,8 +1,5 @@
-﻿using Microsoft.Data.SqlClient;
-using Microsoft.Data.Sqlite;
-using System.Data;
+﻿using Microsoft.Data.Sqlite;
 using ValorantApp.Database.Tables;
-using ValorantApp.GenericExtensions;
 
 namespace ValorantApp.Database.Extensions
 {
@@ -36,24 +33,6 @@ namespace ValorantApp.Database.Extensions
             int result = insertCommand.ExecuteNonQuery();
             connection.Close();
 
-            if (!SqlServerEnabled) return result > 0;
-
-            using SqlConnection sqlConnection = new(sqlConnectionString);
-            sqlConnection.Open();
-            string InsertSqlRowQuery =
-                @"INSERT INTO lu_valorant_channel_mappings (val_puuid, disc_channel_id)
-                SELECT @val_puuid, @disc_channel_id
-                WHERE NOT EXISTS (
-                    SELECT 1 
-                    FROM lu_valorant_channel_mappings WITH(NOLOCK)
-                    WHERE val_puuid = @val_puuid AND disc_channel_id = @disc_channel_id
-                );";
-
-            using SqlCommand insertSqlCommand = new(InsertSqlRowQuery, sqlConnection);
-            insertSqlCommand.AddParameter("@val_puuid", SqlDbType.VarChar, channelMappings.Val_puuid);
-            insertSqlCommand.AddParameter("@disc_channel_id", SqlDbType.BigInt, channelMappings.Disc_channel_id);
-            SqlExtensions.ExecuteNonQuery(insertSqlCommand);
-
             return result > 0;
         }
 
@@ -70,20 +49,6 @@ namespace ValorantApp.Database.Extensions
 
             int result = command.ExecuteNonQuery();
             connection.Close();
-
-            if (!SqlServerEnabled) return result > 0;
-
-            using SqlConnection sqlConnection = new(sqlConnectionString);
-            sqlConnection.Open();
-
-            string sqlQuery = @"DELETE FROM lu_valorant_channel_mappings
-                WHERE val_puuid = @val_puuid AND disc_channel_id = @disc_channel_id;";
-
-            using SqlCommand sqlCommand = new(sqlQuery, sqlConnection);
-            sqlCommand.AddParameter("@val_puuid", SqlDbType.VarChar, channelMappings.Val_puuid);
-            sqlCommand.AddParameter("@disc_channel_id", SqlDbType.BigInt, channelMappings.Disc_channel_id);
-
-            SqlExtensions.ExecuteNonQuery(sqlCommand);
 
             return result > 0;
         }

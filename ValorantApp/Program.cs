@@ -35,9 +35,8 @@ namespace ValorantApp
 
             if (options.TestMode)
             {
-                // Fail closed: never the configured database, never SQL Server.
+                // Fail closed: never the configured database.
                 DbSettings.Sqlite = $"Data Source={options.SqlitePath}";
-                DbSettings.SqlServerEnabled = false;
             }
 
             ConfigureLogging();
@@ -243,7 +242,7 @@ namespace ValorantApp
 
             string version = typeof(ValorantApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
             _logger.LogInformation("Starting ValorantApp");
-            _logger.LogInformation($"ValorantApp version {version}, {(AppConfig.Current.IsProduction ? "prod" : "dev")} on {Environment.MachineName}, pid {Environment.ProcessId}, SQL Server {(DbSettings.SqlServerEnabled ? "on" : "off")}");
+            _logger.LogInformation($"ValorantApp version {version}, {(AppConfig.Current.IsProduction ? "prod" : "dev")} on {Environment.MachineName}, pid {Environment.ProcessId}");
         }
 
         public async Task RunBotAsync()

@@ -1,7 +1,4 @@
-using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
-using System.Data;
-using ValorantApp.GenericExtensions;
 
 namespace ValorantApp.Database.Extensions
 {
@@ -33,8 +30,7 @@ namespace ValorantApp.Database.Extensions
         }
 
         /// <summary>
-        /// Deletes a match from SQLite (MatchStats + Matches) and, if enabled, SQL Server
-        /// (lu_match_stats + lu_matches, which cascades to players, events and locations).
+        /// Deletes a match from SQLite (MatchStats + Matches).
         /// Returns true if the Matches row existed in SQLite.
         /// </summary>
         public static bool DeleteMatchEverywhere(string matchId)
@@ -54,20 +50,6 @@ namespace ValorantApp.Database.Extensions
                 matchesDeleted = deleteMatch.ExecuteNonQuery();
 
                 transaction.Commit();
-            }
-
-            if (SqlServerEnabled)
-            {
-                using SqlConnection sqlConnection = new(sqlConnectionString);
-                sqlConnection.Open();
-
-                using SqlCommand deleteStats = new("DELETE FROM lu_match_stats WHERE match_id = @match_id", sqlConnection);
-                deleteStats.AddParameter("@match_id", SqlDbType.VarChar, matchId);
-                SqlExtensions.ExecuteNonQuery(deleteStats);
-
-                using SqlCommand deleteMatch = new("DELETE FROM lu_matches WHERE match_id = @match_id", sqlConnection);
-                deleteMatch.AddParameter("@match_id", SqlDbType.VarChar, matchId);
-                SqlExtensions.ExecuteNonQuery(deleteMatch);
             }
 
             return matchesDeleted > 0;

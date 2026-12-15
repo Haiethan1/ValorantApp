@@ -32,7 +32,7 @@
   code 1, so systemd restarts the bot (not under a debugger).
 - **Daily timer.** Fires at 11:00 UTC (`GenericUtils/TimerUtils.cs`). Posts daily reports and
   updates the bot's activity status (matches found and server count; no longer shows 'Events Processed').
-  The 90-day match-event purge is a no-op while SQL Server is disabled.
+  Heatmap event capture and the 90-day purge were removed with the SQL Server code (#195).
 
 ## Slash commands (`DiscordBot/DiscordBotSlashCommands.cs`, registered in `Program.cs`)
 | Command | Purpose |

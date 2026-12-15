@@ -428,7 +428,7 @@ class HookTests(unittest.TestCase):
 
     def test_zero_tests_is_not_a_pass(self):
         self.v.run = lambda *a, **k: (0, "")
-        ok, counts, failures = self.v.tests(False, 10)
+        ok, counts, failures = self.v.tests(10)
         self.assertFalse(ok)
         self.assertIn("No test results", failures[0])
 

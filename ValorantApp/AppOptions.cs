@@ -5,7 +5,7 @@ namespace ValorantApp
     ///
     /// TEST MODE is for out-of-process end-to-end tests and agent "build and run it" checks. It is opt-in through
     /// environment variables and fails closed: it needs an explicit SQLite path, a loopback HenrikDev URL and a
-    /// recorder file; it never reads bot tokens, never logs into Discord, and disables SQL Server writes.
+    /// recorder file; it never reads bot tokens, never logs into Discord, and only uses the SQLite file you give it.
     /// Outside test mode the test variables must not be set (they would silently look like overrides), so
     /// startup throws if they are.
     /// </summary>
