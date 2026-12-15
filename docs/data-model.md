@@ -3,7 +3,7 @@
 ## SQLite only (SQL Server disabled by default)
 | | SQLite | SQL Server |
 |---|---|---|
-| Where | `myDatabase.db` in the app's working dir (Pi: `<app-dir>`) | Docker on the NAS (`<nas-host>`), DB `Valorant`. Separate dev and prod containers (see docs/hosting.md) |
+| Where | `myDatabase.db` in the app's working dir (prod: `<nas-app-dir>/data`) | Docker on the NAS (`<nas-host>`), DB `Valorant`. Separate dev and prod containers (see docs/hosting.md) |
 | Connection | `ConnectionStrings:Sqlite` (defaults to `myDatabase.db`) | Removed in #141 (SQL Server disabled by default) |
 | Role | **Only active database.** Source of truth for all reads and writes. | **Disabled by default** (`DbSettings.SqlServerEnabled = false`). Code and `db/sqlserver/` scripts remain for a later cleanup; still exercised by the `SqlServer` tests via `SqlServerContainer`. |
 | Schema created by | App at startup (`CREATE TABLE IF NOT EXISTS`) + manual scripts in `db/sqlite/` | Manual: `db/sqlserver/2024-11_schema.sql`. No auto-creation. |
@@ -37,8 +37,8 @@ a copy of the prod DB before relying on them.
 
 ## Migrations
 No migration framework. Scripts in `db/` are applied **by hand** in filename order:
-- `db/sqlite/`: applied to the Pi's `myDatabase.db`. Copy the scripts to `<release-scripts-dir>`
-  on the Pi, stop the app, run with `sqlite3`, restart (owner only; see the `deploy-pi` skill).
+- `db/sqlite/`: applied to prod's `myDatabase.db`, with the bot stopped
+  (owner only; see docs/hosting.md and the `deploy-nas` skill).
 - `db/sqlserver/`: legacy SQL Server scripts, still applied by `SqlServerContainer` in tests.
 - `db/queries/`: ad-hoc reporting queries, not migrations (e.g. year-end stats).
 
