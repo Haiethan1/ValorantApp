@@ -210,9 +210,13 @@ namespace ValorantAppTests
                 string scrape = await ExportAsync();
                 StringAssert.Contains(scrape, "poll_tick_duration");
                 StringAssert.Contains(scrape, "poll_seconds_since_last_tick");
-                await program.RunPollTickAsync(); // finds nothing new, so a running total stays at 1
-                StringAssert.Contains(await ExportAsync(), "valorantapp_matches_found 1");
-                Assert.IsFalse(scrape.Contains(EthanPuuid) || scrape.Contains("Player01"), "No player identifiers in metrics");
+                string MatchesFound(string s) => s.Split('\n').Single(l => l.StartsWith("valorantapp_matches_found ")); // the registry is process-wide, so compare instead of expecting 1
+                string before = MatchesFound(scrape);
+                await program.RunPollTickAsync(); // finds nothing new, so the running total must not move
+                string scrape2 = await ExportAsync();
+                Assert.AreEqual(before, MatchesFound(scrape2));
+                foreach (string s in new[] { scrape, scrape2 })
+                    Assert.IsFalse(s.Contains(EthanPuuid) || s.Contains("Player01") || s.Contains(EthanDiscordId.ToString()), "No player identifiers in metrics");
             }
             finally
             {
@@ -251,9 +255,21 @@ namespace ValorantAppTests
                     });
                 var logger = new ListLogger<BaseValorantProgram>();
                 var (program, _, _) = CreateProgram(fixtureJson, logger: logger, sendThrough: flaky.Object);
+                long recapFailures = 0;
+                using var listener = new MeterListener();
+                listener.InstrumentPublished = (instrument, l) =>
+                {
+                    if (instrument.Meter == program.Meter && instrument.Name == "discord.send.failures") l.EnableMeasurementEvents(instrument);
+                };
+                listener.SetMeasurementEventCallback<long>((_, v, tags, _) =>
+                {
+                    if (tags.ToArray().Any(t => t.Key == "kind" && (string?)t.Value == "recap")) recapFailures += v;
+                });
+                listener.Start();
 
                 await program.RunPollTickAsync();
 
+                Assert.AreEqual(1, recapFailures, "The failed send must count as one recap failure");
                 Assert.AreEqual(2, calls, "Both channels must be attempted");
                 Assert.AreEqual(1, sentTo.Count, "The channel after the failing one must still post");
                 Assert.IsTrue(logger.Lines.Any(l => l.Contains($"match id {matchId}") && l.Contains("to channel") && l.Contains("send failed")), "The failure must be logged with match and channel");

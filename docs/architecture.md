@@ -19,7 +19,8 @@
 3. DI container: named `HttpClient` for HenrikDev (base `https://api.henrikdev.xyz/valorant/`,
    `Authorization: <Henrik:ApiKey>`, minimal HTTP logger), singletons for `BaseValorantProgram`,
    `DiscordSocketClient` (all gateway intents), `InteractionService`, `DiscordBotSlashCommands`.
-4. Login with `Discord:BotToken` (environment chosen by `VALORANTAPP_ENV`: `Development` by default, or `Production`). On `Ready`, slash
+4. If `Metrics:Port` is set (`VALORANTAPP_Metrics__Port`, 9464 in `compose.yaml`), a Prometheus `/metrics` endpoint starts (prometheus-net, no player identifiers in labels). See [hosting.md](hosting.md#monitoring-nas).
+5. Login with `Discord:BotToken` (environment chosen by `VALORANTAPP_ENV`: `Development` by default, or `Production`). On `Ready`, slash
    commands are bulk-overwritten globally.
 
 ## Runtime loops (`Valorant/BaseValorantProgram.cs`)

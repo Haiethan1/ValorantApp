@@ -26,6 +26,17 @@ namespace ValorantAppTests
             Assert.AreEqual(expectedProduction, AppConfig.IsProductionEnv(value));
         }
 
+        [DataTestMethod]
+        [DataRow("9464", 9464)]
+        [DataRow("0", null)]
+        [DataRow("70000", null)]
+        [DataRow("abc", null)]
+        public void MetricsPort_OnlyValidPortsEnableTheEndpoint(string value, int? expected)
+        {
+            AppConfig config = AppConfig.From(Config((AppConfig.BotTokenKey, "a"), (AppConfig.HenrikKeyKey, "b"), (AppConfig.MetricsPortKey, value)), production: false, testMode: false);
+            Assert.AreEqual(expected, config.MetricsPort);
+        }
+
         [TestMethod]
         public void Environment_UnknownValueThrows()
         {

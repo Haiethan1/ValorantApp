@@ -30,7 +30,7 @@ namespace ValorantApp
 
         public string Sqlite { get; init; } = DefaultSqlite;
 
-        /// <summary>Port for the Prometheus /metrics endpoint. Null (unset or not a number) is off.</summary>
+        /// <summary>Port for the Prometheus /metrics endpoint. Null (unset, not a number or outside 1-65535) is off.</summary>
         public int? MetricsPort { get; init; }
 
         /// <summary>VALORANTAPP_ENV: unset or empty is Development, so prod has to opt in. Anything else but Development/Production throws.</summary>
@@ -80,7 +80,7 @@ namespace ValorantApp
                 BotToken = Get(BotTokenKey),
                 HenrikApiKey = Get(HenrikKeyKey),
                 Sqlite = Get(SqliteKey) ?? DefaultSqlite,
-                MetricsPort = int.TryParse(Get(MetricsPortKey), out int port) ? port : null,
+                MetricsPort = int.TryParse(Get(MetricsPortKey), out int port) && port is > 0 and <= 65535 ? port : null,
             };
 
             if (!testMode)
