@@ -91,7 +91,7 @@ These keep autonomous work honest. A passing check only means the outputs matche
 - **Definition of done:** `python -I tools/agent/verify.py` (skill `verify`) says PASS, every guard finding and replay
   difference is explained, and its verdict block is in the PR description. It needs Docker running for the SqlServer
   tests (docs/testing.md#prerequisites). A Stop hook runs the quick tier automatically when code changed.
-- **Blocked on the owner? Say so in one line.** If only the owner can unblock you (an upload, a decision, access you
+- **Blocked on the owner? Say so in one line.** (During a release run, see "Release runs" below: label the PR `needs-owner` and keep going on other issues instead of stopping.) If only the owner can unblock you (an upload, a decision, access you
   don't have), stop, explain what you need and why, and end your message with `NEEDS-OWNER: <exactly what you need>`.
   The Stop hook still runs its check. If the check fails, it lets you stop and tells the owner the change is not
   verified. Never use it to skip a failure you could fix. An INCOMPLETE verdict because Docker isn't running is not a
