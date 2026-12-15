@@ -6,6 +6,7 @@ using Discord.WebSocket;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
+using Prometheus;
 using Serilog;
 using Serilog.Extensions.Logging;
 using System.Diagnostics;
@@ -53,8 +54,27 @@ namespace ValorantApp
             }
 
             ValorantApp program = serviceProvider.GetRequiredService<ValorantApp>();
+            StartMetricsServer(AppConfig.Current.MetricsPort, serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
 
             program.RunBotAsync().GetAwaiter().GetResult();
+        }
+
+        private static void StartMetricsServer(int? port, ILogger<ValorantApp> logger)
+        {
+            if (port == null)
+            {
+                return;
+            }
+
+            try
+            {
+                new MetricServer(port.Value).Start();
+            }
+            catch (Exception ex)
+            {
+                // Telemetry must never stop the bot.
+                logger.LogError(ex, $"Metrics server failed to start on port {port}.");
+            }
         }
 
         private static void LogUnhandledExceptions(ILogger<ValorantApp> logger)

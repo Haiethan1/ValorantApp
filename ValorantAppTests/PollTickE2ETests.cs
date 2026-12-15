@@ -6,6 +6,7 @@ using Moq;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -176,6 +177,55 @@ namespace ValorantAppTests
                 DevToolsExtension.DeleteMatchEverywhere(matchId);
                 CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
             }
+        }
+
+        // #176: what Prometheus scrapes after a tick, and nothing in it identifies a player.
+        [TestMethod]
+        public async Task PollTick_RecordsMetrics_WithoutPlayerIdentifiers()
+        {
+            var (fixtureJson, matchId, _) = LoadRewrittenFixture(DateTime.UtcNow.AddMinutes(-30));
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                var (program, _, _) = CreateProgram(fixtureJson);
+                var values = new Dictionary<string, double>();
+                using var listener = new MeterListener();
+                listener.InstrumentPublished = (instrument, l) =>
+                {
+                    if (instrument.Meter == program.Meter) l.EnableMeasurementEvents(instrument);
+                };
+                listener.SetMeasurementEventCallback<long>((i, v, _, _) => values[i.Name] = v);
+                listener.SetMeasurementEventCallback<int>((i, v, _, _) => values[i.Name] = v);
+                listener.SetMeasurementEventCallback<double>((i, v, _, _) => values[i.Name] = v);
+                listener.Start();
+                await ExportAsync(); // starts prometheus-net's adapter, which only sees what is recorded after this
+
+                await program.RunPollTickAsync();
+                listener.RecordObservableInstruments();
+
+                Assert.AreEqual(1, values["players.tracked"]);
+                Assert.AreEqual(1, values["matches.found"]);
+                Assert.AreEqual(0, values["poll.player.failures"]);
+                Assert.IsTrue(values.ContainsKey("poll.tick.duration"));
+                string scrape = await ExportAsync();
+                StringAssert.Contains(scrape, "poll_tick_duration");
+                StringAssert.Contains(scrape, "poll_seconds_since_last_tick");
+                await program.RunPollTickAsync(); // finds nothing new, so a running total stays at 1
+                StringAssert.Contains(await ExportAsync(), "valorantapp_matches_found 1");
+                Assert.IsFalse(scrape.Contains(EthanPuuid) || scrape.Contains("Player01"), "No player identifiers in metrics");
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+            }
+        }
+
+        private static async Task<string> ExportAsync()
+        {
+            using var stream = new MemoryStream();
+            await Prometheus.Metrics.DefaultRegistry.CollectAndExportAsTextAsync(stream);
+            return System.Text.Encoding.UTF8.GetString(stream.ToArray());
         }
 
         // #193: one failing send must not drop the other channels' recaps, and the failure is logged with match and channel.
