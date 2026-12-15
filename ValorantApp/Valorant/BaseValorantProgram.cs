@@ -3,6 +3,7 @@ using Discord.WebSocket;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
 using ValorantApp.DiscordBot;
@@ -26,6 +27,11 @@ namespace ValorantApp.Valorant
         /// <summary>Current UTC time from the injected clock (the system clock in production).</summary>
         private DateTime NowUtc => _timeProvider.GetUtcNow().UtcDateTime;
 
+        // Scraped at /metrics (#176). No names, PUUIDs or channel IDs in labels.
+        internal Meter Meter { get; } = new("ValorantApp");
+        private readonly Histogram<double> _tickDuration;
+        private readonly Counter<long> _matchesFound, _pollFailures, _sendFailures;
+
         public BaseValorantProgram(IDiscordNotifier notifier, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider = null)
         {
             Users = new();
@@ -34,6 +40,17 @@ namespace ValorantApp.Valorant
             _notifier = notifier;
             _timeProvider = timeProvider ?? TimeProvider.System;
             Logger = logger;
+            _tickDuration = Meter.CreateHistogram<double>("poll.tick.duration", "s");
+            _matchesFound = Meter.CreateCounter<long>("matches.found");
+            _pollFailures = Meter.CreateCounter<long>("poll.player.failures");
+            _sendFailures = Meter.CreateCounter<long>("discord.send.failures");
+            // Read on the scrape thread, so it keeps rising while the poller is hung.
+            Meter.CreateObservableGauge("poll.seconds.since.last.tick", () =>
+            {
+                long last = Interlocked.Read(ref _lastTickFinished);
+                return last == 0 ? 0 : Stopwatch.GetElapsedTime(last).TotalSeconds;
+            });
+            Meter.CreateObservableGauge("players.tracked", () => Users.Count);
             ReloadFromDB();
         }
 
@@ -278,6 +295,12 @@ namespace ValorantApp.Valorant
             }
             finally
             {
+                _tickDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds);
+                _matchesFound.Add(_tickMatches);
+                _pollFailures.Add(_tickFailed);
+                // Zero, so the series exists before the first failure.
+                _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "recap"));
+                _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "daily"));
                 // The digest counts ticks by this line (tools/digest/digest.py).
                 Logger.LogInformation($"Poll tick finished in {Stopwatch.GetElapsedTime(started).TotalSeconds:0.0}s: {_tickPolled} players polled, {_tickMatches} new matches, {_tickFailed} failed.{(aborted ? " Aborted." : "")}");
             }
@@ -324,6 +347,7 @@ namespace ValorantApp.Valorant
                     }
                     catch (Exception ex)
                     {
+                        _sendFailures.Add(1, new KeyValuePair<string, object?>("kind", "recap"));
                         // One failing channel must not drop the other recaps or the tier update. The match is already stored, so this recap is not retried (#193).
                         Logger.LogError(ex, $"{nameof(SendMatchRecap)}: Failed to send recap for match id {matchid} to channel {channelId} (Discord code {(ex as Discord.Net.HttpException)?.DiscordCode}). {ex.Message}");
                     }
@@ -1137,6 +1161,7 @@ namespace ValorantApp.Valorant
                 }
                 catch (Exception ex)
                 {
+                    _sendFailures.Add(1, new KeyValuePair<string, object?>("kind", "daily"));
                     Logger.LogError(ex, $"Daily report error for channel {channelId}: {ex.Message}");
                 }
             }
@@ -1227,6 +1252,7 @@ namespace ValorantApp.Valorant
             {
                 _disposed = true;
                 _watchdogStop.Set();
+                Meter.Dispose();
                 ScheduledMessageTimer?.Dispose();
                 ScheduledMessageTimer = null;
                 DailyCheckTimer?.Dispose();

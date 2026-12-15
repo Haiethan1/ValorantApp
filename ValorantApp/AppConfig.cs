@@ -17,6 +17,7 @@ namespace ValorantApp
         public const string BotTokenKey = "Discord:BotToken";
         public const string HenrikKeyKey = "Henrik:ApiKey";
         public const string SqliteKey = "ConnectionStrings:Sqlite";
+        public const string MetricsPortKey = "Metrics:Port";
 
         /// <summary>Until <see cref="Load"/> runs (tests that skip Main): production-like, so nothing dev-only is enabled, and no secrets.</summary>
         public static AppConfig Current { get; private set; } = new() { IsProduction = true };
@@ -28,6 +29,9 @@ namespace ValorantApp
         public string? HenrikApiKey { get; init; }
 
         public string Sqlite { get; init; } = DefaultSqlite;
+
+        /// <summary>Port for the Prometheus /metrics endpoint. Null (unset, not a number or outside 1-65535) is off.</summary>
+        public int? MetricsPort { get; init; }
 
         /// <summary>VALORANTAPP_ENV: unset or empty is Development, so prod has to opt in. Anything else but Development/Production throws.</summary>
         public static bool IsProductionEnv(string? value)
@@ -76,6 +80,7 @@ namespace ValorantApp
                 BotToken = Get(BotTokenKey),
                 HenrikApiKey = Get(HenrikKeyKey),
                 Sqlite = Get(SqliteKey) ?? DefaultSqlite,
+                MetricsPort = int.TryParse(Get(MetricsPortKey), out int port) && port is > 0 and <= 65535 ? port : null,
             };
 
             if (!testMode)

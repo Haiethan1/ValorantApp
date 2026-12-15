@@ -42,3 +42,4 @@ nohup.out
 # Container secrets and data (compose.yaml)
 *.env
 /data/
+monitoring/data/

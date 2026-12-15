@@ -14,6 +14,8 @@ services:
       # Same as the Pi.
       TZ: America/New_York
       LANG: en_US.UTF-8
+      # Prometheus /metrics, reachable only from containers on this network (no ports: entry).
+      VALORANTAPP_Metrics__Port: 9464
     volumes:
       - ${VALORANTAPP_DATA:-./data}:/data
     init: true # so a crash exits with the usual code instead of segfaulting as PID 1
