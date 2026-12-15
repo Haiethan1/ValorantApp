@@ -104,6 +104,9 @@ These keep autonomous work honest. A passing check only means the outputs matche
   Every change to the repo has an issue: if none exists, create one first with the context and decisions behind it.
 - Every PR into `develop` links the issue and closes it (`Closes #N` in the description). CI checks this (`linked-issue`).
 - Flow: feature branch → PR into `develop` → `develop` merged into `main` for releases.
+- **Releases are batched, not one per issue.** Merged issues accumulate on `develop`; the owner asks for a release when a useful batch
+  is there. Cut one early only for a prod bug or a change with a deploy step the owner wants soon. Agents never open the
+  `develop` → `main` PR on their own.
 - **Who merges** (flow: user skill `ship-pr`; rubric: [REVIEW.md](REVIEW.md)). **Only the owner merges into `main`**, after manual QA:
   a merge there publishes the image prod pulls.
   - Claude may merge into `develop` (merge commit) only when **all** of these hold:

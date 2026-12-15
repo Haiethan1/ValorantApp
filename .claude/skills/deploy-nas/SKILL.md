@@ -13,7 +13,7 @@ Background and commands: `docs/hosting.md` ("Production on the NAS").
 - **You have no access to the NAS.** The user runs every NAS command. Give them one step at a time and wait for the output.
 
 ## Steps
-1. **Release:** `develop` → `main` PR, merged by the user. Check what it needs beyond a new image:
+1. **Release:** `develop` → `main` PR, merged by the user. Releases are batches of merged issues, not one per issue; ask what's on `develop` (`git log main..develop`) and summarize it for the PR. Check what it needs beyond a new image:
    `compose.yaml` changes, new `db/sqlite/` scripts, new variables in `deploy/valorantapp.env.example`.
 2. Wait for the "Publish image" run on `main` to pass (`gh run list --workflow publish.yml`). Note the SHA.
 3. **Back up the DB** (user, see docs/hosting.md#backups). Note the previous release SHA for rollback.
