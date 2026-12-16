@@ -126,11 +126,12 @@ When the owner names a release scope (an ordered list of issues, tracked on the 
   - **The owner merges** a PR with any of these:
     - guardrails: `.github/`, `tools/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`;
     - data and secrets: database schema or migrations (`db/`, table definitions), code that deletes stored data, persisted enums
-      (appending members for game content is fine), secrets, `AppConfig.cs` (startup safety checks), `.dockerignore` (keeps secrets out of the image);
+      (appending members for game content is fine), secrets, `AppConfig.cs` and `AppOptions.cs` (startup safety checks), `.gitignore` and `.dockerignore` (keep secrets out of
+      the repo and the image);
     - behavior people would see or that spends shared budget: visible Discord changes, a replay that is DIFFERENT or SKIPPED, rate limits;
     - weaker tests: changed or removed assertions, snapshots, test helpers or fixtures, and any `*.csproj` or setting change
       that excludes or skips tests.
-  - The release PR is the owner's first look at what Claude merged, so if one is open, add each merged change to it
+  - The release PR is the owner's first look at what Claude merged, so add each merged change to it if one is open (otherwise to the #179 status comment)
     (with any deploy step and what to QA).
 - C# style: existing code uses file-scoped classes in block namespaces, `PascalCase` public members,
   static extension classes for DAO and enum helpers. Match the surrounding style. No reformatting churn.
