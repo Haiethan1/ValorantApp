@@ -97,9 +97,9 @@ spec:
       restartPolicy: OnFailure
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1000   # match bot Deployment UID
-        runAsGroup: 1000  # match bot Deployment GID
-        fsGroup: 1000
+        runAsUser: 999   # match bot Deployment UID
+        runAsGroup: 10  # match bot Deployment GID
+        fsGroup: 10
       containers:
         - name: sqlite-backup
           image: keinos/sqlite3:3.55.0

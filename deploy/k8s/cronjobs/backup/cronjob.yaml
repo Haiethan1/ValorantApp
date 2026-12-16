@@ -18,9 +18,9 @@ spec:
           securityContext:
             runAsNonRoot: true
             # Placeholder UID/GID; patch via Kustomize overlay to match the NAS user in the bot Deployment.
-            runAsUser: 1000
-            runAsGroup: 1000
-            fsGroup: 1000
+            runAsUser: 999
+            runAsGroup: 10
+            fsGroup: 10
             seccompProfile:
               type: RuntimeDefault
           initContainers:
