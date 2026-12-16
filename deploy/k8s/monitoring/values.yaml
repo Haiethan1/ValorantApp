@@ -1,0 +1,129 @@
+# Helm values for prometheus-community/kube-prometheus-stack on a single-node k3d NAS cluster.
+# Sized for one small node; no public exposure (Grafana is ClusterIP-only, use kubectl port-forward).
+
+# Disable control-plane component scrapers that k3s/k3d does not expose by default,
+# avoiding false TargetDown alerts.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    scrapeInterval: 15s
+    # Discover PodMonitors, ServiceMonitors, and PrometheusRules across namespaces
+    # regardless of Helm release labels.
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 768Mi
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          # local-path is k3d/k3s's default local StorageClass.
+          storageClassName: local-path
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+
+prometheus-node-exporter:
+  enabled: true
+  extraArgs:
+    - --collector.disable-defaults
+    - --collector.cpu
+    - --collector.diskstats
+    - --collector.filesystem
+    - --collector.loadavg
+    - --collector.meminfo
+    - --collector.netdev
+    - --collector.stat
+    - --collector.time
+    - --collector.uname
+    - --collector.vmstat
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
+
+kube-state-metrics:
+  enabled: true
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+alertmanager:
+  enabled: true
+  alertmanagerSpec:
+    # Mounted at /etc/alertmanager/secrets/alertmanager-discord-webhook/webhook-url
+    secrets:
+      - alertmanager-discord-webhook
+    resources:
+      requests:
+        cpu: 25m
+        memory: 32Mi
+      limits:
+        cpu: 100m
+        memory: 64Mi
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      group_by: ["alertname"]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      receiver: discord
+    receivers:
+      - name: discord
+        discord_configs:
+          - webhook_url_file: /etc/alertmanager/secrets/alertmanager-discord-webhook/webhook-url
+            send_resolved: true
+
+grafana:
+  enabled: true
+  # ClusterIP only — no Ingress, no LoadBalancer, no host port conflict with NAS services.
+  # Reach via: kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3003:80
+  # (Or change type to NodePort if LAN-only node access is preferred.)
+  service:
+    type: ClusterIP
+  ingress:
+    enabled: false
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  grafana.ini:
+    analytics:
+      reporting_enabled: false
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi

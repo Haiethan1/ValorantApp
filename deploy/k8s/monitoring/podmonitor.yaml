@@ -1,0 +1,23 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: shamebot-bot
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: shamebot
+spec:
+  namespaceSelector:
+    matchNames:
+      - shamebot
+  selector:
+    matchLabels:
+      app: bot
+  podMetricsEndpoints:
+    # Uses numeric targetPort so it does not depend on the containerPort name in deploy/k8s/base.
+    - targetPort: 9464
+      path: /metrics
+      interval: 15s
+      relabelings:
+        # Keep job="valorantapp" so existing alert rules and Grafana dashboard queries match unchanged.
+        - targetLabel: job
+          replacement: valorantapp
