@@ -11,6 +11,13 @@ Kustomize manifests for running the bot in single-node k3s/k3d (`shamebot` names
 ## Image pull policy
 `base/` uses `imagePullPolicy: Always` because the NAS follows `:latest` and `kubectl -n shamebot rollout restart deployment/bot` must pull the updated image into k3d's containerd. `overlays/dev/` sets `imagePullPolicy: Never` because `rehearse.sh` imports `valorantapp:dev` directly via `k3d image import`.
 
+## Full local rehearsal
+Run the full local k3d rehearsal (bot, `kube-prometheus-stack` with a dummy Alertmanager webhook, `db-backup` CronJob, and `digest` CronJob in `--dry-run` mode):
+```bash
+./deploy/k3d/rehearse-full.sh <path-to-secrets.env>
+```
+Requires `helm`, `kubectl`, `k3d`, `docker`, and `python` on `PATH` (on Windows, install Helm with `winget install Helm.Helm`). Stop the cluster when done (`k3d cluster stop shamebot-dev`) so it does not double-post with another dev instance.
+
 ## Apply (NAS cutover)
 The NAS has no repo clone; keep Docker Compose running until k3d, secrets, and the image are ready. `create-nas.sh` also bind-mounts `<nas-backup-dir>` to `/var/lib/shamebot/backups` for the backup CronJob (PR #268).
 
