@@ -102,6 +102,30 @@
     "method": "ProcessClaimedRowAsync"
   },
   {
+    "id": "6f86ab0f",
+    "level": "ERR",
+    "prefix": "Outbox prune failed: ",
+    "template": "Outbox prune failed: {*}",
+    "literals": [
+      "Outbox prune failed: "
+    ],
+    "file": "ValorantApp/DiscordBot/OutboxDispatcher.cs",
+    "method": "PruneIfDue"
+  },
+  {
+    "id": "bfabe84f",
+    "level": "INF",
+    "prefix": "Outbox pruned ",
+    "template": "Outbox pruned {*} sent row(s) older than {*} days.",
+    "literals": [
+      "Outbox pruned ",
+      " sent row(s) older than ",
+      " days."
+    ],
+    "file": "ValorantApp/DiscordBot/OutboxDispatcher.cs",
+    "method": "PruneIfDue"
+  },
+  {
     "id": "71dcdabb",
     "level": "WRN",
     "prefix": "",

@@ -296,6 +296,27 @@ namespace ValorantApp.Database.Extensions
             return deleted;
         }
 
+        public static int PruneSent(DateTime nowUtc, TimeSpan olderThan)
+        {
+            string cutoffIso = FormatUtc(nowUtc.ToUniversalTime() - olderThan);
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+
+            const string sql =
+                @"DELETE FROM outbox
+                WHERE status = @sent
+                  AND sent_at IS NOT NULL
+                  AND sent_at < @cutoff;";
+
+            using SqliteCommand command = new(sql, connection);
+            command.Parameters.AddWithValue("@sent", Outbox.StatusSent);
+            command.Parameters.AddWithValue("@cutoff", cutoffIso);
+
+            int deleted = command.ExecuteNonQuery();
+            if (deleted > 0) Interlocked.Increment(ref _mutationVersion);
+            return deleted;
+        }
+
         internal static void NotifyMutated() => Interlocked.Increment(ref _mutationVersion);
     }
 }

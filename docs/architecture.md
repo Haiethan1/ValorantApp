@@ -32,7 +32,8 @@
 - **Outbox dispatcher timer (`DiscordBot/OutboxDispatcher.cs`).** When `Outbox:Enabled` is `true`, polls
   the `outbox` table every 5 s, claims due `pending` rows (or reclaims `sending` rows past the 5-minute lease
   timeout for at-least-once delivery), sends via `IDiscordNotifier`, and retries transient failures with
-  exponential backoff (marking `dead` after 8 attempts or on non-retryable Discord errors).
+  exponential backoff (marking `dead` after 8 attempts or on non-retryable Discord errors). It also prunes
+  `sent` rows older than 30 days once at startup and at most once per day thereafter.
 - **Poll watchdog.** A separate thread. If no poll tick has finished in 10 minutes it logs an error and exits with
   code 1, so systemd restarts the bot (not under a debugger).
 - **Daily timer.** Fires at 11:00 UTC (`GenericUtils/TimerUtils.cs`). Posts daily reports and

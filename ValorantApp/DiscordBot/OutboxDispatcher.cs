@@ -16,6 +16,8 @@ namespace ValorantApp.DiscordBot
     {
         public const int DefaultMaxAttempts = 8;
         public static readonly TimeSpan DefaultLeaseTimeout = TimeSpan.FromMinutes(5);
+        public static readonly TimeSpan DefaultRetention = TimeSpan.FromDays(30);
+        private static readonly TimeSpan PruneInterval = TimeSpan.FromDays(1);
         private static readonly TimeSpan BaseRetryDelay = TimeSpan.FromSeconds(15);
         private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromHours(1);
 
@@ -25,6 +27,7 @@ namespace ValorantApp.DiscordBot
         private readonly Counter<long>? _sendsCounter;
         private readonly int _maxAttempts;
         private readonly TimeSpan _leaseTimeout;
+        private DateTime _lastPruneUtc = DateTime.MinValue;
 
         public OutboxDispatcher(
             IDiscordNotifier notifier,
@@ -75,6 +78,7 @@ namespace ValorantApp.DiscordBot
         /// </summary>
         public async Task<int> DispatchDueAsync(CancellationToken cancellationToken = default)
         {
+            PruneIfDue();
             int attempted = 0;
 
             while (!cancellationToken.IsCancellationRequested)
@@ -141,6 +145,29 @@ namespace ValorantApp.DiscordBot
                     RecordOutcome("retry");
                     _logger.LogWarning(ex, $"Outbox row {row.Id} ({row.Kind}) failed on attempt {row.Attempts}; retrying at {nextAttempt:O}: {ex.Message}");
                 }
+            }
+        }
+
+        private void PruneIfDue()
+        {
+            DateTime now = NowUtc;
+            if (_lastPruneUtc != DateTime.MinValue && now - _lastPruneUtc < PruneInterval)
+            {
+                return;
+            }
+
+            _lastPruneUtc = now;
+            try
+            {
+                int pruned = OutboxExtension.PruneSent(now, DefaultRetention);
+                if (pruned > 0)
+                {
+                    _logger.LogInformation($"Outbox pruned {pruned} sent row(s) older than {DefaultRetention.TotalDays:0} days.");
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Outbox prune failed: {ex.Message}");
             }
         }
 

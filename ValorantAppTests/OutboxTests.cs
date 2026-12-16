@@ -288,5 +288,58 @@ namespace ValorantAppTests
 
             CollectionAssert.AreEquivalent(new[] { "sent", "retry" }, outcomes);
         }
+
+        [TestMethod]
+        public void PruneSent_DeletesOnlyOldSentRows_AndKeepsRecentAndUnfinishedRows()
+        {
+            DateTime now = new(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+            string oldIso = OutboxExtension.FormatUtc(now.AddDays(-31));
+            string recentIso = OutboxExtension.FormatUtc(now.AddDays(-29));
+            string json = OutboxEmbedPayload.FromEmbedBuilder("<@1>", new EmbedBuilder().WithTitle("T")).ToJson();
+
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "old-sent", Outbox.StatusSent, 1, oldIso, null, oldIso, oldIso)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "recent-sent", Outbox.StatusSent, 1, recentIso, null, recentIso, recentIso)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "old-dead", Outbox.StatusDead, 8, oldIso, "err", oldIso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "old-pending", Outbox.StatusPending, 0, oldIso, null, oldIso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "old-sending", Outbox.StatusSending, 1, oldIso, null, oldIso, null)));
+
+            int deleted = OutboxExtension.PruneSent(now, TimeSpan.FromDays(30));
+
+            Assert.AreEqual(1, deleted);
+            Assert.IsNull(OutboxExtension.GetByDedupeKey("old-sent"));
+            Assert.IsNotNull(OutboxExtension.GetByDedupeKey("recent-sent"));
+            Assert.IsNotNull(OutboxExtension.GetByDedupeKey("old-dead"));
+            Assert.IsNotNull(OutboxExtension.GetByDedupeKey("old-pending"));
+            Assert.IsNotNull(OutboxExtension.GetByDedupeKey("old-sending"));
+
+            // Dedupe still blocks re-inserting a row inside the retention window
+            Assert.IsFalse(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "recent-sent", Outbox.StatusPending, 0, OutboxExtension.FormatUtc(now), null, OutboxExtension.FormatUtc(now), null)));
+        }
+
+        [TestMethod]
+        public async Task DispatchDueAsync_PrunesAtMostOncePerDay()
+        {
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            string oldIso = OutboxExtension.FormatUtc(now.AddDays(-31));
+            string json = OutboxEmbedPayload.FromEmbedBuilder("<@1>", new EmbedBuilder().WithTitle("T")).ToJson();
+
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "startup-old", Outbox.StatusSent, 1, oldIso, null, oldIso, oldIso)));
+
+            var dispatcher = new OutboxDispatcher(new RecordingNotifier(), NullLogger.Instance, clock);
+            await dispatcher.DispatchDueAsync();
+            Assert.IsNull(OutboxExtension.GetByDedupeKey("startup-old"), "Initial dispatch should prune old sent rows");
+
+            // Insert another row that is already past retention; within 24h it must NOT be pruned yet
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "within-day", Outbox.StatusSent, 1, oldIso, null, oldIso, oldIso)));
+            clock.Advance(TimeSpan.FromHours(23));
+            await dispatcher.DispatchDueAsync();
+            Assert.IsNotNull(OutboxExtension.GetByDedupeKey("within-day"), "Prune must not run more than once per day");
+
+            // After 24h it runs again
+            clock.Advance(TimeSpan.FromHours(1));
+            await dispatcher.DispatchDueAsync();
+            Assert.IsNull(OutboxExtension.GetByDedupeKey("within-day"), "Prune should run again after 24 hours");
+        }
     }
 }
