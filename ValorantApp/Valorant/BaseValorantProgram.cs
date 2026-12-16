@@ -933,11 +933,9 @@ namespace ValorantApp.Valorant
         internal async Task RunDailyCheckAsync()
         {
             EpisodeActInfos? episodeActInfos = EpisodeActExtension.GetEpisodeActInfosForEndDate(NowUtc);
-            if (episodeActInfos == null)
-            {
-                await SendDailyReport();
-            }
-            else
+            // The daily report always runs: the act report stops at 00:00 UTC, so it cannot cover this morning.
+            await SendDailyReport();
+            if (episodeActInfos != null)
             {
                 await SendEpisodeActInfoReport(episodeActInfos);
             }
