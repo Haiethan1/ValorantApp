@@ -1,0 +1,119 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: db-backup
+  namespace: shamebot
+spec:
+  schedule: "0 4 * * *"
+  timeZone: "UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            # Placeholder UID/GID; patch via Kustomize overlay to match the NAS user in the bot Deployment.
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: sqlite-backup
+              # Pinned Alpine-based multi-arch image with sqlite3 pre-installed (no runtime apk add needed).
+              image: keinos/sqlite3:3.55.0
+              imagePullPolicy: IfNotPresent
+              env:
+                - name: BACKUP_RETENTION_DAYS
+                  value: "14"
+              command:
+                - sh
+                - -c
+              args:
+                - |
+                  set -eu
+                  BACKUP_FILE="/backups/myDatabase-$(date -u +%F).db"
+                  sqlite3 /data/myDatabase.db ".backup ${BACKUP_FILE}"
+                  CHECK="$(sqlite3 "${BACKUP_FILE}" "PRAGMA integrity_check;")"
+                  if [ "${CHECK}" != "ok" ]; then
+                    echo "Integrity check failed for ${BACKUP_FILE}: ${CHECK}" >&2
+                    rm -f "${BACKUP_FILE}"
+                    exit 1
+                  fi
+                  RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
+                  find /backups -maxdepth 1 -type f -name 'myDatabase-*.db' -mtime "+${RETENTION_DAYS}" -delete
+                  NOW_UNIX="$(date -u +%s)"
+                  cat <<EOF > /backups/last_success.prom.tmp
+                  # HELP shamebot_db_backup_last_success_timestamp_seconds Unix timestamp of the last successful SQLite database backup.
+                  # TYPE shamebot_db_backup_last_success_timestamp_seconds gauge
+                  shamebot_db_backup_last_success_timestamp_seconds ${NOW_UNIX}
+                  EOF
+                  mv /backups/last_success.prom.tmp /backups/last_success.prom
+                  echo "Backup completed: ${BACKUP_FILE} at ${NOW_UNIX}"
+              volumeMounts:
+                - name: bot-data
+                  mountPath: /data
+                  readOnly: true
+                - name: bot-backups
+                  mountPath: /backups
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 32Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+          containers:
+            - name: rclone-offsite
+              # Pinned official rclone image for optional off-box sync when backup-offsite Secret exists.
+              image: rclone/rclone:1.76.0
+              imagePullPolicy: IfNotPresent
+              envFrom:
+                - secretRef:
+                    name: backup-offsite
+                    optional: true
+              command:
+                - sh
+                - -c
+              args:
+                - |
+                  set -eu
+                  if [ -z "${BACKUP_OFFSITE_DEST:-}" ]; then
+                    echo "Secret backup-offsite / BACKUP_OFFSITE_DEST not set; skipping off-box copy."
+                    exit 0
+                  fi
+                  rclone copy /backups "${BACKUP_OFFSITE_DEST}" --include "myDatabase-*.db"
+                  echo "Off-box copy completed to ${BACKUP_OFFSITE_DEST}"
+              volumeMounts:
+                - name: bot-backups
+                  mountPath: /backups
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 32Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+          volumes:
+            - name: bot-data
+              persistentVolumeClaim:
+                claimName: bot-data-pvc
+            - name: bot-backups
+              persistentVolumeClaim:
+                claimName: bot-backups-pvc

@@ -162,7 +162,8 @@ Console output, including the app log (not the API log), goes to `docker compose
 `<logs-dir>` with `scp -O`.
 
 ## Backups
-- SQLite: manual, no schedule (#194). On the NAS: `sudo docker compose stop`; on the PC: `scp -O <nas-ssh>:<nas-app-dir>/data/myDatabase.db <backup-dir>/DB/<date>.db`; on the NAS: `sudo docker compose start`. **There is now no automatic off-device copy of the SQLite database.**
+- SQLite (k3d/Kubernetes): [`deploy/k8s/cronjobs/backup/`](../deploy/k8s/cronjobs/backup/README.md) defines the `db-backup` `CronJob` (daily 04:00 UTC in namespace `shamebot`). It takes an online `sqlite3 .backup` snapshot from `bot-data-pvc` to `bot-backups-pvc` (`<nas-backup-dir>`), runs `PRAGMA integrity_check`, prunes snapshots older than 14 days, writes `/backups/last_success.prom` (alerted via `DbBackupStale` in `monitoring/grafana/provisioning/alerting/rules.yml`), and optionally copies snapshots off-box with `rclone` when the `backup-offsite` Secret is present. See that README for manual backup and restore steps.
+- SQLite (Docker Compose on the NAS): manual, no schedule (#194). On the NAS: `sudo docker compose stop`; on the PC: `scp -O <nas-ssh>:<nas-app-dir>/data/myDatabase.db <backup-dir>/DB/<date>.db`; on the NAS: `sudo docker compose start`. **There is now no automatic off-device copy of the SQLite database.**
 - Releases: every one is an image on GHCR tagged with its commit SHA. Old Pi builds are in `<backup-dir>/releaseFiles/<date>/`. After credential rotation, release backups from before #141 hold dead tokens and cannot log in.
 - SQL Server: **none** (removed from the bot in #195; legacy data lives only in the NAS Docker volumes).
 - `<backup-dir>` also holds owner artifacts: year-end stats scripts, a post-match-analysis
