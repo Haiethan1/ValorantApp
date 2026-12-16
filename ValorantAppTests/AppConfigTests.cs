@@ -27,6 +27,16 @@ namespace ValorantAppTests
         }
 
         [DataTestMethod]
+        [DataRow("8080", 8080)]
+        [DataRow("0", null)]
+        [DataRow("abc", null)]
+        public void HealthPort_OnlyValidPortsEnableTheEndpoint(string value, int? expected)
+        {
+            AppConfig config = AppConfig.From(Config((AppConfig.BotTokenKey, "a"), (AppConfig.HenrikKeyKey, "b"), (AppConfig.HealthPortKey, value)), production: false, testMode: false);
+            Assert.AreEqual(expected, config.HealthPort);
+        }
+
+        [DataTestMethod]
         [DataRow("9464", 9464)]
         [DataRow("0", null)]
         [DataRow("70000", null)]

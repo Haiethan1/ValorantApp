@@ -19,7 +19,7 @@
 3. DI container: named `HttpClient` for HenrikDev (base `https://api.henrikdev.xyz/valorant/`,
    `Authorization: <Henrik:ApiKey>`, minimal HTTP logger), singletons for `BaseValorantProgram`,
    `DiscordSocketClient` (all gateway intents), `InteractionService`, `DiscordBotSlashCommands`.
-4. If `Metrics:Port` is set (`VALORANTAPP_Metrics__Port`, 9464 in `compose.yaml`), a Prometheus `/metrics` endpoint starts (prometheus-net, no player identifiers in labels). See [hosting.md](hosting.md#monitoring-nas).
+4. If `Metrics:Port` is set (`VALORANTAPP_Metrics__Port`, 9464 in `compose.yaml`), a Prometheus `/metrics` endpoint starts (prometheus-net, no player identifiers in labels). See [hosting.md](hosting.md#monitoring-nas). If `Health:Port` (`VALORANTAPP_Health__Port`) is set, `GET /healthz` returns 200 while a poll tick finished within 15 minutes (or before the first tick) and 503 after that, for a container liveness probe (#257). The poll watchdog exits the process at 10 minutes, so the probe is the backstop.
 5. Login with `Discord:BotToken` (environment chosen by `VALORANTAPP_ENV`: `Development` by default, or `Production`). On `Ready`, slash
    commands are bulk-overwritten globally.
 

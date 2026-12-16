@@ -101,6 +101,7 @@ namespace ValorantApp.Valorant
         private int _tickPolled, _tickMatches, _tickFailed;
 
         private static readonly TimeSpan DefaultStallLimit = TimeSpan.FromMinutes(10);
+        private static readonly TimeSpan HealthStallLimit = TimeSpan.FromMinutes(15);
         private long _lastTickFinished;
         // Starts at construction so an alert on its age can't fire before the first run after a restart (#235).
         private long _dailyLastSuccessUnix;
@@ -1033,6 +1034,16 @@ namespace ValorantApp.Valorant
                 onStall();
                 return;
             }
+        }
+
+        /// <summary>
+        /// For the /healthz probe (#257). Unhealthy once no poll tick has finished within <paramref name="limit"/> (default 15 minutes,
+        /// longer than the 10-minute watchdog so the watchdog acts first; this is the backstop if it dies). Healthy before Start.
+        /// </summary>
+        public bool IsPollHealthy(TimeSpan? limit = null)
+        {
+            long last = Interlocked.Read(ref _lastTickFinished);
+            return last == 0 || Stopwatch.GetElapsedTime(last) < (limit ?? HealthStallLimit);
         }
 
         // A non-zero exit makes systemd restart the bot (deploy/valorantapp.service: Restart=on-failure).
