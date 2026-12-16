@@ -76,6 +76,14 @@ spec:
           annotations:
             summary: No daily report finished in the last 26 hours. A report where every channel failed still counts as finished.
 
+        - alert: OutboxOldestPendingOld
+          expr: (valorantapp_outbox_pending_oldest_age > bool 600) > 0
+          for: 0m
+          labels:
+            severity: warning
+          annotations:
+            summary: The oldest pending outbox row has been waiting for over 10 minutes.
+
     # Kubernetes-specific rules for the shamebot namespace.
     - name: shamebot-k8s
       interval: 1m
