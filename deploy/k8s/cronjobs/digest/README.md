@@ -24,7 +24,7 @@ Dry-run first (reads `/data` read-only, prints the digest to stdout, does not po
 ```bash
 kubectl -n shamebot run digest-dry-run --rm -it --restart=Never --image=valorantapp-digest:latest --image-pull-policy=IfNotPresent --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"runAsGroup":1000,"fsGroup":1000},"containers":[{"name":"digest","image":"valorantapp-digest:latest","args":["--app-dir","/data","--dry-run"],"volumeMounts":[{"name":"bot-data","mountPath":"/data","readOnly":true}]}],"volumes":[{"name":"bot-data","persistentVolumeClaim":{"claimName":"bot-data-pvc","readOnly":true}}]}}'
 ```
-(Replace `1000` with your NAS UID/GID if different.)
+(These match the bot Deployment: runAsUser 999, runAsGroup 10.)
 
 Apply the CronJob:
 ```bash

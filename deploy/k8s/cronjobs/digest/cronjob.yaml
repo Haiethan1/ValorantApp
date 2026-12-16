@@ -18,9 +18,9 @@ spec:
           securityContext:
             runAsNonRoot: true
             # Match the NAS UID/GID from the bot Deployment (UGOS ACLs deny 1654 on NAS data).
-            runAsUser: 1000
-            runAsGroup: 1000
-            fsGroup: 1000
+            runAsUser: 999
+            runAsGroup: 10
+            fsGroup: 10
           containers:
             - name: digest
               image: valorantapp-digest:latest
