@@ -362,6 +362,7 @@ namespace ValorantApp
                     .WithName("devdailyreport")
                     .WithDescription("DEV ONLY: run the daily report now")
                     .AddOption("days", ApplicationCommandOptionType.Integer, "How many days back (default 1)", isRequired: false)
+                    .AddOption("act", ApplicationCommandOptionType.Boolean, "Run the act-end report for the current act (ignores days)", isRequired: false)
                     .WithContextTypes(InteractionContextType.Guild));
             }
 

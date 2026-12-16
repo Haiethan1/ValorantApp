@@ -139,7 +139,7 @@ namespace ValorantApp.DiscordBot
         }
 
         [SlashCommand("devdailyreport", "DEV ONLY: run the daily report now")]
-        public async Task DevDailyReport(int days = 1)
+        public async Task DevDailyReport(int days = 1, bool act = false)
         {
             if (!await DeferForDevOwnerAsync())
             {
@@ -147,9 +147,9 @@ namespace ValorantApp.DiscordBot
             }
 
             BaseValorantProgram program = _servicesProvider.GetRequiredService<BaseValorantProgram>();
-            int players = await program.SendDevReport(Math.Clamp(days, 1, 365));
+            int players = await program.SendDevReport(Math.Clamp(days, 1, 365), act);
             await RespondSuccessAsync(players == 0
-                ? "No stored matches in that window, so nothing to report. Try a larger days value."
+                ? (act ? "No stored matches in the current act (or no act covers today), so nothing to report." : "No stored matches in that window, so nothing to report. Try a larger days value.")
                 : $"Report for {players} player(s) sent, or queued if the outbox is on.");
         }
 
