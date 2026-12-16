@@ -45,6 +45,9 @@ kubectl -n shamebot create secret generic valorantapp-secrets \
 echo "Applying kustomize dev overlay..."
 kubectl apply -k deploy/k8s/overlays/dev
 
+# Same tag, new image: without this a reused cluster keeps running the old build.
+kubectl -n shamebot rollout restart deployment/bot
+
 echo "Waiting for rollout..."
 kubectl -n shamebot rollout status deployment/bot --timeout=180s
 
