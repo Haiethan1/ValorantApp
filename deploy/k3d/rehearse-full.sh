@@ -85,7 +85,13 @@ kubectl --context "$KUBE_CONTEXT" -n shamebot create job digest-dry --from=cronj
   | python -I -c 'import json,sys; d=json.load(sys.stdin); d["spec"]["template"]["spec"]["containers"][0]["args"].append("--dry-run"); print(json.dumps(d))' \
   | kubectl --context "$KUBE_CONTEXT" apply -f -
 kubectl --context "$KUBE_CONTEXT" -n shamebot wait --for=condition=complete job/digest-dry --timeout=180s
-kubectl --context "$KUBE_CONTEXT" -n shamebot logs job/digest-dry --all-containers=true
+DIGEST_LOG="$(kubectl --context "$KUBE_CONTEXT" -n shamebot logs job/digest-dry --all-containers=true)"
+echo "$DIGEST_LOG"
+# post.py exits 0 even when building the digest fails, so check its output.
+if grep -q "No digest today" <<<"$DIGEST_LOG"; then
+  echo "Digest dry run failed to build a digest" >&2
+  exit 1
+fi
 
 cat <<'EOF'
 
