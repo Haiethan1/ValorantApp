@@ -3,16 +3,16 @@
 Runs `tools/digest/post.py` daily at **12:00 UTC** in namespace `shamebot`, mounting `bot-data-pvc` read-only at `/data` and posting to GitHub issue #181.
 
 ## Prerequisites
-- Namespace `shamebot` and PVC `bot-data-pvc` exist (from `deploy/k8s/base`).
+- Namespace `shamebot` and PVC `bot-data-pvc` exist (from `deploy/k8s/base`, PR #267).
 - A fine-grained GitHub personal access token with **Issues: Read and write** on `Haiethan1/ValorantApp` only.
-- Update `runAsUser`, `runAsGroup`, and `fsGroup` in `cronjob.yaml` to match the NAS UID/GID used by the bot Deployment.
 
 ## Install (one command per line)
 
-Build the digest image from the repo root and import it into the k3d cluster:
+Check out the commit prod is running (so `log_sites.json` matches the bot binary), build the digest image tagged with that commit SHA, and import it into the k3d cluster:
 ```bash
-docker build -f deploy/digest/Dockerfile -t valorantapp-digest:latest .
-k3d image import valorantapp-digest:latest -c <cluster-name>
+git checkout <prod-commit-sha>
+docker build -f deploy/digest/Dockerfile -t valorantapp-digest:<prod-commit-sha> -t valorantapp-digest:latest .
+k3d image import valorantapp-digest:<prod-commit-sha> valorantapp-digest:latest -c <cluster-name>
 ```
 
 Create the token secret (never commit tokens):
@@ -22,9 +22,8 @@ kubectl -n shamebot create secret generic digest-github-token --from-literal=GIT
 
 Dry-run first (reads `/data` read-only, prints the digest to stdout, does not post):
 ```bash
-kubectl -n shamebot run digest-dry-run --rm -it --restart=Never --image=valorantapp-digest:latest --image-pull-policy=IfNotPresent --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"runAsGroup":1000,"fsGroup":1000},"containers":[{"name":"digest","image":"valorantapp-digest:latest","args":["--app-dir","/data","--dry-run"],"volumeMounts":[{"name":"bot-data","mountPath":"/data","readOnly":true}]}],"volumes":[{"name":"bot-data","persistentVolumeClaim":{"claimName":"bot-data-pvc","readOnly":true}}]}}'
+kubectl -n shamebot run digest-dry-run --rm -it --restart=Never --image=valorantapp-digest:latest --image-pull-policy=IfNotPresent --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":999,"runAsGroup":10,"fsGroup":10},"containers":[{"name":"digest","image":"valorantapp-digest:latest","args":["--app-dir","/data","--dry-run"],"volumeMounts":[{"name":"bot-data","mountPath":"/data","readOnly":true}]}],"volumes":[{"name":"bot-data","persistentVolumeClaim":{"claimName":"bot-data-pvc","readOnly":true}}]}}'
 ```
-(These match the bot Deployment: runAsUser 999, runAsGroup 10.)
 
 Apply the CronJob:
 ```bash

@@ -6,6 +6,7 @@ A failed or privacy-blocked run posts a fixed line instead, so a broken digest i
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -34,6 +35,12 @@ def read_journal(path: Path) -> bool:
     return True
 
 
+def _failure_log_hint() -> str:
+    if os.environ.get("KUBERNETES_SERVICE_HOST"):
+        return "kubectl -n shamebot logs job/<name>"
+    return "journalctl -u valdigest on the Pi"
+
+
 def build_body(app_dir: str) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         out, journal = Path(tmp) / "digest.md", Path(tmp) / "journal.txt"
@@ -46,7 +53,7 @@ def build_body(app_dir: str) -> str:
             code = 1
         if code == 0:
             return out.read_text(encoding="utf-8")[:MAX_COMMENT]
-    reason = "privacy check blocked it" if code == 3 else "it crashed, see journalctl -u valdigest on the Pi"
+    reason = "privacy check blocked it" if code == 3 else f"it crashed, see {_failure_log_hint()}"
     return f"{digest.MARKER_LINE}\n\n**No digest today:** {reason}.\n"
 
 
