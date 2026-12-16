@@ -111,6 +111,8 @@ alertmanager:
 
 grafana:
   enabled: true
+  # Only our own dashboards (dashboard-configmap.yaml); the chart's bundled ones need default rules we turn off.
+  defaultDashboardsEnabled: false
   # ClusterIP only — no Ingress, no LoadBalancer, no host port conflict with NAS services.
   # Reach via: kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3003:80
   # (Or change type to NodePort if LAN-only node access is preferred.)
