@@ -23,7 +23,7 @@ runs on SQLite only.
 | Match metadata | `Matches` | `lu_matches` | `Matches` | `MatchesExtension` |
 | Per-player match stats (tracked users) | `MatchStats` | `lu_match_stats` | `MatchStats` | `MatchStatsExtension` |
 | Durable outbound Discord messages | `outbox` | n/a | `Outbox` | `OutboxExtension` |
-
+| All players seen (heatmap) | (script exists, unused) | `lu_valorant_players` | (removed #195) | (removed #195) |
 | Players in a match + agent (heatmap) | (script exists, unused) | `lu_match_players` | (removed #195) | (removed #195) |
 | Kill and other round events (heatmap) | (script exists, unused) | `lu_match_events` | (removed #195) | (removed #195) |
 | Player x/y at each event (heatmap) | (script exists, unused) | `lu_player_locations` | (removed #195) | (removed #195) |
