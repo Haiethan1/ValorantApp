@@ -104,7 +104,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "time() - process_start_time_seconds"
+              "expr": "time() - process_start_time_seconds{job=\"valorantapp\"}"
             }
           ],
           "fieldConfig": {
