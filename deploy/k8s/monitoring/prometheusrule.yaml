@@ -126,7 +126,7 @@ spec:
             summary: CronJob db-backup in namespace shamebot has existed for 26 hours without a successful run.
 
         - alert: BackupJobFailed
-          expr: (kube_job_status_condition{namespace="shamebot",job_name=~"db-backup.*",condition="Failed",status="true"} == 1) and on() kube_cronjob_info{namespace="shamebot",cronjob="db-backup"}
+          expr: (kube_job_failed{namespace="shamebot",job_name=~"db-backup.*",condition="true"} == 1 and on(namespace, job_name) (time() - kube_job_status_start_time{namespace="shamebot"} < 6*3600)) and on() kube_cronjob_info{namespace="shamebot",cronjob="db-backup"}
           for: 5m
           labels:
             severity: warning
@@ -134,7 +134,7 @@ spec:
             summary: Backup job {{ $labels.job_name }} in namespace shamebot failed.
 
         - alert: DigestJobFailed
-          expr: (kube_job_status_condition{namespace="shamebot",job_name=~"digest.*",condition="Failed",status="true"} == 1) and on() kube_cronjob_info{namespace="shamebot",cronjob="digest"}
+          expr: (kube_job_failed{namespace="shamebot",job_name=~"digest.*",condition="true"} == 1 and on(namespace, job_name) (time() - kube_job_status_start_time{namespace="shamebot"} < 6*3600)) and on() kube_cronjob_info{namespace="shamebot",cronjob="digest"}
           for: 5m
           labels:
             severity: warning
