@@ -5,6 +5,7 @@ Review the PR diff and its linked issue. Look for bugs, security and broken inva
 - **Does it work:** the change does what the issue asks, including failure paths. A bug fix has a test that fails on the old code.
 - **One instance:** nothing can double-post to Discord or lose a recap.
 - **Data:** no destructive or non-additive schema change without a migration in `db/`; persisted enums are only appended to.
+- **Growth:** anything the change stores or leaves behind (table, file, backup, queue, lease, Job history) has a cleanup path after a period of time, with a test, or a stated reason it stays bounded. Failed or stuck items may be kept for a human; done ones expire.
 - **Rate budget:** no new per-user HenrikDev calls in loops (about 90 requests/min on the key).
 - **Secrets and privacy (public repo):** no tokens, keys, host names, IPs or local paths; no player names, PUUIDs or Discord IDs
   in code, logs or metric labels.

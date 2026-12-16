@@ -1,9 +1,10 @@
 # Plan: production digest and triage loop
 
-Status: **offline digest built (#170), checked against real logs (#171), Pi dry run passed 2026-12-08; daily posting added (#180)**.
+Status: **offline digest built (#170), checked against real logs (#171), Pi dry run passed 2026-12-08; daily posting added (#180); k8s CronJob added (#262)**.
  Where #180 differs from the design below: a systemd timer instead of cron, `post.py` (Python) instead of `curl`, log rows show the
  message pattern from the source (excluded from the privacy scan, being public already), and a failed run posts a fixed line.
- Install steps: docs/hosting.md#daily-prod-digest. Next: owner enables it (revised after an independent review that checked the first draft against the code; owner decisions recorded below).
+ In the k3d cluster (#262), the `digest` CronJob (`deploy/k8s/cronjobs/digest/`) runs `post.py` in `python:3.9-slim` (`deploy/digest/Dockerfile`), mounting `bot-data-pvc` read-only at `/data` and reading the token from Secret `digest-github-token` (`GITHUB_TOKEN`).
+ Install steps: `deploy/k8s/cronjobs/digest/README.md` and docs/hosting.md#daily-prod-digest. Next: owner enables it (revised after an independent review that checked the first draft against the code; owner decisions recorded below).
  Part of the agent-loop roadmap (phase 4, "outer loop from production").
 
 ## Why

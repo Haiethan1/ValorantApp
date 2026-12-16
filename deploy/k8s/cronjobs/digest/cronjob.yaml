@@ -1,0 +1,72 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: digest
+  namespace: shamebot
+spec:
+  schedule: "0 12 * * *"
+  timeZone: UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1800   # a hung pod must not block later runs (concurrencyPolicy: Forbid)
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            # Match the NAS UID/GID from the bot Deployment (UGOS ACLs deny 1654 on NAS data).
+            runAsUser: 999
+            runAsGroup: 10
+            fsGroup: 10
+          containers:
+            - name: digest
+              image: valorantapp-digest:latest
+              imagePullPolicy: IfNotPresent
+              args:
+                - --app-dir
+                - /data
+                - --repo
+                - Haiethan1/ValorantApp
+                - --issue
+                - "181"
+                - --token-file
+                - /var/run/secrets/digest/GITHUB_TOKEN
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              volumeMounts:
+                - name: bot-data
+                  mountPath: /data
+                  readOnly: true
+                - name: github-token
+                  mountPath: /var/run/secrets/digest
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: bot-data
+              persistentVolumeClaim:
+                claimName: bot-data-pvc
+                readOnly: true
+            - name: github-token
+              secret:
+                secretName: digest-github-token
+                items:
+                  - key: GITHUB_TOKEN
+                    path: GITHUB_TOKEN
+            - name: tmp
+              emptyDir: {}

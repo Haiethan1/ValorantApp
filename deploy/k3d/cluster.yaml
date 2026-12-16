@@ -1,0 +1,26 @@
+# k3d single-node cluster config for local rehearsal (ADR #256).
+# k3d sets Docker restart=unless-stopped on node containers by default so the cluster survives Docker restarts.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+# Cluster name is passed on the CLI (shamebot-dev in rehearse.sh, shamebot in create-nas.sh).
+servers: 1
+agents: 0
+# Pinned: k3s 1.35 refuses to run on cgroup v1 (Docker Desktop on the dev PC is cgroup v1; the NAS is v2). 1.33 runs on both.
+# Bump it once the dev PC is on cgroup v2 or the NAS cutover needs a newer one.
+image: rancher/k3s:v1.33.5-k3s1
+kubeAPI:
+  host: "127.0.0.1"
+  hostIP: "127.0.0.1"
+  # A high port that is free on the NAS.
+  hostPort: "6445"
+options:
+  k3d:
+    wait: true
+  k3s:
+    extraArgs:
+      - arg: --disable=traefik
+        nodeFilters:
+          - server:*
+      - arg: --disable=servicelb
+        nodeFilters:
+          - server:*
