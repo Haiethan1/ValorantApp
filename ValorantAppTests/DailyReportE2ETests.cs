@@ -308,6 +308,30 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public async Task DevReport_Act_CoversTheCurrentActAndKeepsItsTitle()
+        {
+            // Inside E7A3 (2023-10-31 to 2024-01-09), well before its last day.
+            var clock = new FixedTimeProvider(new DateTimeOffset(2023, 12, 20, 15, 0, 0, TimeSpan.Zero));
+            var (match, stats, matchId) = CreateTestMatch(new DateTime(2023, 11, 4, 20, 0, 0, DateTimeKind.Utc), "dev-act-report-match");
+
+            try
+            {
+                SeedUser();
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+                var (program, notifier) = CreateProgram(clock);
+
+                Assert.AreEqual(1, await program.SendDevReport(1, actReport: true), "days is ignored: the match is 46 days old");
+                Assert.AreEqual("Episode 7 Act 3 Report Summary - Page 1", notifier.Sent[0].Embed.Title);
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser();
+            }
+        }
+
+        [TestMethod]
         [DataRow(1, "1 Server")]
         [DataRow(2, "2 Servers")]
         [DataRow(0, "0 Servers")]

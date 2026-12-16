@@ -961,10 +961,28 @@ namespace ValorantApp.Valorant
             await SendReport("Daily Report Summary", "Let's see who played today..", embedFieldBuildersPuuid, $"{endDateUTC:yyyy-MM-dd}:daily");
         }
 
+        private static string ActReportTitle(EpisodeActInfos act) => $"{act} Report Summary";
+
+        private const string ActReportDescription = "Congratulations on another Episode/Act finished!\nGood luck on the next split!";
+
         /// <summary>DEV ONLY (/devdailyreport): the daily report over the last <paramref name="days"/> days. Returns how many players played.</summary>
-        internal async Task<int> SendDevReport(int days)
+        internal async Task<int> SendDevReport(int days, bool actReport = false)
         {
             DateTime end = NowUtc;
+            if (actReport)
+            {
+                // The act-end report for the act running now, so it can be tried before the act's last day.
+                EpisodeActInfos? act = EpisodeActExtension.GetEpisodeActInfosForDate(end);
+                if (act == null)
+                {
+                    return 0;
+                }
+
+                var actFields = SetupReport(act.StartDate, act.EndDate);
+                await SendReport(ActReportTitle(act), ActReportDescription, actFields, $"dev:{OutboxExtension.FormatUtc(end)}:act");
+                return actFields.Count;
+            }
+
             var fields = SetupReport(end.AddDays(-days), end);
             // A key per invocation, so the outbox dedupe never swallows a repeat test.
             await SendReport("Daily Report Summary", "Let's see who played today..", fields, $"dev:{OutboxExtension.FormatUtc(end)}:daily");
@@ -977,7 +995,7 @@ namespace ValorantApp.Valorant
 
             Dictionary<string, (int, EmbedFieldBuilder)> embedFieldBuildersPuuid = SetupReport(episodeActInfos.StartDate, episodeActInfos.EndDate);
 
-            await SendReport($"{episodeActInfos} Report Summary", "Congratulations on another Episode/Act finished!\nGood luck on the next split!", embedFieldBuildersPuuid, $"{episodeActInfos.EndDate:yyyy-MM-dd}:act");
+            await SendReport(ActReportTitle(episodeActInfos), ActReportDescription, embedFieldBuildersPuuid, $"{episodeActInfos.EndDate:yyyy-MM-dd}:act");
         }
 
         /// <summary>
