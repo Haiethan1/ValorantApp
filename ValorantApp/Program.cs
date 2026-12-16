@@ -358,6 +358,11 @@ namespace ValorantApp
                     .WithName("devdeletematch")
                     .WithDescription("DEV ONLY: forget your latest stored match so it is re-posted on the next poll")
                     .WithContextTypes(InteractionContextType.Guild));
+                globalCommandList.Add(new SlashCommandBuilder()
+                    .WithName("devdailyreport")
+                    .WithDescription("DEV ONLY: run the daily report now")
+                    .AddOption("days", ApplicationCommandOptionType.Integer, "How many days back (default 1)", isRequired: false)
+                    .WithContextTypes(InteractionContextType.Guild));
             }
 
             //var commands = await _client.GetGlobalApplicationCommandsAsync();
