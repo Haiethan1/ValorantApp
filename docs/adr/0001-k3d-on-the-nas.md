@@ -14,7 +14,7 @@ and probe work in the plan. Options: k3s on the host, k3d (k3s inside Docker con
   Without it pod-to-service traffic on one node fails. It has to be loaded at boot (runbook, #260).
 - Host ports 80 and 443 (UGOS), 3000 (TeslaMate Grafana), 3001, 3002 (our Grafana), 4000, 4318 are taken. The cluster must not publish them.
 - The login user is not in the `docker` group; Docker is used with `sudo`. A `docker` group exists and is empty.
-- UGOS ACLs deny UID 1654 on the data folder (see compose.yaml `VALORANTAPP_USER`), so the pod runs as the NAS user (999:10).
+- UGOS ACLs deny UID 1654 on the data folder (see compose.yaml `VALORANTAPP_USER`), so the pod runs as the NAS user, not the image default.
 
 ## Options
 | | k3s on the host | **k3d** | full k8s |
@@ -31,9 +31,9 @@ Use **k3d** with one server node. Defined in git (`deploy/k3d/`), rehearsed on t
 Everything the cluster runs is plain Kubernetes, so moving to k3s on the host later changes only the node, not the manifests.
 
 ## Consequences
-- Needs `br_netfilter` loaded on the host, at boot. Loading it makes bridged traffic traverse iptables, which Docker expects; check TeslaMate and the
-  monitoring stack after the cutover.
-- SQLite sits behind two bind-mounts (NAS folder, k3d node, pod). Must stay on a local disk, with `runAsUser` 999.
+- Needs `br_netfilter` loaded on the host, at boot. Loading it makes traffic on bridged networks traverse iptables, which may change behaviour for the other
+  containers on the host; check TeslaMate and the monitoring stack after the cutover.
+- SQLite sits behind two bind-mounts (NAS folder, k3d node, pod). Must stay on a local disk, with `runAsUser` set to the NAS UID from `VALORANTAPP_USER`.
 - The cluster only returns after a NAS reboot if its containers restart. k3d sets a restart policy; verify in the rehearsal and the cutover.
 - Traefik and the service load balancer are disabled (no inbound HTTP for the bot, ports are taken anyway).
 - kubectl and k3d run with `sudo` on the NAS unless the user is added to the `docker` group (optional).
