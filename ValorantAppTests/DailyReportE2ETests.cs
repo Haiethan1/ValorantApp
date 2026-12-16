@@ -78,11 +78,11 @@ namespace ValorantAppTests
             ValorantUsersExtension.DeleteRow(puuid, discordId);
         }
 
-        private static (BaseValorantProgram Program, RecordingNotifier Notifier) CreateProgram(TimeProvider timeProvider)
+        private static (BaseValorantProgram Program, RecordingNotifier Notifier) CreateProgram(TimeProvider timeProvider, bool outboxEnabled = false)
         {
             var notifier = new RecordingNotifier();
             var factoryMock = new Mock<IHttpClientFactory>();
-            var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, timeProvider);
+            var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, timeProvider, outboxEnabled);
             return (program, notifier);
         }
 
@@ -234,6 +234,45 @@ namespace ValorantAppTests
             }
             finally
             {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser();
+            }
+        }
+
+        [TestMethod]
+        public async Task DailyReport_OutboxEnabled_EnqueuesOncePerDayAndDispatcherPostsIt()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 11, 30, 0, TimeSpan.Zero));
+            var (match, stats, matchId) = CreateTestMatch(new DateTime(2026, 11, 23, 5, 0, 0, DateTimeKind.Utc));
+
+            try
+            {
+                OutboxExtension.DeleteAllRows();
+                SeedUser();
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+                var (program, notifier) = CreateProgram(clock, outboxEnabled: true);
+
+                await program.RunDailyCheckAsync();
+                await program.RunDailyCheckAsync();
+
+                Assert.AreEqual(0, notifier.Sent.Count, "The report must be queued, not posted");
+                var rows = OutboxExtension.GetAllRows();
+                Assert.AreEqual(1, rows.Count, "A second run on the same day must not queue a duplicate");
+                Assert.AreEqual($"daily_report:2026-11-23:daily:{TestChannelId}:p1", rows[0].Dedupe_key);
+
+                await program.RunOutboxDispatchAsync();
+
+                Assert.AreEqual(1, notifier.Sent.Count);
+                Assert.AreEqual(TestChannelId, notifier.Sent[0].ChannelId);
+                Assert.IsNull(notifier.Sent[0].Text);
+                Assert.AreEqual("Daily Report Summary - Page 1", notifier.Sent[0].Embed.Title);
+                Assert.AreEqual(Color.DarkBlue, notifier.Sent[0].Embed.Color);
+                Assert.AreEqual(1, notifier.Sent[0].Embed.Fields.Length);
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
                 DevToolsExtension.DeleteMatchEverywhere(matchId);
                 CleanUser();
             }

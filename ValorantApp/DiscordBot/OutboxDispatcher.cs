@@ -98,7 +98,7 @@ namespace ValorantApp.DiscordBot
 
         private async Task ProcessClaimedRowAsync(Outbox row)
         {
-            if (row.Kind is not (Outbox.KindMatchRecap or Outbox.KindRankChange))
+            if (row.Kind is not (Outbox.KindMatchRecap or Outbox.KindRankChange or Outbox.KindDailyReport))
             {
                 string error = $"Unknown outbox kind '{row.Kind}'.";
                 OutboxExtension.MarkDead(row.Id, row.Attempts, error);
