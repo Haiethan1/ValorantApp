@@ -961,6 +961,16 @@ namespace ValorantApp.Valorant
             await SendReport("Daily Report Summary", "Let's see who played today..", embedFieldBuildersPuuid, $"{endDateUTC:yyyy-MM-dd}:daily");
         }
 
+        /// <summary>DEV ONLY (/devdailyreport): the daily report over the last <paramref name="days"/> days. Returns how many players played.</summary>
+        internal async Task<int> SendDevReport(int days)
+        {
+            DateTime end = NowUtc;
+            var fields = SetupReport(end.AddDays(-days), end);
+            // A key per invocation, so the outbox dedupe never swallows a repeat test.
+            await SendReport("Daily Report Summary", "Let's see who played today..", fields, $"dev:{OutboxExtension.FormatUtc(end)}:daily");
+            return fields.Count;
+        }
+
         private async Task SendEpisodeActInfoReport(EpisodeActInfos episodeActInfos)
         {
             Logger.LogInformation($"Starting {nameof(SendEpisodeActInfoReport)}: {episodeActInfos}");

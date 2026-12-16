@@ -114,18 +114,8 @@ namespace ValorantApp.DiscordBot
         [SlashCommand("devdeletematch", "DEV ONLY: forget your latest stored match so it is re-posted on the next poll")]
         public async Task DevDeleteLastMatch()
         {
-            await DeferAsync(); // the owner check below is a Discord request (#198)
-            if (AppConfig.Current.IsProduction)
+            if (!await DeferForDevOwnerAsync())
             {
-                await RespondErrorAsync("This command is only available on the dev bot.");
-                return;
-            }
-
-            // Bot application owner, so no user id is hardcoded here.
-            IApplication app = await Context.Client.GetApplicationInfoAsync();
-            if (Context.User.Id != app?.Owner?.Id && Context.User.Id != app?.Team?.OwnerUserId)
-            {
-                await RespondErrorAsync("Only the bot owner can use this command.");
                 return;
             }
 
@@ -146,6 +136,42 @@ namespace ValorantApp.DiscordBot
             bool deleted = DevToolsExtension.DeleteMatchEverywhere(matchId);
             _logger.LogWarning($"DEV: deleted match {matchId} (found in SQLite: {deleted}) for {valorantUser.Val_username}#{valorantUser.Val_tagname}");
             await RespondSuccessAsync($"Deleted match `{matchId}`. It will be re-posted on the next poll if it is still your latest match and under 3 days old.");
+        }
+
+        [SlashCommand("devdailyreport", "DEV ONLY: run the daily report now")]
+        public async Task DevDailyReport(int days = 1)
+        {
+            if (!await DeferForDevOwnerAsync())
+            {
+                return;
+            }
+
+            BaseValorantProgram program = _servicesProvider.GetRequiredService<BaseValorantProgram>();
+            int players = await program.SendDevReport(Math.Clamp(days, 1, 365));
+            await RespondSuccessAsync(players == 0
+                ? "No stored matches in that window, so nothing to report. Try a larger days value."
+                : $"Report for {players} player(s) sent, or queued if the outbox is on.");
+        }
+
+        /// <summary>Defers, then refuses unless this is the dev bot and the caller owns it.</summary>
+        private async Task<bool> DeferForDevOwnerAsync()
+        {
+            await DeferAsync(); // the owner check below is a Discord request (#198)
+            if (AppConfig.Current.IsProduction)
+            {
+                await RespondErrorAsync("This command is only available on the dev bot.");
+                return false;
+            }
+
+            // Bot application owner, so no user id is hardcoded here.
+            IApplication app = await Context.Client.GetApplicationInfoAsync();
+            if (Context.User.Id != app?.Owner?.Id && Context.User.Id != app?.Team?.OwnerUserId)
+            {
+                await RespondErrorAsync("Only the bot owner can use this command.");
+                return false;
+            }
+
+            return true;
         }
 
         // Only competitive matches.

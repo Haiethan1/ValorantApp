@@ -279,6 +279,35 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public async Task DevReport_CanBeRepeatedWithTheOutboxOn()
+        {
+            var clock = new AdjustableClock(new DateTimeOffset(2026, 11, 25, 20, 0, 0, TimeSpan.Zero));
+            var (match, stats, matchId) = CreateTestMatch(new DateTime(2026, 11, 23, 5, 0, 0, DateTimeKind.Utc));
+
+            try
+            {
+                OutboxExtension.DeleteAllRows();
+                SeedUser();
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+                var (program, _) = CreateProgram(clock, outboxEnabled: true);
+
+                Assert.AreEqual(0, await program.SendDevReport(1), "The match is older than one day");
+                Assert.AreEqual(1, await program.SendDevReport(3));
+                clock.Now = clock.Now.AddSeconds(1);
+                await program.SendDevReport(3);
+
+                Assert.AreEqual(2, OutboxExtension.GetAllRows().Count);
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser();
+            }
+        }
+
+        [TestMethod]
         [DataRow(1, "1 Server")]
         [DataRow(2, "2 Servers")]
         [DataRow(0, "0 Servers")]
