@@ -117,17 +117,20 @@ When the owner names a release scope (an ordered list of issues, tracked on the 
   `develop` → `main` PR only when the owner runs `/deploy-nas`, and never merge it.
 - **Who merges** (flow: user skill `ship-pr`; rubric: [REVIEW.md](REVIEW.md)). **Only the owner merges into `main`**, after manual QA:
   a merge there publishes the image prod pulls.
-  - Claude may merge into `develop` (merge commit) only when **all** of these hold:
+  - Claude may merge into `develop` (merge commit) any PR where **all** of these hold, whatever files or kind of change:
     - every CI job on the PR finished green (`build-and-test`, `linked-issue`, `docker`, `digest-tools`, `test-guard`, `replay`);
     - the test-weakening guard has no findings, and the replay is IDENTICAL or not needed because no app code changed
-      (**CI is green either way, so read both results**; DIFFERENT or SKIPPED goes to the owner);
+      (**CI is green either way, so read both results**);
     - two reviewers other than the authoring session both posted `VERDICT: ok` for the PR's current head commit;
-    - the change is docs, added tests, a small bug fix with a test that failed before (say so in the PR), game content, or a refactor.
-  - **The owner merges** anything else, and anything touching these, whatever kind of change it is:
-    - `.github/`, `tools/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `deploy/`, `compose.yaml`, `Dockerfile`, `.dockerignore`;
-    - `Program.cs`, `AppConfig.cs`, `BaseValorantProgram.cs`, `HenrikApi.cs`, `Database/`, `db/`, `*.csproj` (including version bumps);
-    - changed or removed assertions, snapshots, test helpers or fixtures;
-    - persisted enums (appending members for game content is fine), secrets, rate limits, visible Discord changes.
+    - nothing in the list below applies. A bug fix also has a test that failed before (say so in the PR).
+  - **The owner merges** a PR with any of these:
+    - guardrails: `.github/`, `tools/agent/`, `tools/replay/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`;
+    - data and secrets: database schema or migrations (`db/`, table definitions), data deletion or pruning, persisted enums
+      (appending members for game content is fine), secrets;
+    - behavior people would see or that spends shared budget: visible Discord changes, a replay that is DIFFERENT or SKIPPED, rate limits;
+    - weaker tests: changed or removed assertions, snapshots, test helpers or fixtures.
+  - The release PR is the owner's first look at what Claude merged, so if one is open, add each merged change to it
+    (with any deploy step and what to QA).
 - C# style: existing code uses file-scoped classes in block namespaces, `PascalCase` public members,
   static extension classes for DAO and enum helpers. Match the surrounding style. No reformatting churn.
 - Backlog lives in GitHub issues (`gh issue list`).
