@@ -116,7 +116,7 @@ report the NAS itself being down.
 **Update:** re-copy the folder, then `sudo docker compose up -d && sudo docker compose restart`.
 
 ## Monitoring (k3d cluster)
-Cluster monitoring manifests live in [`deploy/k8s/monitoring/`](../deploy/k8s/monitoring/README.md) (`kube-prometheus-stack` Helm values, `PodMonitor` for `app=bot` port `9464` in `shamebot`, `PrometheusRule` alerts, and the `Shamebot` dashboard `ConfigMap`). Grafana is `ClusterIP`-only (no public exposure) and Alertmanager posts to Discord via a Secret. Keep the Compose stack in `monitoring/` running until cluster alerts are verified (see the `Watchdog` dead-man's-switch follow-up in [`deploy/k8s/monitoring/README.md`](../deploy/k8s/monitoring/README.md)).
+Cluster monitoring manifests live in [`deploy/k8s/monitoring/`](../deploy/k8s/monitoring/README.md) (`kube-prometheus-stack` Helm values, `PodMonitor` for `app=bot` port `9464` in `shamebot`, `PrometheusRule` alerts, and the `Shamebot` dashboard `ConfigMap`). Cluster Prometheus scrapes the bot pod via `PodMonitor` and Alertmanager posts to Discord via a Secret; Grafana is `ClusterIP`-only (no public exposure). Keep the NAS compose Prometheus and Grafana stack in `monitoring/` running until the in-cluster alerts are tested (see the `Watchdog` dead-man's-switch follow-up in [`deploy/k8s/monitoring/README.md`](../deploy/k8s/monitoring/README.md)).
 
 ## Environments
 | | Dev | Prod |

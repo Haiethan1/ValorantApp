@@ -18,6 +18,7 @@ prometheus:
     scrapeInterval: 15s
     # Discover PodMonitors, ServiceMonitors, and PrometheusRules across namespaces
     # regardless of Helm release labels.
+    # Note: the NAS compose Prometheus keeps running until in-cluster alerts are tested.
     podMonitorSelectorNilUsesHelmValues: false
     serviceMonitorSelectorNilUsesHelmValues: false
     ruleSelectorNilUsesHelmValues: false

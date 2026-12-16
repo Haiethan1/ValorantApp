@@ -6,7 +6,7 @@ Prometheus, Alertmanager, Grafana, `kube-state-metrics`, and `node-exporter` for
 
 ## Files
 - [`values.yaml`](values.yaml) — `kube-prometheus-stack` Helm values sized for a single small node (15d retention, minimal `node-exporter` collectors, ClusterIP-only Grafana, Discord webhook via Secret).
-- [`podmonitor.yaml`](podmonitor.yaml) — scrapes port `9464` (`/metrics`) on pods with `app=bot` in namespace `shamebot` (relabels `job="valorantapp"`).
+- [`podmonitor.yaml`](podmonitor.yaml) — cluster Prometheus scrapes port `9464` (`/metrics`) on pods with `app=bot` in namespace `shamebot` (relabels `job="valorantapp"`). The NAS compose Prometheus keeps running until in-cluster alerts are tested.
 - [`prometheusrule.yaml`](prometheusrule.yaml) — existing bot alert rules from `monitoring/grafana/provisioning/alerting/rules.yml` plus pod restart loop, probe failure, and PVC usage (>85%) alerts.
 - [`dashboard-configmap.yaml`](dashboard-configmap.yaml) — `Shamebot` Grafana dashboard ConfigMap (`grafana_dashboard: "1"`).
 - [`kustomization.yaml`](kustomization.yaml) — applies the PodMonitor, PrometheusRule, and dashboard ConfigMap.

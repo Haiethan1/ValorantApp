@@ -13,7 +13,9 @@ spec:
     matchLabels:
       app: bot
   podMetricsEndpoints:
-    # Uses numeric targetPort so it does not depend on the containerPort name in deploy/k8s/base.
+    # Bot Deployment (PR #267) exposes container port 'metrics' (9464) on app=bot in shamebot;
+    # keep targetPort numeric so scraping does not rely on port-name resolution.
+    # The NAS compose Prometheus keeps running until in-cluster alerts are tested.
     - targetPort: 9464
       path: /metrics
       interval: 15s

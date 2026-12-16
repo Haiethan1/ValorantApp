@@ -103,3 +103,29 @@ spec:
             severity: warning
           annotations:
             summary: PVC bot-data-pvc in namespace shamebot is over 85% full.
+
+        # CronJob alerts use `and on() kube_cronjob_info{...}` so they do not fire
+        # before the db-backup / digest CronJobs exist in the shamebot namespace.
+        - alert: BackupStale
+          expr: (time() - kube_cronjob_status_last_successful_time{namespace="shamebot",cronjob="db-backup"} > 36*3600) and on() kube_cronjob_info{namespace="shamebot",cronjob="db-backup"}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: CronJob db-backup in namespace shamebot has not succeeded in over 36 hours.
+
+        - alert: BackupJobFailed
+          expr: (kube_job_status_failed{namespace="shamebot",job_name=~"db-backup.*"} > 0) and on() kube_cronjob_info{namespace="shamebot",cronjob="db-backup"}
+          for: 0m
+          labels:
+            severity: warning
+          annotations:
+            summary: Backup job {{ $labels.job_name }} in namespace shamebot failed.
+
+        - alert: DigestJobFailed
+          expr: (kube_job_status_failed{namespace="shamebot",job_name=~"digest.*"} > 0) and on() kube_cronjob_info{namespace="shamebot",cronjob="digest"}
+          for: 0m
+          labels:
+            severity: warning
+          annotations:
+            summary: Digest job {{ $labels.job_name }} in namespace shamebot failed.
