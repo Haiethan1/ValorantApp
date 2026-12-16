@@ -328,6 +328,18 @@
     "method": "ReadyAsync"
   },
   {
+    "id": "7c14f3b0",
+    "level": "ERR",
+    "prefix": "Health server failed to start on port ",
+    "template": "Health server failed to start on port {*}.",
+    "literals": [
+      "Health server failed to start on port ",
+      "."
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "StartHealthServer"
+  },
+  {
     "id": "c5a0aeda",
     "level": "ERR",
     "prefix": "Metrics server failed to start on port ",

@@ -33,6 +33,7 @@ namespace ValorantAppTests
                 {
                     await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
                     await stalled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    Assert.IsFalse(program.IsPollHealthy(TimeSpan.FromMilliseconds(500)), "a stalled tick must fail the probe");
                 }
                 finally
                 {
@@ -45,6 +46,43 @@ namespace ValorantAppTests
             {
                 ValorantUsersExtension.DeleteRow(Puuid, DiscordId);
             }
+        }
+
+        [TestMethod]
+        public async Task HealthServer_Returns200WhenHealthyAnd503WhenNot()
+        {
+            int port;
+            using (var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0))
+            {
+                probe.Start();
+                port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            }
+
+            bool healthy = true;
+            using var server = new ValorantApp.GenericUtils.HealthServer(port, () => healthy, "localhost");
+            server.Start();
+            using var client = new HttpClient();
+
+            Assert.AreEqual(HttpStatusCode.OK, (await client.GetAsync($"http://localhost:{port}/healthz")).StatusCode);
+            healthy = false;
+            Assert.AreEqual(HttpStatusCode.ServiceUnavailable, (await client.GetAsync($"http://localhost:{port}/healthz")).StatusCode);
+        }
+
+        [TestMethod]
+        public void ProbeLimit_IsLongerThanTheWatchdogLimit()
+        {
+            // The watchdog must always act first; the probe is the backstop (#257).
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+            var watchdog = (TimeSpan)typeof(BaseValorantProgram).GetField("DefaultStallLimit", flags)!.GetValue(null)!;
+            var probe = (TimeSpan)typeof(BaseValorantProgram).GetField("HealthStallLimit", flags)!.GetValue(null)!;
+            Assert.IsTrue(probe > watchdog);
+        }
+
+        [TestMethod]
+        public void HealthyBeforeStart_SoStartupIsNotKilled()
+        {
+            using BaseValorantProgram program = CreateProgram(() => Task.CompletedTask);
+            Assert.IsTrue(program.IsPollHealthy(TimeSpan.Zero));
         }
 
         [TestMethod]
