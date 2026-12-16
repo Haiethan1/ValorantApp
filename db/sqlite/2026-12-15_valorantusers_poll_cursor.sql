@@ -1,0 +1,4 @@
+ALTER TABLE ValorantUsers ADD COLUMN next_poll_at TEXT;
+ALTER TABLE ValorantUsers ADD COLUMN last_polled_at TEXT;
+ALTER TABLE ValorantUsers ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE ValorantUsers ADD COLUMN is_main INTEGER NOT NULL DEFAULT 1;

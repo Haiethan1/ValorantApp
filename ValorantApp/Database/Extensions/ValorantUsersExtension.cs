@@ -1,4 +1,5 @@
-﻿using Microsoft.Data.Sqlite;
+﻿using System.Globalization;
+using Microsoft.Data.Sqlite;
 using ValorantApp.Database.Tables;
 
 namespace ValorantApp.Database.Extensions
@@ -16,10 +17,51 @@ namespace ValorantApp.Database.Extensions
                     val_affinity TEXT NOT NULL,
                     val_puuid TEXT NOT NULL,
                     disc_id INTEGER NOT NULL,
+                    next_poll_at TEXT,
+                    last_polled_at TEXT,
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    is_main INTEGER NOT NULL DEFAULT 1,
                     PRIMARY KEY (val_puuid)
                 );";
 
             return createTableQuery;
+        }
+
+        /// <summary>
+        /// Idempotently adds the poll-cursor columns (#202) to an existing ValorantUsers table
+        /// so older SQLite databases upgrade cleanly on startup.
+        /// </summary>
+        public static void EnsureColumns(SqliteConnection connection)
+        {
+            HashSet<string> existing = new(StringComparer.OrdinalIgnoreCase);
+            using (SqliteCommand pragma = new("PRAGMA table_info(ValorantUsers);", connection))
+            using (SqliteDataReader reader = pragma.ExecuteReader())
+            {
+                int nameOrdinal = reader.GetOrdinal("name");
+                while (reader.Read())
+                {
+                    existing.Add(reader.GetString(nameOrdinal));
+                }
+            }
+
+            (string Name, string Definition)[] columns =
+            [
+                ("next_poll_at", "TEXT"),
+                ("last_polled_at", "TEXT"),
+                ("is_active", "INTEGER NOT NULL DEFAULT 1"),
+                ("is_main", "INTEGER NOT NULL DEFAULT 1"),
+            ];
+
+            foreach ((string name, string definition) in columns)
+            {
+                if (existing.Contains(name))
+                {
+                    continue;
+                }
+
+                using SqliteCommand alter = new($"ALTER TABLE ValorantUsers ADD COLUMN {name} {definition};", connection);
+                alter.ExecuteNonQuery();
+            }
         }
 
         public static bool InsertRow(ValorantUsers user)
@@ -27,8 +69,8 @@ namespace ValorantApp.Database.Extensions
             using SqliteConnection connection = new SqliteConnection(connectionString);
             connection.Open();
             string InsertRowQuery =
-                @"INSERT OR IGNORE INTO ValorantUsers (val_username, val_tagname, val_affinity, val_puuid, disc_id)
-                VALUES (@val_username, @val_tagname, @val_affinity, @val_puuid, @disc_id)";
+                @"INSERT OR IGNORE INTO ValorantUsers (val_username, val_tagname, val_affinity, val_puuid, disc_id, next_poll_at, last_polled_at, is_active, is_main)
+                VALUES (@val_username, @val_tagname, @val_affinity, @val_puuid, @disc_id, @next_poll_at, @last_polled_at, @is_active, @is_main)";
 
             using SqliteCommand insertCommand = new SqliteCommand(InsertRowQuery, connection);
             insertCommand.Parameters.AddWithValue("@val_username", user.Val_username);
@@ -36,10 +78,21 @@ namespace ValorantApp.Database.Extensions
             insertCommand.Parameters.AddWithValue("@val_affinity", user.Val_affinity);
             insertCommand.Parameters.AddWithValue("@val_puuid", user.Val_puuid);
             insertCommand.Parameters.AddWithValue("@disc_id", user.Disc_id);
+            insertCommand.Parameters.AddWithValue("@next_poll_at", FormatUtcOrNull(user.Next_poll_at));
+            insertCommand.Parameters.AddWithValue("@last_polled_at", FormatUtcOrNull(user.Last_polled_at));
+            insertCommand.Parameters.AddWithValue("@is_active", user.Is_active ? 1 : 0);
+            insertCommand.Parameters.AddWithValue("@is_main", user.Is_main ? 1 : 0);
             int result = insertCommand.ExecuteNonQuery();
             connection.Close();
 
             return result > 0;
+        }
+
+        private static object FormatUtcOrNull(DateTime? value)
+        {
+            return value.HasValue
+                ? value.Value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)
+                : DBNull.Value;
         }
 
         public static bool UpdateRow(ValorantUsers updatedUser)
@@ -134,6 +187,73 @@ namespace ValorantApp.Database.Extensions
             }
 
             return users;
+        }
+
+        /// <summary>
+        /// Selects up to <paramref name="limit"/> active users ordered by most overdue (<c>next_poll_at</c> NULLs first,
+        /// then oldest <c>next_poll_at</c>, then <c>rowid</c>). Inactive users (<c>is_active = 0</c>, #43) are skipped.
+        /// </summary>
+        public static List<ValorantUsers> GetNextUsersToPoll(int limit)
+        {
+            List<ValorantUsers> users = new List<ValorantUsers>();
+
+            using (SqliteConnection connection = new(connectionString))
+            {
+                connection.Open();
+
+                string sql =
+                    @"SELECT * FROM ValorantUsers
+                    WHERE is_active = 1
+                    ORDER BY (next_poll_at IS NOT NULL), next_poll_at ASC, rowid ASC
+                    LIMIT @limit";
+
+                using SqliteCommand command = new SqliteCommand(sql, connection);
+                command.Parameters.AddWithValue("@limit", limit);
+                using SqliteDataReader reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    users.Add(ValorantUsers.CreateFromRow(reader));
+                }
+            }
+
+            return users;
+        }
+
+        public static int GetActiveUserCount()
+        {
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+            string sql = "SELECT COUNT(*) FROM ValorantUsers WHERE is_active = 1";
+            using SqliteCommand command = new SqliteCommand(sql, connection);
+            return Convert.ToInt32(command.ExecuteScalar());
+        }
+
+        public static void UpdatePollCursor(IEnumerable<string> puuids, DateTime lastPolledAtUtc, DateTime nextPollAtUtc)
+        {
+            string lastPolledStr = lastPolledAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+            string nextPollStr = nextPollAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+            using SqliteTransaction transaction = connection.BeginTransaction();
+
+            string sql =
+                @"UPDATE ValorantUsers
+                SET last_polled_at = @last_polled_at, next_poll_at = @next_poll_at
+                WHERE val_puuid = @val_puuid";
+
+            using SqliteCommand command = new SqliteCommand(sql, connection, transaction);
+            command.Parameters.AddWithValue("@last_polled_at", lastPolledStr);
+            command.Parameters.AddWithValue("@next_poll_at", nextPollStr);
+            SqliteParameter puuidParam = command.Parameters.Add("@val_puuid", SqliteType.Text);
+
+            foreach (string puuid in puuids)
+            {
+                puuidParam.Value = puuid;
+                command.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
         }
     }
 }

@@ -24,8 +24,10 @@
    commands are bulk-overwritten globally.
 
 ## Runtime loops (`Valorant/BaseValorantProgram.cs`)
-- **Match poll timer.** Starts after 1 min, then runs every 30 s. Dequeues up to 15 users from a
-  round-robin queue, fetches each user's latest match from HenrikDev, skips already-stored matches,
+- **Match poll timer.** Starts after 1 min, then runs every 30 s. Selects up to 15 active users (`is_active = 1`)
+  from `ValorantUsers` ordered by `next_poll_at` (`NULL`s first, then oldest `next_poll_at`, then `rowid`),
+  updates `last_polled_at` and `next_poll_at` (`now + ceil(activeUsers / 15) * 30s`) after polling so restarts
+  resume without resetting order, fetches each user's latest match from HenrikDev, skips already-stored matches,
   writes `Matches`/`MatchStats` to SQLite, then posts a
   recap embed to every channel mapped to that player. Also posts rank promotions and demotions.
 - **Poll watchdog.** A separate thread. If no poll tick has finished in 10 minutes it logs an error and exits with
