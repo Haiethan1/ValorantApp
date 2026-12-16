@@ -22,7 +22,7 @@ kubectl -n shamebot create secret generic digest-github-token --from-literal=GIT
 
 Dry-run first (reads `/data` read-only, prints the digest to stdout, does not post):
 ```bash
-kubectl -n shamebot run digest-dry-run --rm -it --restart=Never --image=valorantapp-digest:latest --image-pull-policy=IfNotPresent --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":999,"runAsGroup":10,"fsGroup":10},"containers":[{"name":"digest","image":"valorantapp-digest:latest","args":["--app-dir","/data","--dry-run"],"volumeMounts":[{"name":"bot-data","mountPath":"/data","readOnly":true}]}],"volumes":[{"name":"bot-data","persistentVolumeClaim":{"claimName":"bot-data-pvc","readOnly":true}}]}}'
+kubectl -n shamebot run digest-dry-run --rm -it --restart=Never --image=valorantapp-digest:latest --image-pull-policy=IfNotPresent --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":999,"runAsGroup":10,"fsGroup":10},"containers":[{"name":"digest-dry-run","image":"valorantapp-digest:latest","args":["--app-dir","/data","--dry-run"],"volumeMounts":[{"name":"bot-data","mountPath":"/data","readOnly":true}]}],"volumes":[{"name":"bot-data","persistentVolumeClaim":{"claimName":"bot-data-pvc","readOnly":true}}]}}'
 ```
 
 Apply the CronJob:

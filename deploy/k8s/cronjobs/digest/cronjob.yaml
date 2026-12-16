@@ -12,6 +12,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
+      activeDeadlineSeconds: 1800   # a hung pod must not block later runs (concurrencyPolicy: Forbid)
       template:
         spec:
           restartPolicy: Never
