@@ -1,4 +1,5 @@
 using Discord;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -162,6 +163,239 @@ namespace ValorantAppTests
                 DevToolsExtension.DeleteMatchEverywhere(matchId);
                 ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
                 ValorantUsersExtension.DeleteRow(EthanPuuid, EthanDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public async Task OutboxDisabled_TakesDirectPathUnchanged_AndWritesNoOutboxRows()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            DateTime matchTime = new(2026, 11, 23, 11, 30, 0, DateTimeKind.Utc);
+            var (matchesJson, matchId) = LoadRewrittenMatchFixture(matchTime);
+            string mmrHistoryJson = LoadRewrittenMmrHistoryFixture(matchId, newTier: 23, rrChange: 21);
+
+            try
+            {
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+
+                var handler = new StubHttpMessageHandler(matchesJson, mmrHistoryJson);
+                var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var factoryMock = new Mock<IHttpClientFactory>();
+                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+
+                var notifier = new RecordingNotifier();
+                using var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: false);
+
+                var publishedInstruments = new List<string>();
+                using var listener = new MeterListener();
+                listener.InstrumentPublished = (i, l) =>
+                {
+                    if (i.Meter == program.Meter)
+                    {
+                        publishedInstruments.Add(i.Name);
+                        l.EnableMeasurementEvents(i);
+                    }
+                };
+                listener.Start();
+
+                await program.RunPollTickAsync();
+
+                Assert.AreEqual(2, notifier.Sent.Count, "Direct path must post recap and rank change immediately");
+                Assert.AreEqual(0, OutboxExtension.GetAllRows().Count, "Direct path must not write any outbox rows");
+                Assert.IsFalse(publishedInstruments.Contains("outbox.pending.count"), "Pending gauge must not be registered when Outbox:Enabled is false");
+                Assert.IsFalse(publishedInstruments.Contains("outbox.pending.oldest.age"), "Pending age gauge must not be registered when Outbox:Enabled is false");
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+                ValorantUsersExtension.DeleteRow(EthanPuuid, EthanDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public async Task OutboxEmbeds_MatchDirectBuilder_AndDoNotUseAuthorFooterOrTimestamp()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            DateTime matchTime = new(2026, 11, 23, 11, 30, 0, DateTimeKind.Utc);
+            var (matchesJson, matchId) = LoadRewrittenMatchFixture(matchTime);
+            string mmrHistoryJson = LoadRewrittenMmrHistoryFixture(matchId, newTier: 23, rrChange: 21);
+
+            var directNotifier = new RecordingNotifier();
+            var outboxNotifier = new RecordingNotifier();
+
+            // 1. Capture direct-path embeds
+            try
+            {
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+                var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var factoryMock = new Mock<IHttpClientFactory>();
+                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+                using var directProgram = new BaseValorantProgram(directNotifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: false);
+                await directProgram.RunPollTickAsync();
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+                ValorantUsersExtension.DeleteRow(EthanPuuid, EthanDiscordId);
+            }
+
+            // 2. Capture outbox-path embeds
+            try
+            {
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+                var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var factoryMock = new Mock<IHttpClientFactory>();
+                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+                using var outboxProgram = new BaseValorantProgram(outboxNotifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
+                await outboxProgram.RunPollTickAsync();
+                await outboxProgram.RunOutboxDispatchAsync();
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+                ValorantUsersExtension.DeleteRow(EthanPuuid, EthanDiscordId);
+            }
+
+            Assert.AreEqual(2, directNotifier.Sent.Count);
+            Assert.AreEqual(directNotifier.Sent.Count, outboxNotifier.Sent.Count);
+            for (int i = 0; i < directNotifier.Sent.Count; i++)
+            {
+                var d = directNotifier.Sent[i];
+                var o = outboxNotifier.Sent[i];
+                Assert.IsNull(d.Embed.Author, "Direct embed started using Author; update OutboxEmbedPayload");
+                Assert.IsNull(d.Embed.Footer, "Direct embed started using Footer; update OutboxEmbedPayload");
+                Assert.IsNull(d.Embed.Timestamp, "Direct embed started using Timestamp; update OutboxEmbedPayload");
+                Assert.AreEqual(d.ChannelId, o.ChannelId);
+                Assert.AreEqual(d.Text, o.Text);
+                Assert.AreEqual(d.Embed.Title, o.Embed.Title);
+                Assert.AreEqual(d.Embed.Description, o.Embed.Description);
+                Assert.AreEqual(d.Embed.Url, o.Embed.Url);
+                Assert.AreEqual(d.Embed.Color, o.Embed.Color);
+                Assert.AreEqual(d.Embed.Thumbnail?.Url, o.Embed.Thumbnail?.Url);
+                Assert.AreEqual(d.Embed.Fields.Length, o.Embed.Fields.Length);
+                for (int f = 0; f < d.Embed.Fields.Length; f++)
+                {
+                    Assert.AreEqual(d.Embed.Fields[f].Name, o.Embed.Fields[f].Name);
+                    Assert.AreEqual(d.Embed.Fields[f].Value, o.Embed.Fields[f].Value);
+                    Assert.AreEqual(d.Embed.Fields[f].Inline, o.Embed.Fields[f].Inline);
+                }
+            }
+        }
+
+        [TestMethod]
+        public async Task Poller_InsertThrowsForOneChannel_StillQueuesOtherChannelsAndUpdatesRank()
+        {
+            const ulong failingChannelId = 111111111UL;
+            const ulong healthyChannelId = 222222222UL;
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            DateTime matchTime = new(2026, 11, 23, 11, 30, 0, DateTimeKind.Utc);
+            var (matchesJson, matchId) = LoadRewrittenMatchFixture(matchTime);
+            string mmrHistoryJson = LoadRewrittenMmrHistoryFixture(matchId, newTier: 23, rrChange: 21);
+
+            using (var conn = new SqliteConnection(DbSettings.Sqlite))
+            {
+                conn.Open();
+                using var cmd = new SqliteCommand(
+                    $"CREATE TRIGGER tr_test_fail_channel BEFORE INSERT ON outbox WHEN NEW.target_channel_id = {failingChannelId} AND NEW.kind = '{Outbox.KindMatchRecap}' BEGIN SELECT RAISE(ABORT, 'simulated insert failure'); END;",
+                    conn);
+                cmd.ExecuteNonQuery();
+            }
+
+            try
+            {
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, failingChannelId));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, healthyChannelId));
+
+                var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var factoryMock = new Mock<IHttpClientFactory>();
+                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+
+                var notifier = new RecordingNotifier();
+                using var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
+
+                await program.RunPollTickAsync();
+
+                List<Outbox> rows = OutboxExtension.GetAllRows();
+                Assert.IsTrue(rows.Any(r => r.Kind == Outbox.KindMatchRecap && r.Target_channel_id == healthyChannelId), "Healthy channel recap must still be queued");
+                Assert.IsFalse(rows.Any(r => r.Kind == Outbox.KindMatchRecap && r.Target_channel_id == failingChannelId), "Failing channel recap must not be queued");
+                Assert.IsTrue(rows.Any(r => r.Kind == Outbox.KindRankChange), "Rank change update must still run after one channel's recap insert fails");
+            }
+            finally
+            {
+                using (var conn = new SqliteConnection(DbSettings.Sqlite))
+                {
+                    conn.Open();
+                    using var cmd = new SqliteCommand("DROP TRIGGER IF EXISTS tr_test_fail_channel;", conn);
+                    cmd.ExecuteNonQuery();
+                }
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(EthanPuuid, failingChannelId));
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(EthanPuuid, healthyChannelId));
+                ValorantUsersExtension.DeleteRow(EthanPuuid, EthanDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public async Task Poller_SecondPlayerInSameMatchLaterTick_QueuesSeparateRecap()
+        {
+            const string secondPuuid = "aaaaaaaa-0000-4000-8000-000000000502";
+            const ulong secondDiscordId = 444555666UL;
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            DateTime matchTime = new(2026, 11, 23, 11, 30, 0, DateTimeKind.Utc);
+            var (rawMatchesJson, matchId) = LoadRewrittenMatchFixture(matchTime);
+
+            // Ensure secondPuuid is also in the match's players list
+            var root = JObject.Parse(rawMatchesJson);
+            root["data"]![0]!["players"]!["all_players"]![1]!["puuid"] = secondPuuid;
+            string matchesJson = root.ToString(Newtonsoft.Json.Formatting.None);
+            string mmrHistoryJson = LoadRewrittenMmrHistoryFixture(matchId, newTier: 22, rrChange: 18);
+
+            try
+            {
+                // Tick 1: only Ethan is tracked
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+
+                var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var factoryMock = new Mock<IHttpClientFactory>();
+                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+
+                var notifier = new RecordingNotifier();
+                using var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
+
+                await program.RunPollTickAsync();
+                Assert.AreEqual(1, OutboxExtension.GetAllRows().Count(r => r.Kind == Outbox.KindMatchRecap));
+
+                // Tick 2: second tracked player is added and their CheckMatch succeeds for the same match
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Player02", "NA1", "na", secondPuuid, secondDiscordId));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(secondPuuid, TestChannelId));
+                program.ReloadFromDB();
+
+                await program.RunPollTickAsync();
+
+                List<Outbox> recaps = OutboxExtension.GetAllRows().Where(r => r.Kind == Outbox.KindMatchRecap).ToList();
+                Assert.AreEqual(2, recaps.Count, "Second tracked player in a later tick must get their own recap row");
+                Assert.AreNotEqual(recaps[0].Dedupe_key, recaps[1].Dedupe_key);
+                Assert.IsFalse(recaps[0].Dedupe_key.Contains(EthanPuuid) || recaps[1].Dedupe_key.Contains(secondPuuid), "Dedupe key must not contain raw PUUIDs");
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(secondPuuid, TestChannelId));
+                ValorantUsersExtension.DeleteRow(EthanPuuid, EthanDiscordId);
+                ValorantUsersExtension.DeleteRow(secondPuuid, secondDiscordId);
             }
         }
     }

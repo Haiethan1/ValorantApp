@@ -6,6 +6,9 @@ namespace ValorantApp.Database.Extensions
 {
     public class OutboxExtension : BaseTable
     {
+        private static long _mutationVersion;
+        internal static long MutationVersion => Interlocked.Read(ref _mutationVersion);
+
         public OutboxExtension() { }
 
         public new static string CreateTable()
@@ -50,6 +53,7 @@ namespace ValorantApp.Database.Extensions
                 }
             }
             transaction.Commit();
+            if (inserted > 0) Interlocked.Increment(ref _mutationVersion);
             return inserted;
         }
 
@@ -72,7 +76,9 @@ namespace ValorantApp.Database.Extensions
             command.Parameters.AddWithValue("@created_at", row.Created_at);
             command.Parameters.AddWithValue("@sent_at", (object?)row.Sent_at ?? DBNull.Value);
 
-            return command.ExecuteNonQuery() > 0;
+            bool inserted = command.ExecuteNonQuery() > 0;
+            if (inserted && transaction == null) Interlocked.Increment(ref _mutationVersion);
+            return inserted;
         }
 
         /// <summary>
@@ -136,10 +142,11 @@ namespace ValorantApp.Database.Extensions
             }
 
             transaction.Commit();
+            Interlocked.Increment(ref _mutationVersion);
             return claimed;
         }
 
-        public static void MarkSent(long id, DateTime sentAtUtc)
+        public static bool MarkSent(long id, int attempts, DateTime sentAtUtc)
         {
             using SqliteConnection connection = new(connectionString);
             connection.Open();
@@ -149,16 +156,22 @@ namespace ValorantApp.Database.Extensions
                 SET status = @sent,
                     sent_at = @sentAt,
                     last_error = NULL
-                WHERE id = @id;";
+                WHERE id = @id
+                  AND status = @sending
+                  AND attempts = @attempts;";
 
             using SqliteCommand command = new(sql, connection);
             command.Parameters.AddWithValue("@sent", Outbox.StatusSent);
+            command.Parameters.AddWithValue("@sending", Outbox.StatusSending);
             command.Parameters.AddWithValue("@sentAt", FormatUtc(sentAtUtc));
             command.Parameters.AddWithValue("@id", id);
-            command.ExecuteNonQuery();
+            command.Parameters.AddWithValue("@attempts", attempts);
+            bool updated = command.ExecuteNonQuery() > 0;
+            if (updated) Interlocked.Increment(ref _mutationVersion);
+            return updated;
         }
 
-        public static void MarkRetry(long id, DateTime nextAttemptAtUtc, string lastError)
+        public static bool MarkRetry(long id, int attempts, DateTime nextAttemptAtUtc, string lastError)
         {
             using SqliteConnection connection = new(connectionString);
             connection.Open();
@@ -168,17 +181,23 @@ namespace ValorantApp.Database.Extensions
                 SET status = @pending,
                     next_attempt_at = @nextAttemptAt,
                     last_error = @lastError
-                WHERE id = @id;";
+                WHERE id = @id
+                  AND status = @sending
+                  AND attempts = @attempts;";
 
             using SqliteCommand command = new(sql, connection);
             command.Parameters.AddWithValue("@pending", Outbox.StatusPending);
+            command.Parameters.AddWithValue("@sending", Outbox.StatusSending);
             command.Parameters.AddWithValue("@nextAttemptAt", FormatUtc(nextAttemptAtUtc));
             command.Parameters.AddWithValue("@lastError", lastError);
             command.Parameters.AddWithValue("@id", id);
-            command.ExecuteNonQuery();
+            command.Parameters.AddWithValue("@attempts", attempts);
+            bool updated = command.ExecuteNonQuery() > 0;
+            if (updated) Interlocked.Increment(ref _mutationVersion);
+            return updated;
         }
 
-        public static void MarkDead(long id, string lastError)
+        public static bool MarkDead(long id, int attempts, string lastError)
         {
             using SqliteConnection connection = new(connectionString);
             connection.Open();
@@ -187,13 +206,19 @@ namespace ValorantApp.Database.Extensions
                 @"UPDATE outbox
                 SET status = @dead,
                     last_error = @lastError
-                WHERE id = @id;";
+                WHERE id = @id
+                  AND status = @sending
+                  AND attempts = @attempts;";
 
             using SqliteCommand command = new(sql, connection);
             command.Parameters.AddWithValue("@dead", Outbox.StatusDead);
+            command.Parameters.AddWithValue("@sending", Outbox.StatusSending);
             command.Parameters.AddWithValue("@lastError", lastError);
             command.Parameters.AddWithValue("@id", id);
-            command.ExecuteNonQuery();
+            command.Parameters.AddWithValue("@attempts", attempts);
+            bool updated = command.ExecuteNonQuery() > 0;
+            if (updated) Interlocked.Increment(ref _mutationVersion);
+            return updated;
         }
 
         public static (long PendingCount, double OldestPendingAgeSeconds) GetPendingStats(DateTime nowUtc)
@@ -266,7 +291,11 @@ namespace ValorantApp.Database.Extensions
             using SqliteConnection connection = new(connectionString);
             connection.Open();
             using SqliteCommand command = new("DELETE FROM outbox;", connection);
-            return command.ExecuteNonQuery();
+            int deleted = command.ExecuteNonQuery();
+            if (deleted > 0) Interlocked.Increment(ref _mutationVersion);
+            return deleted;
         }
+
+        internal static void NotifyMutated() => Interlocked.Increment(ref _mutationVersion);
     }
 }

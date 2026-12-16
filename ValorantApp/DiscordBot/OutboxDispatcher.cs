@@ -61,7 +61,7 @@ namespace ValorantApp.DiscordBot
                     return true;
                 }
 
-                if (httpEx.HttpCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+                if (httpEx.HttpCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
                 {
                     return true;
                 }
@@ -94,10 +94,10 @@ namespace ValorantApp.DiscordBot
 
         private async Task ProcessClaimedRowAsync(Outbox row)
         {
-            if (row.Kind is not (Outbox.KindMatchRecap or Outbox.KindRankChange or Outbox.KindDailyReport))
+            if (row.Kind is not (Outbox.KindMatchRecap or Outbox.KindRankChange))
             {
                 string error = $"Unknown outbox kind '{row.Kind}'.";
-                OutboxExtension.MarkDead(row.Id, error);
+                OutboxExtension.MarkDead(row.Id, row.Attempts, error);
                 RecordOutcome("dead");
                 _logger.LogError($"Outbox row {row.Id} marked dead: {error}");
                 return;
@@ -114,7 +114,7 @@ namespace ValorantApp.DiscordBot
             }
             catch (Exception ex)
             {
-                OutboxExtension.MarkDead(row.Id, ex.Message);
+                OutboxExtension.MarkDead(row.Id, row.Attempts, ex.Message);
                 RecordOutcome("dead");
                 _logger.LogError(ex, $"Outbox row {row.Id} ({row.Kind}) has invalid payload and was marked dead.");
                 return;
@@ -123,21 +123,21 @@ namespace ValorantApp.DiscordBot
             try
             {
                 await _notifier.SendEmbedAsync(row.Target_channel_id, payload.Text, payload.ToEmbedBuilder());
-                OutboxExtension.MarkSent(row.Id, NowUtc);
+                OutboxExtension.MarkSent(row.Id, row.Attempts, NowUtc);
                 RecordOutcome("sent");
             }
             catch (Exception ex)
             {
                 if (IsNonRetryable(ex) || row.Attempts >= _maxAttempts)
                 {
-                    OutboxExtension.MarkDead(row.Id, ex.Message);
+                    OutboxExtension.MarkDead(row.Id, row.Attempts, ex.Message);
                     RecordOutcome("dead");
                     _logger.LogError(ex, $"Outbox row {row.Id} ({row.Kind}) marked dead after {row.Attempts} attempt(s): {ex.Message}");
                 }
                 else
                 {
                     DateTime nextAttempt = NowUtc.Add(ComputeBackoff(row.Attempts));
-                    OutboxExtension.MarkRetry(row.Id, nextAttempt, ex.Message);
+                    OutboxExtension.MarkRetry(row.Id, row.Attempts, nextAttempt, ex.Message);
                     RecordOutcome("retry");
                     _logger.LogWarning(ex, $"Outbox row {row.Id} ({row.Kind}) failed on attempt {row.Attempts}; retrying at {nextAttempt:O}: {ex.Message}");
                 }

@@ -5,6 +5,8 @@ using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Security.Cryptography;
+using System.Text;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
 using ValorantApp.DiscordBot;
@@ -65,8 +67,11 @@ namespace ValorantApp.Valorant
             Meter.CreateObservableGauge("players.tracked", () => Users.Count);
             _dailyLastSuccessUnix = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
             Meter.CreateObservableGauge("daily.report.last.success.timestamp", () => Interlocked.Read(ref _dailyLastSuccessUnix));
-            Meter.CreateObservableGauge("outbox.pending.count", () => OutboxExtension.GetPendingStats(NowUtc).PendingCount);
-            Meter.CreateObservableGauge("outbox.pending.oldest.age", () => OutboxExtension.GetPendingStats(NowUtc).OldestPendingAgeSeconds, "s");
+            if (_outboxEnabled)
+            {
+                Meter.CreateObservableGauge("outbox.pending.count", () => GetPendingStatsCached().PendingCount);
+                Meter.CreateObservableGauge("outbox.pending.oldest.age", () => GetPendingStatsCached().OldestPendingAgeSeconds, "s");
+            }
             ReloadFromDB();
         }
 
@@ -112,6 +117,30 @@ namespace ValorantApp.Valorant
         private readonly object SendMessageTimerLock = new();
 
         private Timer? DailyCheckTimer;
+        private sealed record PendingStatsSnapshot(long MutationVersion, DateTime NowUtc, long StopwatchTicks, long PendingCount, double OldestPendingAgeSeconds);
+        private PendingStatsSnapshot? _pendingStatsCache;
+        private readonly object _pendingStatsLock = new();
+
+        private PendingStatsSnapshot GetPendingStatsCached()
+        {
+            DateTime now = NowUtc;
+            long version = OutboxExtension.MutationVersion;
+            lock (_pendingStatsLock)
+            {
+                PendingStatsSnapshot? cached = _pendingStatsCache;
+                if (cached != null
+                    && cached.MutationVersion == version
+                    && (cached.NowUtc == now || ((now - cached.NowUtc).Duration() < TimeSpan.FromMilliseconds(200) && Stopwatch.GetElapsedTime(cached.StopwatchTicks) < TimeSpan.FromMilliseconds(200))))
+                {
+                    return cached;
+                }
+
+                (long count, double oldestAge) = OutboxExtension.GetPendingStats(now);
+                PendingStatsSnapshot fresh = new(version, now, Stopwatch.GetTimestamp(), count, oldestAge);
+                _pendingStatsCache = fresh;
+                return fresh;
+            }
+        }
         private Timer? OutboxDispatcherTimer;
         private static readonly TimeSpan DefaultOutboxPollInterval = TimeSpan.FromSeconds(5);
         private int _outboxDispatchRunning;
@@ -366,15 +395,16 @@ namespace ValorantApp.Valorant
                         continue;
                     }
 
-                    if (_outboxEnabled)
-                    {
-                        EnqueueMatchRecap(sortedByMatchAndChannel, channelId);
-                        continue;
-                    }
-
                     try
                     {
-                        await SendMatchRecap(sortedByMatchAndChannel, channelId);
+                        if (_outboxEnabled)
+                        {
+                            EnqueueMatchRecap(sortedByMatchAndChannel, channelId);
+                        }
+                        else
+                        {
+                            await SendMatchRecap(sortedByMatchAndChannel, channelId);
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -648,6 +678,13 @@ namespace ValorantApp.Valorant
 
         #region Check Matches - Helpers Discord Message
 
+        private static string ComputePlayersHash(IEnumerable<string> puuids)
+        {
+            string joined = string.Join(",", puuids.OrderBy(p => p, StringComparer.Ordinal));
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(joined));
+            return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+        }
+
         private void EnqueueMatchRecap(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
         {
             (string userUpdated, EmbedBuilder embed, string matchId)? built = BuildMatchRecapEmbed(baseValorantMatches);
@@ -656,12 +693,13 @@ namespace ValorantApp.Valorant
                 return;
             }
 
+            string playersHash = ComputePlayersHash(baseValorantMatches.Select(m => m.UserInfo.Val_puuid));
             string nowIso = OutboxExtension.FormatUtc(NowUtc);
             Outbox row = new(
                 kind: Outbox.KindMatchRecap,
                 target_channel_id: channelId,
                 payload_json: OutboxEmbedPayload.FromEmbedBuilder(built.Value.userUpdated, built.Value.embed).ToJson(),
-                dedupe_key: $"{built.Value.matchId}:{channelId}",
+                dedupe_key: $"{Outbox.KindMatchRecap}:{built.Value.matchId}:{playersHash}:{channelId}",
                 status: Outbox.StatusPending,
                 attempts: 0,
                 next_attempt_at: nowIso,

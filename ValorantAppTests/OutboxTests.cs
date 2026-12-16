@@ -130,7 +130,6 @@ namespace ValorantAppTests
                     Assert.IsTrue(nextAttempt > clock.GetUtcNow().UtcDateTime, "next_attempt_at must be in the future");
                     if (previousNextAttempt != DateTime.MinValue)
                     {
-                        TimeSpan prevDelta = previousNextAttempt - clock.GetUtcNow().UtcDateTime;
                         Assert.IsTrue(nextAttempt > previousNextAttempt);
                     }
                     previousNextAttempt = nextAttempt;
@@ -200,6 +199,64 @@ namespace ValorantAppTests
             Outbox row = OutboxExtension.GetByDedupeKey("match-stuck:100")!;
             Assert.AreEqual(Outbox.StatusSent, row.Status);
             Assert.AreEqual(2, row.Attempts);
+        }
+
+        [TestMethod]
+        public async Task DispatchDueAsync_BadRequest400_MarksDeadImmediately()
+        {
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+            Assert.IsTrue(OutboxExtension.InsertRow(MakeRow("match-400:100", 100UL, clock.GetUtcNow().UtcDateTime)));
+
+            var httpEx = new HttpException(HttpStatusCode.BadRequest, null!, null, "Invalid Form Body");
+            var notifier = new ScriptedNotifier(_ => Task.FromException(httpEx));
+            var dispatcher = new OutboxDispatcher(notifier, NullLogger.Instance, clock);
+
+            int attempted = await dispatcher.DispatchDueAsync();
+            Assert.AreEqual(1, attempted);
+
+            Outbox row = OutboxExtension.GetByDedupeKey("match-400:100")!;
+            Assert.AreEqual(Outbox.StatusDead, row.Status);
+            Assert.AreEqual(1, row.Attempts);
+        }
+
+        [TestMethod]
+        public void StaleCompletion_DoesNotOverwriteNewerClaim()
+        {
+            DateTime now = new(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+            Assert.IsTrue(OutboxExtension.InsertRow(MakeRow("match-stale:100", 100UL, now)));
+
+            // Claim 1
+            Outbox claim1 = OutboxExtension.ClaimNextDueRow(now, OutboxDispatcher.DefaultLeaseTimeout, OutboxDispatcher.DefaultMaxAttempts)!;
+            Assert.AreEqual(1, claim1.Attempts);
+
+            // Lease expires, Claim 2 takes over
+            DateTime later = now.Add(OutboxDispatcher.DefaultLeaseTimeout);
+            Outbox claim2 = OutboxExtension.ClaimNextDueRow(later, OutboxDispatcher.DefaultLeaseTimeout, OutboxDispatcher.DefaultMaxAttempts)!;
+            Assert.AreEqual(2, claim2.Attempts);
+
+            // Stale worker from Claim 1 tries to mark sent/retry/dead -> must be rejected
+            Assert.IsFalse(OutboxExtension.MarkSent(claim1.Id, claim1.Attempts, later));
+            Assert.IsFalse(OutboxExtension.MarkRetry(claim1.Id, claim1.Attempts, later.AddSeconds(30), "stale error"));
+            Assert.IsFalse(OutboxExtension.MarkDead(claim1.Id, claim1.Attempts, "stale error"));
+
+            Outbox current = OutboxExtension.GetByDedupeKey("match-stale:100")!;
+            Assert.AreEqual(Outbox.StatusSending, current.Status);
+            Assert.AreEqual(2, current.Attempts);
+
+            // Claim 2 succeeds
+            Assert.IsTrue(OutboxExtension.MarkSent(claim2.Id, claim2.Attempts, later));
+            Assert.AreEqual(Outbox.StatusSent, OutboxExtension.GetByDedupeKey("match-stale:100")!.Status);
+        }
+
+        [TestMethod]
+        public void OutboxToString_DoesNotIncludeChannelIdOrDedupeKey()
+        {
+            DateTime now = new(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+            Outbox row = MakeRow("secret-dedupe-key:999888777", 999888777UL, now);
+            string text = row.ToString();
+
+            Assert.IsFalse(text.Contains("999888777"));
+            Assert.IsFalse(text.Contains("secret-dedupe-key"));
         }
 
         [TestMethod]

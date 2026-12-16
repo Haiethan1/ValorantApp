@@ -6,7 +6,6 @@ namespace ValorantApp.Database.Tables
     {
         public const string KindMatchRecap = "match_recap";
         public const string KindRankChange = "rank_change";
-        public const string KindDailyReport = "daily_report";
 
         public const string StatusPending = "pending";
         public const string StatusSending = "sending";
@@ -73,7 +72,7 @@ namespace ValorantApp.Database.Tables
 
         public override string ToString()
         {
-            return $"Outbox id={Id}, kind={Kind}, channel={Target_channel_id}, dedupe_key={Dedupe_key}, status={Status}, attempts={Attempts}";
+            return $"Outbox id={Id}, kind={Kind}, status={Status}, attempts={Attempts}";
         }
     }
 }
