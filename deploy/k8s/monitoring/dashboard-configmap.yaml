@@ -724,7 +724,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "(time() - kube_cronjob_status_last_successful_time{namespace=\"shamebot\", cronjob=~\"db-backup|digest\"}) / 3600",
+              "expr": "(time() - max by (cronjob) (kube_cronjob_status_last_successful_time{namespace=\"shamebot\", cronjob=~\"db-backup|digest\"})) / 3600",
               "legendFormat": "{{cronjob}}"
             }
           ],
@@ -765,7 +765,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "kube_job_status_failed{namespace=\"shamebot\"}",
+              "expr": "max by (job_name) (kube_job_status_failed{namespace=\"shamebot\"})",
               "legendFormat": "{{job_name}}"
             }
           ],
