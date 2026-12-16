@@ -51,6 +51,7 @@ namespace ValorantApp.GenericUtils
                 catch (Exception)
                 {
                     // A client that disconnects mid-response must not end the probe endpoint.
+                    context.Response.Abort();
                 }
             }
         }

@@ -69,6 +69,16 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public void ProbeLimit_IsLongerThanTheWatchdogLimit()
+        {
+            // The watchdog must always act first; the probe is the backstop (#257).
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+            var watchdog = (TimeSpan)typeof(BaseValorantProgram).GetField("DefaultStallLimit", flags)!.GetValue(null)!;
+            var probe = (TimeSpan)typeof(BaseValorantProgram).GetField("HealthStallLimit", flags)!.GetValue(null)!;
+            Assert.IsTrue(probe > watchdog);
+        }
+
+        [TestMethod]
         public void HealthyBeforeStart_SoStartupIsNotKilled()
         {
             using BaseValorantProgram program = CreateProgram(() => Task.CompletedTask);
