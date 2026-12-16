@@ -49,9 +49,12 @@ These steps are how it was installed; repeat them only to reinstall or change th
 After this, use `sudo systemctl stop|start|restart valorantapp` in place of the `nohup`/`pkill` commands above. Rollback: `sudo systemctl disable --now valorantapp`, then start with `nohup` after loading `<env-file>` (`set -a; . <env-file>; set +a`).
 
 ### Daily prod digest
-**Off since the NAS cutover (2026-12-14):** no report on #181 until #203/#176. The steps below are the Pi setup.
-`tools/digest/post.py` runs on the Pi at 12:00 UTC (units `deploy/valdigest.service` + `.timer`) and comments on the locked
-"Prod health" issue (#181). It reads logs and the DB read-only. GitHub doesn't notify you about your own token's comments.
+Runs as a Kubernetes `CronJob` (`digest`, namespace `shamebot`) at **12:00 UTC** (`deploy/k8s/cronjobs/digest/`), using `deploy/digest/Dockerfile` (`python:3.9-slim`, `tools/digest/post.py`). It mounts `bot-data-pvc` read-only at `/data`, reads the token from Secret `digest-github-token` (key `GITHUB_TOKEN`), and comments on the locked "Prod health" issue (#181). In the container `journalctl` is unavailable, so the `Crashes` section reports `not provided`. GitHub doesn't notify you about your own token's comments.
+
+Install, dry-run, and image build/import (`docker build` + `k3d image import`): see [`deploy/k8s/cronjobs/digest/README.md`](../deploy/k8s/cronjobs/digest/README.md).
+
+#### Retired: Pi systemd timer (rollback only)
+`deploy/valdigest.service` and `deploy/valdigest.timer` ran `tools/digest/post.py` on `<pi-host>` before the NAS move. Keep `valdigest.timer` disabled (`sudo systemctl disable --now valdigest.timer`) while the cluster CronJob is active.
 
 **Copy the files** (from the repo, **on the commit the Pi is running**, normally `main`, so `log_sites.json` matches the binary):
 `ssh <pi-host> 'mkdir -p digest' && scp tools/digest/{digest,sitematch,privacy,post}.py tools/digest/*.json <pi-host>:digest/`.
