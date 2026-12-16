@@ -16,6 +16,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
+using ValorantApp.DiscordBot;
 using ValorantApp.Valorant;
 
 namespace ValorantAppTests
@@ -396,6 +397,94 @@ namespace ValorantAppTests
                 ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(secondPuuid, TestChannelId));
                 ValorantUsersExtension.DeleteRow(EthanPuuid, EthanDiscordId);
                 ValorantUsersExtension.DeleteRow(secondPuuid, secondDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public async Task PollerAndDispatcher_AcrossSimulatedRestart_DoesNotDuplicateSentAndReclaimsStuckSending()
+        {
+            string originalSqlite = DbSettings.Sqlite;
+            string restartDbPath = Path.Combine(Path.GetTempPath(), $"valorantapp-outbox-restart-{Guid.NewGuid():N}.db");
+            DbSettings.Sqlite = $"Data Source={restartDbPath}";
+            Assert.IsTrue(ITable.CreateTables(DbSettings.Sqlite));
+
+            DateTime t0 = new(2026, 11, 23, 12, 0, 0, DateTimeKind.Utc);
+            var clock1 = new FixedTimeProvider(new DateTimeOffset(t0));
+            DateTime matchTime = new(2026, 11, 23, 11, 30, 0, DateTimeKind.Utc);
+            var (matchesJson, matchId) = LoadRewrittenMatchFixture(matchTime);
+            string mmrHistoryJson = LoadRewrittenMmrHistoryFixture(matchId, newTier: 22, rrChange: 18);
+
+            try
+            {
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+
+                var factoryMock1 = new Mock<IHttpClientFactory>();
+                factoryMock1.Setup(x => x.CreateClient("HenrikApiClient"))
+                    .Returns(() => new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") });
+
+                // (a) Process 1: poll, enqueue, dispatch -> sent
+                var notifier1 = new RecordingNotifier();
+                using (var program1 = new BaseValorantProgram(notifier1, factoryMock1.Object, NullLogger<BaseValorantProgram>.Instance, clock1, outboxEnabled: true))
+                {
+                    await program1.RunPollTickAsync();
+                    Assert.AreEqual(1, await program1.RunOutboxDispatchAsync());
+                    Assert.AreEqual(1, notifier1.Sent.Count);
+                }
+
+                // Simulated restart: new program/dispatcher instance on the same SQLite file
+                var notifier2 = new RecordingNotifier();
+                var factoryMock2 = new Mock<IHttpClientFactory>();
+                factoryMock2.Setup(x => x.CreateClient("HenrikApiClient"))
+                    .Returns(() => new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") });
+
+                using (var program2 = new BaseValorantProgram(notifier2, factoryMock2.Object, NullLogger<BaseValorantProgram>.Instance, clock1, outboxEnabled: true))
+                {
+                    await program2.RunPollTickAsync();
+                    Assert.AreEqual(0, await program2.RunOutboxDispatchAsync());
+                    Assert.AreEqual(0, notifier2.Sent.Count, "Restarted process must not re-post an already sent match");
+                    Assert.AreEqual(1, OutboxExtension.GetAllRows().Count, "No second outbox row should exist after restart");
+                }
+
+                // (b) Queue a second match, claim it (simulating a crash mid-send before MarkSent), then restart after lease timeout
+                const string matchId2 = "restart-crash-match-002";
+                var root2 = JObject.Parse(matchesJson);
+                root2["data"]![0]!["metadata"]!["matchid"] = matchId2;
+                string matchesJson2 = root2.ToString(Newtonsoft.Json.Formatting.None);
+                string mmrHistoryJson2 = LoadRewrittenMmrHistoryFixture(matchId2, newTier: 22, rrChange: 15);
+
+                var factoryMock3 = new Mock<IHttpClientFactory>();
+                factoryMock3.Setup(x => x.CreateClient("HenrikApiClient"))
+                    .Returns(() => new HttpClient(new StubHttpMessageHandler(matchesJson2, mmrHistoryJson2)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") });
+
+                using (var program3 = new BaseValorantProgram(new RecordingNotifier(), factoryMock3.Object, NullLogger<BaseValorantProgram>.Instance, clock1, outboxEnabled: true))
+                {
+                    await program3.RunPollTickAsync();
+                    Outbox? claimed = OutboxExtension.ClaimNextDueRow(t0, OutboxDispatcher.DefaultLeaseTimeout, OutboxDispatcher.DefaultMaxAttempts);
+                    Assert.IsNotNull(claimed);
+                    Assert.AreEqual(Outbox.StatusSending, claimed.Status);
+                    // Process 'dies' here while row is in 'sending' before MarkSent runs.
+                }
+
+                // Restart after the 5-minute lease expires; delivery is at-least-once (if the crash happened after Discord
+                // accepted the message, one duplicate is possible), so we only assert the reclaim sends and ends 'sent'.
+                var clockAfterLease = new FixedTimeProvider(new DateTimeOffset(t0.Add(OutboxDispatcher.DefaultLeaseTimeout)));
+                var notifier4 = new RecordingNotifier();
+                using (var program4 = new BaseValorantProgram(notifier4, factoryMock3.Object, NullLogger<BaseValorantProgram>.Instance, clockAfterLease, outboxEnabled: true))
+                {
+                    Assert.AreEqual(1, await program4.RunOutboxDispatchAsync());
+                    Assert.AreEqual(1, notifier4.Sent.Count, "Reclaimed row must be posted once by the restarted dispatcher");
+                }
+
+                Outbox? finalRow = OutboxExtension.GetAllRows().SingleOrDefault(r => r.Dedupe_key.Contains(matchId2));
+                Assert.IsNotNull(finalRow);
+                Assert.AreEqual(Outbox.StatusSent, finalRow.Status);
+            }
+            finally
+            {
+                DbSettings.Sqlite = originalSqlite;
+                SqliteConnection.ClearAllPools();
+                try { if (File.Exists(restartDbPath)) File.Delete(restartDbPath); } catch (IOException) { }
             }
         }
     }
