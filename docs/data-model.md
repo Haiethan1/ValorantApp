@@ -47,6 +47,6 @@ No migration framework. Scripts in `db/` are applied **by hand** in filename ord
 
 When changing schema:
 1. Add a new dated script under `db/sqlite/`. Never edit applied scripts.
-2. Update the `CREATE TABLE IF NOT EXISTS` DDL in the DAO so fresh databases match.
+2. Update the `CREATE TABLE IF NOT EXISTS` DDL in the DAO so fresh databases match, and add idempotent `ALTER TABLE` upgrades in `ITable.CreateTables` when adding columns to existing tables (e.g., `ValorantUsersExtension.EnsureColumns` for `next_poll_at`, `last_polled_at`, `is_active`, `is_main` in #202).
 3. Update the model in `Database/Tables/` and the SQLite DAO queries.
 4. Test against a copy of the prod DB (`getValDB`), never the live file.

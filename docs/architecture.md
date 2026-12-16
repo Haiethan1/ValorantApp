@@ -24,8 +24,10 @@
    commands are bulk-overwritten globally.
 
 ## Runtime loops (`Valorant/BaseValorantProgram.cs`)
-- **Match poll timer.** Starts after 1 min, then runs every 30 s. Dequeues up to 15 users from a
-  round-robin queue, fetches each user's latest match from HenrikDev, skips already-stored matches,
+- **Match poll timer.** Starts after 1 min, then runs every 30 s. Selects up to 15 active users (`is_active = 1`)
+  from `ValorantUsers` ordered by `next_poll_at` (`NULL`s first, then oldest `next_poll_at`, then `rowid`),
+  updates `last_polled_at` and `next_poll_at` (strictly increasing per user, in poll order, so the order is FIFO
+  across restarts) after polling, fetches each user's latest match from HenrikDev, skips already-stored matches,
   writes `Matches`/`MatchStats` to SQLite, then either posts a recap embed (and rank promotions/demotions)
   directly (`Outbox:Enabled = false`, default) or enqueues `match_recap` / `rank_change` rows into the
   SQLite `outbox` table (`Outbox:Enabled = true` / `VALORANTAPP_Outbox__Enabled=true`).

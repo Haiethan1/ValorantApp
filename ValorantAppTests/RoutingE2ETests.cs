@@ -542,7 +542,7 @@ namespace ValorantAppTests
                         }
 
                         // Simulate /unlink arriving from the Discord gateway thread while the tick is fetching matches.
-                        // It must run on its own thread: DeleteUser -> ReloadFromDB -> EnqueueAllUsers waits for
+                        // It must run on its own thread: DeleteUser -> ReloadFromDB waits for
                         // QueueUsersLock, which the tick holds while it blocks on these HTTP calls. Calling it inline here
                         // deadlocks the test (not possible in prod, where the command thread just waits for the tick).
                         deleteTask = Task.Run(() => programRef!.DeleteUser(EthanPuuid));

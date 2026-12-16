@@ -23,6 +23,7 @@ namespace ValorantApp.Database.Extensions
                 using SqliteCommand createTableCommand = new SqliteCommand(createTableQuery.ToString(), connection);
                 createTableCommand.ExecuteNonQuery();
 
+                ValorantUsersExtension.EnsureColumns(connection);
             }
             catch (Exception ex)
             {

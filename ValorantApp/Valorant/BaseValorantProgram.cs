@@ -46,7 +46,6 @@ namespace ValorantApp.Valorant
         internal BaseValorantProgram(IDiscordNotifier notifier, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider, bool outboxEnabled)
         {
             Users = new();
-            QueueUsers = new();
             _httpClientFactory = httpClientFactory;
             _notifier = notifier;
             _timeProvider = timeProvider ?? TimeProvider.System;
@@ -105,7 +104,9 @@ namespace ValorantApp.Valorant
 
         private ConcurrentDictionary<string, BaseValorantUser> Users { get; set; }
 
-        private Queue<string> QueueUsers { get; set; }
+        private const int UsersPerTick = 15;
+
+        internal Action<IEnumerable<string>, DateTime, DateTime> PersistPollCursor = ValorantUsersExtension.UpdatePollCursor;
 
         private static readonly object QueueUsersLock = new();
 
@@ -266,44 +267,21 @@ namespace ValorantApp.Valorant
 
         #endregion Delete users
 
-        #region Queue
-
-        public void EnqueueAllUsers()
-        {
-            lock (QueueUsersLock)
-            {
-                QueueUsers.Clear();
-                if (Users == null || Users.IsEmpty)
-                {
-                    return;
-                }
-
-                foreach (KeyValuePair<string, BaseValorantUser> user in Users)
-                {
-                    QueueUsers.Enqueue(user.Key);
-                }
-            }
-        }
-
-        #endregion Queue
-
         #region Reloads
 
         public void ReloadFromDB()
         {
             ReloadUsers();
-            ReloadQueue();
+            lock (QueueUsersLock)
+            {
+                // Keep lock ordering with ReloadUsers() so callers wait for an in-flight tick to finish.
+            }
         }
 
         private void ReloadUsers()
         {
             Users.Clear();
             CreateAllUsers();
-        }
-
-        private void ReloadQueue()
-        {
-            EnqueueAllUsers();
         }
 
         #endregion
@@ -426,18 +404,20 @@ namespace ValorantApp.Valorant
             lock (QueueUsersLock)
             {
                 userMatchStats = new ConcurrentDictionary<string, BaseValorantMatch>();
-                if (Users.IsNullOrEmpty() || QueueUsers.IsNullOrEmpty())
+                if (Users.IsNullOrEmpty())
                 {
                     return false;
                 }
 
-                IEnumerable<string> queueUsers = QueueUsers.DequeueCount(15).ToList();
+                List<string> queueUsers = ValorantUsersExtension.GetNextUsersToPoll(UsersPerTick)
+                    .Select(u => u.Val_puuid)
+                    .ToList();
                 if (queueUsers.IsNullOrEmpty())
                 {
                     return false;
                 }
 
-                _tickPolled = queueUsers.Count();
+                _tickPolled = queueUsers.Count;
 
                 try
                 {
@@ -521,9 +501,18 @@ namespace ValorantApp.Valorant
                 }
                 finally
                 {
-                    foreach (string queueUser in queueUsers)
+                    try
                     {
-                        QueueUsers.Enqueue(queueUser);
+                        DateTime now = NowUtc;
+                        int activeUsers = ValorantUsersExtension.GetActiveUserCount();
+                        int cycles = Math.Max(1, (int)Math.Ceiling(activeUsers / (double)UsersPerTick));
+                        DateTime nextPollAt = now + TimeSpan.FromTicks(DefaultPollInterval.Ticks * cycles);
+                        PersistPollCursor(queueUsers, now, nextPollAt);
+                    }
+                    catch (Exception ex)
+                    {
+                        // Matches already saved in CheckMatch must still be posted to Discord even if cursor persistence fails.
+                        Logger.LogError(ex, $"Error: {ex.Message} - updating poll cursor in {nameof(UpdateMatchQueueUsers)}");
                     }
                 }
             }

@@ -770,6 +770,18 @@
     "method": "UpdateMatchQueueUsers"
   },
   {
+    "id": "0fbd63d4",
+    "level": "ERR",
+    "prefix": "Error: ",
+    "template": "Error: {*} - updating poll cursor in {*}",
+    "literals": [
+      "Error: ",
+      " - updating poll cursor in "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
     "id": "e65c69e0",
     "level": "ERR",
     "prefix": "Error: ",
