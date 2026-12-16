@@ -115,6 +115,33 @@ report the NAS itself being down.
 
 **Update:** re-copy the folder, then `sudo docker compose up -d && sudo docker compose restart`.
 
+## Kubernetes (k3d)
+Kustomize manifests live in [`deploy/k8s/`](../deploy/k8s/README.md) and the k3d cluster config/scripts in [`deploy/k3d/`](../deploy/k3d/). Only one bot instance may run at a time.
+
+**Dev rehearsal (Windows PC, Git Bash):**
+Copy `deploy/k8s/valorantapp-secrets.env.example` to a git-ignored `valorantapp-secrets.env` with dev credentials, then run:
+```bash
+./deploy/k3d/rehearse.sh valorantapp-secrets.env
+./deploy/k3d/teardown.sh
+```
+
+**NAS setup / apply (UGOS):**
+UGOS needs `br_netfilter` loaded before creating the k3d cluster; set `<nas-data-dir>` in `deploy/k8s/overlays/nas/kustomization.yaml` locally before applying.
+```bash
+sudo modprobe br_netfilter
+k3d cluster create --config deploy/k3d/cluster.yaml
+kubectl create namespace shamebot
+kubectl -n shamebot create secret generic valorantapp-secrets --from-env-file=valorantapp-secrets.env
+kubectl apply -k deploy/k8s/overlays/nas
+kubectl -n shamebot rollout status deployment/bot
+kubectl -n shamebot logs -f deployment/bot
+```
+
+**Rollback (scale to 0 before starting Docker Compose):**
+```bash
+kubectl -n shamebot scale deployment/bot --replicas=0
+```
+
 ## Environments
 | | Dev | Prod |
 |---|---|---|

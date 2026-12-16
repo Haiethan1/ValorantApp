@@ -1,0 +1,24 @@
+# k3d single-node cluster config for local rehearsal (ADR #256).
+# k3d sets Docker restart=unless-stopped on node containers by default so the cluster survives Docker restarts.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: shamebot-dev
+servers: 1
+agents: 0
+kubeAPI:
+  host: "127.0.0.1"
+  hostIP: "127.0.0.1"
+  # High port outside the NAS/dev taken list (80, 443, 3000, 3001, 3002, 4000, 4318).
+  hostPort: "6445"
+options:
+  k3d:
+    wait: true
+  k3s:
+    extraArgs:
+      - arg: --disable=traefik
+        nodeFilters:
+          - server:*
+      - arg: --disable=servicelb
+        nodeFilters:
+          - server:*

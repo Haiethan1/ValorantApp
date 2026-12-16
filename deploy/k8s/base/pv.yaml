@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: bot-data-pv
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: manual
+  hostPath:
+    # SQLite must live on a local disk, never SMB/NFS. Overlays set the host path.
+    path: /var/lib/shamebot/data
+    type: DirectoryOrCreate

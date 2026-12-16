@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: ghcr.io/haiethan1/valorantapp
+    newName: valorantapp
+    newTag: dev
+patches:
+  - target:
+      kind: Deployment
+      name: bot
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+  - target:
+      kind: ConfigMap
+      name: bot-config
+    patch: |-
+      - op: replace
+        path: /data/VALORANTAPP_ENV
+        value: Development
+  - target:
+      kind: PersistentVolume
+      name: bot-data-pv
+    patch: |-
+      - op: replace
+        path: /spec/hostPath/path
+        # Node-local path inside k3d (placeholder for local dev; replace if bind-mounting from host).
+        value: /var/lib/shamebot-dev/data
