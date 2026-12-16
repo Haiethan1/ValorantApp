@@ -112,5 +112,18 @@ namespace ValorantAppTests
                 Environment.SetEnvironmentVariable(name, null);
             }
         }
+
+        [TestMethod]
+        public void OutboxEnabled_DefaultsToFalse_AndParsesBool()
+        {
+            AppConfig defaultConfig = AppConfig.From(Config((AppConfig.BotTokenKey, "a"), (AppConfig.HenrikKeyKey, "b")), production: false, testMode: false);
+            Assert.IsFalse(defaultConfig.OutboxEnabled);
+
+            AppConfig enabledConfig = AppConfig.From(Config((AppConfig.BotTokenKey, "a"), (AppConfig.HenrikKeyKey, "b"), (AppConfig.OutboxEnabledKey, "true")), production: false, testMode: false);
+            Assert.IsTrue(enabledConfig.OutboxEnabled);
+
+            AppConfig invalidConfig = AppConfig.From(Config((AppConfig.BotTokenKey, "a"), (AppConfig.HenrikKeyKey, "b"), (AppConfig.OutboxEnabledKey, "not-a-bool")), production: false, testMode: false);
+            Assert.IsFalse(invalidConfig.OutboxEnabled);
+        }
     }
 }
