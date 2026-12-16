@@ -17,10 +17,9 @@ spec:
           restartPolicy: OnFailure
           securityContext:
             runAsNonRoot: true
-            # Placeholder UID/GID; patch via Kustomize overlay to match the NAS user in the bot Deployment.
-            runAsUser: 999
-            runAsGroup: 10
-            fsGroup: 10
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
             seccompProfile:
               type: RuntimeDefault
           initContainers:
@@ -47,14 +46,7 @@ spec:
                   fi
                   RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
                   find /backups -maxdepth 1 -type f -name 'myDatabase-*.db' -mtime "+${RETENTION_DAYS}" -delete
-                  NOW_UNIX="$(date -u +%s)"
-                  cat <<EOF > /backups/last_success.prom.tmp
-                  # HELP shamebot_db_backup_last_success_timestamp_seconds Unix timestamp of the last successful SQLite database backup.
-                  # TYPE shamebot_db_backup_last_success_timestamp_seconds gauge
-                  shamebot_db_backup_last_success_timestamp_seconds ${NOW_UNIX}
-                  EOF
-                  mv /backups/last_success.prom.tmp /backups/last_success.prom
-                  echo "Backup completed: ${BACKUP_FILE} at ${NOW_UNIX}"
+                  echo "Backup completed: ${BACKUP_FILE}"
               volumeMounts:
                 - name: bot-data
                   mountPath: /data

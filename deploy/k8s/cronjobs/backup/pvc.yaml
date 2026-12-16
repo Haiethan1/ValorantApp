@@ -10,8 +10,8 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: manual
   hostPath:
-    # Replace <nas-backup-dir> with the host backup path (or patch via Kustomize overlay).
-    path: <nas-backup-dir>
+    # Fixed node path; deploy/k3d/create-nas.sh <data-dir> <backup-dir> bind-mounts the NAS backup folder here.
+    path: /var/lib/shamebot/backups
     type: DirectoryOrCreate
 ---
 apiVersion: v1

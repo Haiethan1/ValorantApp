@@ -175,24 +175,3 @@ groups:
           summary: 'No daily report finished in the last 26 hours. A report where every channel failed still counts as finished.'
         labels:
           severity: warning
-      - uid: db-backup-stale
-        title: 'DbBackupStale'
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 600, to: 0 }
-            datasourceUid: prometheus
-            model: { refId: A, expr: '(time() - shamebot_db_backup_last_success_timestamp_seconds) / 3600 > bool 36', instant: true }
-          - refId: B
-            datasourceUid: __expr__
-            model: { refId: B, type: reduce, expression: A, reducer: last }
-          - refId: C
-            datasourceUid: __expr__
-            model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
-        noDataState: OK
-        execErrState: Error
-        for: 0s
-        annotations:
-          summary: 'No SQLite database backup succeeded in the last 36 hours.'
-        labels:
-          severity: warning
