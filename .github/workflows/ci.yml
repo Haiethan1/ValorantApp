@@ -144,6 +144,16 @@ jobs:
       - name: Digest tool checks (Python 3.9)
         run: python tools/digest/gen_sites.py --check && python -m unittest discover -s tools/digest -p "test_*.py"
 
+  k8s-manifests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render kustomize dev overlay
+        run: kubectl kustomize deploy/k8s/overlays/dev > /dev/null
+      - name: Render kustomize nas overlay
+        run: kubectl kustomize deploy/k8s/overlays/nas > /dev/null
+
   # Test-weakening guard (tools/agent/check_test_weakening.py): flags removed/rewritten assertions, new [Ignore]s,
   # deleted tests and re-approved snapshots. Warns only; a reviewer decides whether each finding is intended.
   # (Its own regression tests run in build-and-test.)

@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bot-config
+  namespace: shamebot
+data:
+  VALORANTAPP_ENV: "Production"
+  TZ: "America/New_York"
+  LANG: "en_US.UTF-8"
+  VALORANTAPP_Metrics__Port: "9464"
+  VALORANTAPP_Health__Port: "8081"
