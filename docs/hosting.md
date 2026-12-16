@@ -116,7 +116,9 @@ report the NAS itself being down.
 **Update:** re-copy the folder, then `sudo docker compose up -d && sudo docker compose restart`.
 
 ## Kubernetes (k3d)
-Kustomize manifests live in [`deploy/k8s/`](../deploy/k8s/README.md) and the k3d cluster config/scripts in [`deploy/k3d/`](../deploy/k3d/). Only one bot instance may run at a time. Health probes (`/healthz` on port `8081`) require PR #264 merged into the bot image first.
+Kustomize manifests live in [`deploy/k8s/`](../deploy/k8s/README.md) and the k3d cluster config/scripts in [`deploy/k3d/`](../deploy/k3d/). Only one bot instance may run at a time.
+
+**Step 0 prerequisite:** PR #264 (`/healthz` on port `8081`) must be merged and released to `main` so `ghcr.io/haiethan1/valorantapp:latest` contains `/healthz` (otherwise the liveness probe restarts the prod pod in a loop). Check the release notes or `main` commit history for PR #264.
 
 **Dev rehearsal (Windows PC, Git Bash):**
 Copy `deploy/k8s/valorantapp-secrets.env.example` to a git-ignored `valorantapp-secrets.env` with dev credentials, then run:
@@ -126,21 +128,25 @@ Copy `deploy/k8s/valorantapp-secrets.env.example` to a git-ignored `valorantapp-
 ```
 
 **NAS setup / apply (UGOS):**
-The NAS has no repo clone; keep Docker Compose running until k3d, secrets, and the image are ready. `scp -O` is required on UGOS. Verify `lsmod | grep br_netfilter` persists after a reboot. `create-nas.sh` bind-mounts `<nas-data-dir>` to `/var/lib/shamebot/data` and `<nas-backup-dir>` to `/var/lib/shamebot/backups` (used by the backup CronJob, PR #268).
+The NAS has no repo clone; keep Docker Compose running until k3d, secrets, and the image are ready. `scp -O` is required on UGOS. One-time: add your user to the `docker` group, log out and back in, and verify with `docker ps` so `docker`, `docker compose`, `k3d`, and `kubectl` all run **without `sudo`** (`sudo` puts kubeconfig in `/root/.kube`; only `modprobe`, `/etc` writes, and `/usr/local/bin` installs need `sudo`). Verify `lsmod | grep br_netfilter` persists after a reboot. Verify `<nas-app-dir>/data/myDatabase.db` exists and is owned by `999:10` (`type: Directory` only checks the directory exists). `create-nas.sh` bind-mounts `<nas-app-dir>/data` to `/var/lib/shamebot/data` and `<nas-backup-dir>` to `/var/lib/shamebot/backups` (used by the backup CronJob, PR #268). Note: the Compose monitoring stack scrapes `valorantapp:9464` over the Compose network, so after `docker compose down` the `BotDown` alert fires until in-cluster monitoring (PR #270) or a pod scrape target exists (either apply that first or accept the alert during the cutover window).
 ```bash
 scp -O -r deploy <nas-ssh>:<nas-app-dir>/
+sudo usermod -aG docker "$USER"
+docker ps
 curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | sudo bash
 curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
 sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
 rm kubectl
 sudo modprobe br_netfilter
 echo br_netfilter | sudo tee /etc/modules-load.d/br_netfilter.conf
-./deploy/k3d/create-nas.sh <nas-data-dir> <nas-backup-dir>
+ls -l <nas-app-dir>/data/myDatabase.db
+./deploy/k3d/create-nas.sh <nas-app-dir>/data <nas-backup-dir>
 kubectl create namespace shamebot --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n shamebot create secret generic valorantapp-secrets --from-env-file=valorantapp-secrets.env --dry-run=client -o yaml | kubectl apply -f -
-sudo docker pull ghcr.io/haiethan1/valorantapp:latest
-sudo docker compose down
-sudo docker ps --filter name=valorantapp
+kubectl -n shamebot create secret generic valorantapp-secrets --from-env-file=<nas-app-dir>/valorantapp.env --dry-run=client -o yaml | kubectl apply -f -
+docker pull ghcr.io/haiethan1/valorantapp:latest
+k3d image import ghcr.io/haiethan1/valorantapp:latest -c shamebot
+docker compose down
+docker ps --filter name=valorantapp
 kubectl apply -k deploy/k8s/overlays/nas
 kubectl -n shamebot rollout status deployment/bot
 kubectl -n shamebot logs -f deployment/bot
