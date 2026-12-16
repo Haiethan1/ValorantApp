@@ -89,20 +89,22 @@ spec:
             summary: Pod {{ $labels.pod }} container {{ $labels.container }} restarted 3 or more times in 30 minutes.
 
         - alert: ShamebotProbeFailures
-          expr: kube_pod_status_ready{namespace="shamebot", condition="true"} == 0
+          # Restrict to bot-* pods so completed CronJob pods (Succeeded) do not trigger false alerts.
+          expr: kube_pod_status_ready{namespace="shamebot", pod=~"bot-.*", condition="true"} == 0
           for: 3m
           labels:
             severity: critical
           annotations:
             summary: Pod {{ $labels.pod }} in namespace shamebot has been unready (probe failures) for 3 minutes.
 
-        - alert: ShamebotPvcUsageHigh
-          expr: (kubelet_volume_stats_used_bytes{namespace="shamebot", persistentvolumeclaim="bot-data-pvc"} / kubelet_volume_stats_capacity_bytes{namespace="shamebot", persistentvolumeclaim="bot-data-pvc"}) > 0.85
+        - alert: NodeFilesystemSpaceLow
+          # bot-data-pvc is hostPath-backed (no kubelet_volume_stats), so monitor the node filesystem via node-exporter.
+          expr: (node_filesystem_avail_bytes{mountpoint!~"/(proc|sys|dev|run).*", fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint!~"/(proc|sys|dev|run).*", fstype!~"tmpfs|overlay"}) < 0.15
           for: 5m
           labels:
             severity: warning
           annotations:
-            summary: PVC bot-data-pvc in namespace shamebot is over 85% full.
+            summary: Node filesystem {{ $labels.mountpoint }} has less than 15% free space remaining.
 
         # CronJob alerts use `and on() kube_cronjob_info{...}` so they do not fire
         # before the db-backup / digest CronJobs exist in the shamebot namespace.
@@ -114,17 +116,26 @@ spec:
           annotations:
             summary: CronJob db-backup in namespace shamebot has not succeeded in over 36 hours.
 
+        - alert: BackupNeverSucceeded
+          # Covers a CronJob that exists but has never had a successful run; 26h avoids firing on a brand-new CronJob.
+          expr: absent(kube_cronjob_status_last_successful_time{namespace="shamebot",cronjob="db-backup"}) and on() kube_cronjob_info{namespace="shamebot",cronjob="db-backup"}
+          for: 26h
+          labels:
+            severity: warning
+          annotations:
+            summary: CronJob db-backup in namespace shamebot has existed for 26 hours without a successful run.
+
         - alert: BackupJobFailed
-          expr: (kube_job_status_failed{namespace="shamebot",job_name=~"db-backup.*"} > 0) and on() kube_cronjob_info{namespace="shamebot",cronjob="db-backup"}
-          for: 0m
+          expr: (kube_job_status_condition{namespace="shamebot",job_name=~"db-backup.*",condition="Failed",status="true"} == 1) and on() kube_cronjob_info{namespace="shamebot",cronjob="db-backup"}
+          for: 5m
           labels:
             severity: warning
           annotations:
             summary: Backup job {{ $labels.job_name }} in namespace shamebot failed.
 
         - alert: DigestJobFailed
-          expr: (kube_job_status_failed{namespace="shamebot",job_name=~"digest.*"} > 0) and on() kube_cronjob_info{namespace="shamebot",cronjob="digest"}
-          for: 0m
+          expr: (kube_job_status_condition{namespace="shamebot",job_name=~"digest.*",condition="Failed",status="true"} == 1) and on() kube_cronjob_info{namespace="shamebot",cronjob="digest"}
+          for: 5m
           labels:
             severity: warning
           annotations:

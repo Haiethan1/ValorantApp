@@ -1,6 +1,11 @@
 # Helm values for prometheus-community/kube-prometheus-stack on a single-node k3d NAS cluster.
 # Sized for one small node; no public exposure (Grafana is ClusterIP-only, use kubectl port-forward).
 
+# Disable the chart's noisy default rules for a single k3s node so Discord only
+# receives the shamebot alerts from prometheusrule.yaml.
+defaultRules:
+  create: false
+
 # Disable control-plane component scrapers that k3s/k3d does not expose by default,
 # avoiding false TargetDown alerts.
 kubeControllerManager:
@@ -93,7 +98,12 @@ alertmanager:
       group_interval: 5m
       repeat_interval: 4h
       receiver: discord
+      routes:
+        - receiver: "null"
+          matchers:
+            - 'alertname =~ "Watchdog|InfoInhibitor"'
     receivers:
+      - name: "null"
       - name: discord
         discord_configs:
           - webhook_url_file: /etc/alertmanager/secrets/alertmanager-discord-webhook/webhook-url
