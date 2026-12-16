@@ -30,22 +30,27 @@ namespace ValorantApp.GenericUtils
         {
             while (_listener.IsListening)
             {
+                HttpListenerContext context;
                 try
                 {
-                    HttpListenerContext context = await _listener.GetContextAsync();
+                    context = await _listener.GetContextAsync();
+                }
+                catch (Exception ex) when (ex is ObjectDisposedException or HttpListenerException)
+                {
+                    return; // stopped
+                }
+
+                try
+                {
                     bool ok = _healthy();
                     byte[] body = Encoding.UTF8.GetBytes(ok ? "ok" : "stalled");
                     context.Response.StatusCode = ok ? 200 : 503;
                     await context.Response.OutputStream.WriteAsync(body);
                     context.Response.Close();
                 }
-                catch (Exception ex) when (ex is ObjectDisposedException or HttpListenerException)
-                {
-                    return; // stopped
-                }
                 catch (Exception)
                 {
-                    // One bad request must not end the probe endpoint.
+                    // A client that disconnects mid-response must not end the probe endpoint.
                 }
             }
         }
