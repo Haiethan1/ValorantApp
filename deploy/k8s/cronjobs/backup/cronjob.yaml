@@ -89,7 +89,7 @@ spec:
                   fi
                   rclone copy /backups "${BACKUP_OFFSITE_DEST}" --include "myDatabase-*.db"
                   # copy never deletes, so prune the remote too (#275). Runs only after a fresh backup was copied.
-                  rclone delete "${BACKUP_OFFSITE_DEST}" --include "myDatabase-*.db" --min-age "${BACKUP_RETENTION_DAYS:-14}d"
+                  rclone delete "${BACKUP_OFFSITE_DEST}" --max-depth 1 --include "myDatabase-*.db" --min-age "${BACKUP_RETENTION_DAYS:-14}d"
                   echo "Off-box copy completed to ${BACKUP_OFFSITE_DEST}"
               volumeMounts:
                 - name: bot-backups

@@ -45,6 +45,8 @@ Setup, on your PC:
 2. `winget install Rclone.Rclone`, then `rclone config`: new remote `gdrive`, type `drive`, your client ID and secret, scope `drive.file`.
 3. `rclone config show gdrive` prints the token. It is a secret: never commit or paste it anywhere else.
 
+Keep the same client ID: under `drive.file`, a new one can't see (or prune) old snapshots. Don't create the `shamebot-backups` folder by hand; rclone can't see it and makes a second one.
+
 Then create the `backup-offsite` Secret in namespace `shamebot`:
 
 ```bash
