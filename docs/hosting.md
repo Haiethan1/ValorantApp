@@ -128,10 +128,19 @@ Copy `deploy/k8s/valorantapp-secrets.env.example` to a git-ignored `valorantapp-
 ```
 
 **NAS setup / apply (UGOS):**
-The NAS has no repo clone; keep Docker Compose running until k3d, secrets, and the image are ready. `scp -O` is required on UGOS. One-time: add your user to the `docker` group, log out and back in, and verify with `docker ps` so `docker`, `docker compose`, `k3d`, and `kubectl` all run **without `sudo`** (`sudo` puts kubeconfig in `/root/.kube`; only `modprobe`, `/etc` writes, and `/usr/local/bin` installs need `sudo`). Verify `lsmod | grep br_netfilter` persists after a reboot. Verify `<nas-app-dir>/data/myDatabase.db` exists and is owned by `999:10` (`type: Directory` only checks the directory exists). `create-nas.sh` bind-mounts `<nas-app-dir>/data` to `/var/lib/shamebot/data` and `<nas-backup-dir>` to `/var/lib/shamebot/backups` (used by the backup CronJob, PR #268). Note: the Compose monitoring stack scrapes `valorantapp:9464` over the Compose network, so after `docker compose down` the `BotDown` alert fires until in-cluster monitoring (PR #270) or a pod scrape target exists (either apply that first or accept the alert during the cutover window).
+The NAS has no repo clone; keep Docker Compose running until k3d, secrets, and the image are ready. `scp -O` is required on UGOS. One-time: add your user to the `docker` group, log out and back in, and verify with `docker ps` so `docker`, `docker compose`, `k3d`, and `kubectl` all run **without `sudo`** (`sudo` puts kubeconfig in `/root/.kube`; only `modprobe`, `/etc` writes, and `/usr/local/bin` installs need `sudo`). Verify `lsmod | grep br_netfilter` persists after a reboot. Verify `<nas-app-dir>/data/myDatabase.db` exists and is owned by `999:10` with `ls -ln` (`type: Directory` only checks the directory exists). `create-nas.sh` bind-mounts `<nas-app-dir>/data` to `/var/lib/shamebot/data` and `<nas-backup-dir>` to `/var/lib/shamebot/backups` (used by the backup CronJob, PR #268). Use `docker compose stop bot` + `docker compose rm -f bot` rather than `docker compose down` so `valorantapp_default` (used by `monitoring/compose.yaml` as an external network) is not removed. Note: the Compose monitoring stack scrapes `valorantapp:9464` over that network, so after stopping the Compose bot the `BotDown` alert fires until in-cluster monitoring (PR #270) or a pod scrape target exists (either apply that first or accept the alert during the cutover window).
+
+On the PC:
 ```bash
 scp -O -r deploy <nas-ssh>:<nas-app-dir>/
+```
+
+On the NAS (add user to `docker` group, log out and back in, then continue):
+```bash
 sudo usermod -aG docker "$USER"
+```
+Log out and back in, then verify and continue:
+```bash
 docker ps
 curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | sudo bash
 curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
@@ -139,13 +148,15 @@ sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
 rm kubectl
 sudo modprobe br_netfilter
 echo br_netfilter | sudo tee /etc/modules-load.d/br_netfilter.conf
-ls -l <nas-app-dir>/data/myDatabase.db
+cd <nas-app-dir>
+ls -ln <nas-app-dir>/data/myDatabase.db
 ./deploy/k3d/create-nas.sh <nas-app-dir>/data <nas-backup-dir>
 kubectl create namespace shamebot --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n shamebot create secret generic valorantapp-secrets --from-env-file=<nas-app-dir>/valorantapp.env --dry-run=client -o yaml | kubectl apply -f -
 docker pull ghcr.io/haiethan1/valorantapp:latest
 k3d image import ghcr.io/haiethan1/valorantapp:latest -c shamebot
-docker compose down
+docker compose stop bot
+docker compose rm -f bot
 docker ps --filter name=valorantapp
 kubectl apply -k deploy/k8s/overlays/nas
 kubectl -n shamebot rollout status deployment/bot

@@ -22,6 +22,9 @@ The NAS has no repo clone; keep Docker Compose running until k3d, secrets, and t
 2. **NAS (one-time):** add your user to the `docker` group so `docker`, `docker compose`, `k3d`, and `kubectl` all run **without `sudo`** (running `k3d` with `sudo` puts kubeconfig in `/root/.kube`). Log out and back in, then verify with `docker ps`:
    ```bash
    sudo usermod -aG docker "$USER"
+   ```
+   Log out and back in, then verify:
+   ```bash
    docker ps
    ```
 3. **NAS:** install `k3d` and `kubectl`, and load `br_netfilter` now and at boot (`modprobe` and `/etc` writes still need `sudo`; verify `lsmod | grep br_netfilter` persists after a reboot):
@@ -33,9 +36,10 @@ The NAS has no repo clone; keep Docker Compose running until k3d, secrets, and t
    sudo modprobe br_netfilter
    echo br_netfilter | sudo tee /etc/modules-load.d/br_netfilter.conf
    ```
-4. **NAS:** verify `<nas-app-dir>/data/myDatabase.db` exists and is owned by `999:10` (`type: Directory` only checks that the directory exists, not that the DB is inside it), then create the `shamebot` k3d cluster (no bot runs in it yet), namespace, and secret from the existing `<nas-app-dir>/valorantapp.env` (`--dry-run=client | kubectl apply -f -` makes re-runs idempotent):
+4. **NAS:** `cd <nas-app-dir>` so relative paths resolve, verify `<nas-app-dir>/data/myDatabase.db` exists and is owned by `999:10` with `ls -ln` (`type: Directory` only checks that the directory exists), then create the `shamebot` k3d cluster (no bot runs in it yet), namespace, and secret from `<nas-app-dir>/valorantapp.env` (`--dry-run=client | kubectl apply -f -` makes re-runs idempotent):
    ```bash
-   ls -l <nas-app-dir>/data/myDatabase.db
+   cd <nas-app-dir>
+   ls -ln <nas-app-dir>/data/myDatabase.db
    ./deploy/k3d/create-nas.sh <nas-app-dir>/data <nas-backup-dir>
    kubectl create namespace shamebot --dry-run=client -o yaml | kubectl apply -f -
    kubectl -n shamebot create secret generic valorantapp-secrets --from-env-file=<nas-app-dir>/valorantapp.env --dry-run=client -o yaml | kubectl apply -f -
@@ -45,9 +49,11 @@ The NAS has no repo clone; keep Docker Compose running until k3d, secrets, and t
    docker pull ghcr.io/haiethan1/valorantapp:latest
    k3d image import ghcr.io/haiethan1/valorantapp:latest -c shamebot
    ```
-6. **NAS:** stop and remove the Docker Compose bot in `<nas-app-dir>`, and verify no bot container is running (two bots double-post):
+6. **NAS:** stop and remove only the `bot` container in `<nas-app-dir>`, and verify no bot container is running (two bots double-post). Use `stop` + `rm -f` instead of `docker compose down` so the `valorantapp_default` network used by `monitoring/compose.yaml` stays intact:
    ```bash
-   docker compose down
+   cd <nas-app-dir>
+   docker compose stop bot
+   docker compose rm -f bot
    docker ps --filter name=valorantapp
    ```
 7. **NAS:** apply the NAS overlay:
@@ -66,4 +72,4 @@ To stop the Kubernetes pod and return to Docker Compose:
 ```bash
 kubectl -n shamebot scale deployment/bot --replicas=0
 ```
-Wait for the pod to terminate (`kubectl -n shamebot get pods`), then start Docker Compose. Note that re-running `kubectl apply -k` resets `replicas` back to `1`.
+Wait for the pod to terminate (`kubectl -n shamebot get pods`), then `cd <nas-app-dir>` and start Docker Compose (`docker compose up -d`). Note that re-running `kubectl apply -k` resets `replicas` back to `1`.
