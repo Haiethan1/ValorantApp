@@ -7,7 +7,7 @@ namespace ValorantApp.DiscordBot
     /// Self-contained Discord embed payload stored in <c>outbox.payload_json</c> so the dispatcher
     /// can send messages without live database lookups.
     /// </summary>
-    // Author, Footer, and Timestamp are not carried because recap and rank embeds do not use them.
+    // Author, Footer, and Timestamp are not carried because recap, rank and report embeds do not use them.
     public sealed class OutboxEmbedPayload
     {
         public string? Text { get; set; }

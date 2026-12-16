@@ -944,6 +944,7 @@ namespace ValorantApp.Valorant
             }
 
             await UpdateDiscordBotConfig();
+            // With the outbox on this means "queued"; delivery shows in the outbox gauges.
             Interlocked.Exchange(ref _dailyLastSuccessUnix, _timeProvider.GetUtcNow().ToUnixTimeSeconds());
         }
 
@@ -1124,7 +1125,8 @@ namespace ValorantApp.Valorant
         }
 
         // dedupe_key is per report day, type, channel and page, so a doubled run cannot double-post.
-        // shortcut: a page in retry backoff can post after later pages; order them if reports ever get long enough to matter.
+        // shortcut: a page in retry backoff can post after later pages, and a same-day rerun that grew a page posts just that page;
+        // key and order the pages together if reports ever run long (over 20 players in a channel).
         private void EnqueueReportPages(List<EmbedBuilder> pages, ulong channelId, string reportKey)
         {
             string nowIso = OutboxExtension.FormatUtc(NowUtc);
