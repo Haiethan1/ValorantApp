@@ -83,6 +83,8 @@ namespace ValorantApp.Valorant
 
         private const int UsersPerTick = 15;
 
+        internal Action<IEnumerable<string>, DateTime, DateTime> PersistPollCursor = ValorantUsersExtension.UpdatePollCursor;
+
         private static readonly object QueueUsersLock = new();
 
         private static readonly TimeSpan DefaultPollInitialDelay = TimeSpan.FromMinutes(1);
@@ -441,11 +443,19 @@ namespace ValorantApp.Valorant
                 }
                 finally
                 {
-                    DateTime now = NowUtc;
-                    int activeUsers = ValorantUsersExtension.GetActiveUserCount();
-                    int cycles = Math.Max(1, (int)Math.Ceiling(activeUsers / (double)UsersPerTick));
-                    DateTime nextPollAt = now + TimeSpan.FromTicks(DefaultPollInterval.Ticks * cycles);
-                    ValorantUsersExtension.UpdatePollCursor(queueUsers, now, nextPollAt);
+                    try
+                    {
+                        DateTime now = NowUtc;
+                        int activeUsers = ValorantUsersExtension.GetActiveUserCount();
+                        int cycles = Math.Max(1, (int)Math.Ceiling(activeUsers / (double)UsersPerTick));
+                        DateTime nextPollAt = now + TimeSpan.FromTicks(DefaultPollInterval.Ticks * cycles);
+                        PersistPollCursor(queueUsers, now, nextPollAt);
+                    }
+                    catch (Exception ex)
+                    {
+                        // Matches already saved in CheckMatch must still be posted to Discord even if cursor persistence fails.
+                        Logger.LogError(ex, $"Error: {ex.Message} - updating poll cursor in {nameof(UpdateMatchQueueUsers)}");
+                    }
                 }
             }
 

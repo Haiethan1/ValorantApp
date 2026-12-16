@@ -1,10 +1,13 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -157,10 +160,10 @@ namespace ValorantAppTests
                     var tick2 = TakePolled(handler);
                     CollectionAssert.AreEquivalent(expectedTick2, tick2);
 
-                    // Tick 3 (t=60s): 11..15 (oldest next_poll_at), then 01..10 (next_poll_at t0+90s, tie-broken by rowid)
+                    // Tick 3 (t=60s): 11..20, then 01..05 (exact old FIFO wrap order)
                     clock.Set(clock.GetUtcNow().AddSeconds(30));
-                    var expectedTick3 = Enumerable.Range(11, 5)
-                        .Concat(Enumerable.Range(1, 10))
+                    var expectedTick3 = Enumerable.Range(11, 10)
+                        .Concat(Enumerable.Range(1, 5))
                         .Select(i => $"cursor-order-puuid-{i:D2}")
                         .ToList();
                     CollectionAssert.AreEqual(
@@ -343,6 +346,146 @@ namespace ValorantAppTests
                 {
                     File.Delete(tempDb);
                 }
+            }
+        }
+
+        [TestMethod]
+        public async Task PollCursor_31Users_FrozenClock_PreservesFifoOver4Ticks()
+        {
+            var users = SeedUsers("cursor-31", 31);
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+
+            try
+            {
+                var (program, handler) = CreateProgram(clock);
+                using (program)
+                {
+                    var expectedBatches = new[]
+                    {
+                        Enumerable.Range(1, 15).ToList(),
+                        Enumerable.Range(16, 15).ToList(),
+                        new[] { 31 }.Concat(Enumerable.Range(1, 14)).ToList(),
+                        Enumerable.Range(15, 15).ToList(),
+                    };
+
+                    foreach (var expectedNums in expectedBatches)
+                    {
+                        var expectedPuuids = expectedNums.Select(i => $"cursor-31-puuid-{i:D2}").ToList();
+                        CollectionAssert.AreEqual(
+                            expectedPuuids,
+                            ValorantUsersExtension.GetNextUsersToPoll(15).Select(u => u.Val_puuid).ToList());
+
+                        await program.RunPollTickAsync();
+                        var actual = TakePolled(handler);
+                        CollectionAssert.AreEquivalent(expectedPuuids, actual);
+                    }
+                }
+            }
+            finally
+            {
+                CleanupUsers(users);
+            }
+        }
+
+        [TestMethod]
+        public async Task PollCursor_EachUserPolledOncePerCycle()
+        {
+            var users = SeedUsers("cursor-cycle", 31);
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+
+            try
+            {
+                var (program, handler) = CreateProgram(clock);
+                using (program)
+                {
+                    var seen = new List<string>();
+                    for (int tick = 0; tick < 3; tick++)
+                    {
+                        await program.RunPollTickAsync();
+                        seen.AddRange(TakePolled(handler));
+                        clock.Set(clock.GetUtcNow().AddSeconds(30));
+                    }
+
+                    // First 31 polls across the cycle must hit every one of the 31 users exactly once.
+                    var firstCycle = seen.Take(31).ToList();
+                    Assert.AreEqual(31, firstCycle.Distinct().Count(), "Every user must be polled once per cycle before any user repeats");
+                    CollectionAssert.AreEquivalent(
+                        users.Select(u => u.Val_puuid).ToList(),
+                        firstCycle);
+                }
+            }
+            finally
+            {
+                CleanupUsers(users);
+            }
+        }
+
+        [TestMethod]
+        public async Task PollCursor_CursorUpdateThrows_RecapIsStillPosted()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            DateTime matchTime = clock.GetUtcNow().UtcDateTime.AddMinutes(-30);
+
+            string fixturePath = File.Exists(Path.Combine("../../../MockJsonResponse", "Matches_10_31_2023.json"))
+                ? Path.Combine("../../../MockJsonResponse", "Matches_10_31_2023.json")
+                : Path.Combine(AppContext.BaseDirectory, "../../../MockJsonResponse", "Matches_10_31_2023.json");
+            var root = JObject.Parse(File.ReadAllText(fixturePath));
+            var metadata = root["data"]![0]!["metadata"]!;
+            string matchId = metadata["matchid"]!.ToString();
+            metadata["game_start"] = new DateTimeOffset(matchTime).ToUnixTimeSeconds();
+            metadata["game_start_patched"] = matchTime.ToString("dddd, MMMM d, yyyy h:mm tt", CultureInfo.InvariantCulture);
+            string fixtureJson = root.ToString(Newtonsoft.Json.Formatting.None);
+
+            const string puuid = "aaaaaaaa-0000-4000-8000-000000000501";
+            const ulong discordId = 111222333UL;
+            const ulong channelId = 987654321UL;
+
+            ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", puuid, discordId));
+            ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(puuid, channelId));
+
+            try
+            {
+                var handler = new MatchesStubHandler(fixtureJson);
+                var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var factoryMock = new Mock<IHttpClientFactory>();
+                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+
+                var notifier = new RecordingNotifier();
+                var logger = new ListLogger<BaseValorantProgram>();
+                using var program = new BaseValorantProgram(notifier, factoryMock.Object, logger, clock);
+                program.PersistPollCursor = (_, _, _) => throw new SqliteException("database is locked", 5);
+
+                await program.RunPollTickAsync();
+
+                Assert.AreEqual(1, notifier.Sent.Count, "Match recap must still be posted if cursor update fails");
+                Assert.IsTrue(MatchesExtension.MatchIdExists(matchId));
+                Assert.IsTrue(logger.Lines.Any(l => l.Contains("updating poll cursor") && l.Contains("database is locked")));
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(puuid, channelId));
+                ValorantUsersExtension.DeleteRow(puuid, discordId);
+            }
+        }
+
+        private sealed class MatchesStubHandler(string matchesJson) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                string url = request.RequestUri?.ToString() ?? string.Empty;
+                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(matchesJson, System.Text.Encoding.UTF8, "application/json")
+                    });
+                }
+
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)
+                {
+                    Content = new StringContent("{\"status\":404}", System.Text.Encoding.UTF8, "application/json")
+                });
             }
         }
     }

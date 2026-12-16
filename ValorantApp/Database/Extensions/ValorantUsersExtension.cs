@@ -231,11 +231,27 @@ namespace ValorantApp.Database.Extensions
         public static void UpdatePollCursor(IEnumerable<string> puuids, DateTime lastPolledAtUtc, DateTime nextPollAtUtc)
         {
             string lastPolledStr = lastPolledAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
-            string nextPollStr = nextPollAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+            DateTime baseNextPollAt = nextPollAtUtc.ToUniversalTime();
 
             using SqliteConnection connection = new(connectionString);
             connection.Open();
             using SqliteTransaction transaction = connection.BeginTransaction();
+
+            // Keep next_poll_at strictly monotonic across batches even when the clock is frozen
+            // (test mode / replay), and strictly increasing per user within the batch so ORDER BY
+            // preserves exact FIFO order across cycles.
+            using (SqliteCommand maxCmd = new("SELECT MAX(next_poll_at) FROM ValorantUsers WHERE next_poll_at IS NOT NULL", connection, transaction))
+            {
+                object? maxObj = maxCmd.ExecuteScalar();
+                if (maxObj is string maxStr && !string.IsNullOrEmpty(maxStr))
+                {
+                    DateTime maxExisting = DateTime.Parse(maxStr, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+                    if (maxExisting >= baseNextPollAt)
+                    {
+                        baseNextPollAt = maxExisting.AddTicks(1);
+                    }
+                }
+            }
 
             string sql =
                 @"UPDATE ValorantUsers
@@ -244,11 +260,13 @@ namespace ValorantApp.Database.Extensions
 
             using SqliteCommand command = new SqliteCommand(sql, connection, transaction);
             command.Parameters.AddWithValue("@last_polled_at", lastPolledStr);
-            command.Parameters.AddWithValue("@next_poll_at", nextPollStr);
+            SqliteParameter nextPollParam = command.Parameters.Add("@next_poll_at", SqliteType.Text);
             SqliteParameter puuidParam = command.Parameters.Add("@val_puuid", SqliteType.Text);
 
+            int index = 0;
             foreach (string puuid in puuids)
             {
+                nextPollParam.Value = baseNextPollAt.AddTicks(index++).ToString("O", CultureInfo.InvariantCulture);
                 puuidParam.Value = puuid;
                 command.ExecuteNonQuery();
             }
