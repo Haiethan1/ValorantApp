@@ -126,14 +126,21 @@ Copy `deploy/k8s/valorantapp-secrets.env.example` to a git-ignored `valorantapp-
 ```
 
 **NAS setup / apply (UGOS):**
-Step 0: stop and remove the Docker Compose bot in `<nas-app-dir>` and verify no bot container is running (two bots double-post). UGOS also needs `br_netfilter` loaded before creating the k3d cluster; `create-nas.sh` bind-mounts `<nas-data-dir>` and `<nas-backup-dir>` into `/var/lib/shamebot/{data,backups}` on the k3d node.
+The NAS has no repo clone; keep Docker Compose running until k3d, secrets, and the image are ready. `scp -O` is required on UGOS. Verify `lsmod | grep br_netfilter` persists after a reboot. `create-nas.sh` bind-mounts `<nas-data-dir>` to `/var/lib/shamebot/data` and `<nas-backup-dir>` to `/var/lib/shamebot/backups` (used by the backup CronJob, PR #268).
 ```bash
-sudo docker compose down
-sudo docker ps --filter name=valorantapp
+scp -O -r deploy <nas-ssh>:<nas-app-dir>/
+curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | sudo bash
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+rm kubectl
 sudo modprobe br_netfilter
+echo br_netfilter | sudo tee /etc/modules-load.d/br_netfilter.conf
 ./deploy/k3d/create-nas.sh <nas-data-dir> <nas-backup-dir>
 kubectl create namespace shamebot --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n shamebot create secret generic valorantapp-secrets --from-env-file=valorantapp-secrets.env --dry-run=client -o yaml | kubectl apply -f -
+sudo docker pull ghcr.io/haiethan1/valorantapp:latest
+sudo docker compose down
+sudo docker ps --filter name=valorantapp
 kubectl apply -k deploy/k8s/overlays/nas
 kubectl -n shamebot rollout status deployment/bot
 kubectl -n shamebot logs -f deployment/bot

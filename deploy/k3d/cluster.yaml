@@ -11,7 +11,7 @@ image: rancher/k3s:v1.33.5-k3s1
 kubeAPI:
   host: "127.0.0.1"
   hostIP: "127.0.0.1"
-  # High port outside the NAS/dev taken list (80, 443, 3000, 3001, 3002, 4000, 4318).
+  # A high port that is free on the NAS.
   hostPort: "6445"
 options:
   k3d:

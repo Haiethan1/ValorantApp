@@ -8,20 +8,22 @@ if [[ $# -lt 2 || -z "${1:-}" || -z "${2:-}" ]]; then
   exit 1
 fi
 
-DATA_DIR="$1"
-BACKUP_DIR="$2"
+if [[ ! -d "$1" ]]; then
+  echo "Data directory not found: $1" >&2
+  exit 1
+fi
+if [[ ! -d "$2" ]]; then
+  echo "Backup directory not found: $2" >&2
+  exit 1
+fi
 
-if [[ ! -d "$DATA_DIR" ]]; then
-  echo "Data directory not found: $DATA_DIR" >&2
-  exit 1
-fi
-if [[ ! -d "$BACKUP_DIR" ]]; then
-  echo "Backup directory not found: $BACKUP_DIR" >&2
-  exit 1
-fi
+# Resolve to absolute paths; Docker treats a relative volume source as a named volume.
+DATA_DIR="$(cd "$1" && pwd)"
+BACKUP_DIR="$(cd "$2" && pwd)"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Backups bind-mount (/var/lib/shamebot/backups) is used by the backup CronJob (PR #268).
 k3d cluster create shamebot \
   --config "$SCRIPT_DIR/cluster.yaml" \
   --volume "$DATA_DIR:/var/lib/shamebot/data@server:0" \
