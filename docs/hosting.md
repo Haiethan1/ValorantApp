@@ -49,9 +49,12 @@ These steps are how it was installed; repeat them only to reinstall or change th
 After this, use `sudo systemctl stop|start|restart valorantapp` in place of the `nohup`/`pkill` commands above. Rollback: `sudo systemctl disable --now valorantapp`, then start with `nohup` after loading `<env-file>` (`set -a; . <env-file>; set +a`).
 
 ### Daily prod digest
-**Off since the NAS cutover (2026-12-14):** no report on #181 until #203/#176. The steps below are the Pi setup.
-`tools/digest/post.py` runs on the Pi at 12:00 UTC (units `deploy/valdigest.service` + `.timer`) and comments on the locked
-"Prod health" issue (#181). It reads logs and the DB read-only. GitHub doesn't notify you about your own token's comments.
+Runs as a Kubernetes `CronJob` (`digest`, namespace `shamebot`) at **12:00 UTC** (`deploy/k8s/cronjobs/digest/`), using `deploy/digest/Dockerfile` (`python:3.9-slim`, `tools/digest/post.py`). It mounts `bot-data-pvc` read-only at `/data`, reads the token from Secret `digest-github-token` (key `GITHUB_TOKEN`), and comments on the locked "Prod health" issue (#181). In the container `journalctl` is unavailable, so the `Crashes` section reports `not provided`. GitHub doesn't notify you about your own token's comments.
+
+Install, dry-run, and image build/import (`docker build` + `k3d image import`): see [`deploy/k8s/cronjobs/digest/README.md`](../deploy/k8s/cronjobs/digest/README.md).
+
+#### Retired: Pi systemd timer (rollback only)
+`deploy/valdigest.service` and `deploy/valdigest.timer` ran `tools/digest/post.py` on `<pi-host>` before the NAS move. Keep `valdigest.timer` disabled (`sudo systemctl disable --now valdigest.timer`) while the cluster CronJob is active.
 
 **Copy the files** (from the repo, **on the commit the Pi is running**, normally `main`, so `log_sites.json` matches the binary):
 `ssh <pi-host> 'mkdir -p digest' && scp tools/digest/{digest,sitematch,privacy,post}.py tools/digest/*.json <pi-host>:digest/`.
@@ -115,6 +118,60 @@ report the NAS itself being down.
 
 **Update:** re-copy the folder, then `sudo docker compose up -d && sudo docker compose restart`.
 
+## Kubernetes (k3d)
+Kustomize manifests live in [`deploy/k8s/`](../deploy/k8s/README.md) and the k3d cluster config/scripts in [`deploy/k3d/`](../deploy/k3d/). Only one bot instance may run at a time.
+
+**Step 0 prerequisite:** PR #264 (`/healthz` on port `8081`) must be merged and released to `main` so `ghcr.io/haiethan1/valorantapp:latest` contains `/healthz` (otherwise the liveness probe restarts the prod pod in a loop). Check the release notes or `main` commit history for PR #264.
+
+**Dev rehearsal (Windows PC, Git Bash):**
+Copy `deploy/k8s/valorantapp-secrets.env.example` to a git-ignored `valorantapp-secrets.env` with dev credentials, then run:
+```bash
+./deploy/k3d/rehearse.sh valorantapp-secrets.env
+./deploy/k3d/teardown.sh
+```
+
+**NAS setup / apply (UGOS):**
+The NAS has no repo clone; keep Docker Compose running until k3d, secrets, and the image are ready. `scp -O` is required on UGOS. One-time: add your user to the `docker` group, log out and back in, and verify with `docker ps` so `docker`, `docker compose`, `k3d`, and `kubectl` all run **without `sudo`** (`sudo` puts kubeconfig in `/root/.kube`; only `modprobe`, `/etc` writes, and `/usr/local/bin` installs need `sudo`). Verify `lsmod | grep br_netfilter` persists after a reboot. Verify `<nas-app-dir>/data/myDatabase.db` exists and is owned by `999:10` with `ls -ln` (`type: Directory` only checks the directory exists). `create-nas.sh` bind-mounts `<nas-app-dir>/data` to `/var/lib/shamebot/data` and `<nas-backup-dir>` to `/var/lib/shamebot/backups` (used by the backup CronJob, PR #268). Use `docker compose stop bot` + `docker compose rm -f bot` rather than `docker compose down` so `valorantapp_default` (used by `monitoring/compose.yaml` as an external network) is not removed. Note: the Compose monitoring stack scrapes `valorantapp:9464` over that network, so after stopping the Compose bot the `BotDown` alert fires until in-cluster monitoring (PR #270) or a pod scrape target exists (either apply that first or accept the alert during the cutover window).
+
+On the PC:
+```bash
+scp -O -r deploy <nas-ssh>:<nas-app-dir>/
+```
+
+On the NAS (add user to `docker` group, log out and back in, then continue):
+```bash
+sudo usermod -aG docker "$USER"
+```
+Log out and back in, then verify and continue:
+```bash
+docker ps
+curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | sudo bash
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+rm kubectl
+sudo modprobe br_netfilter
+echo br_netfilter | sudo tee /etc/modules-load.d/br_netfilter.conf
+cd <nas-app-dir>
+ls -ln <nas-app-dir>/data/myDatabase.db
+./deploy/k3d/create-nas.sh <nas-app-dir>/data <nas-backup-dir>
+kubectl create namespace shamebot --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n shamebot create secret generic valorantapp-secrets --from-env-file=<nas-app-dir>/valorantapp.env --dry-run=client -o yaml | kubectl apply -f -
+docker pull ghcr.io/haiethan1/valorantapp:latest
+k3d image import ghcr.io/haiethan1/valorantapp:latest -c shamebot
+docker compose stop bot
+docker compose rm -f bot
+docker ps --filter name=valorantapp
+kubectl apply -k deploy/k8s/overlays/nas
+kubectl -n shamebot rollout status deployment/bot
+kubectl -n shamebot logs -f deployment/bot
+```
+
+**Rollback (scale to 0 before starting Docker Compose):**
+Note that re-running `kubectl apply -k` resets `replicas` back to `1`.
+```bash
+kubectl -n shamebot scale deployment/bot --replicas=0
+```
+
 ## Environments
 | | Dev | Prod |
 |---|---|---|
@@ -162,7 +219,8 @@ Console output, including the app log (not the API log), goes to `docker compose
 `<logs-dir>` with `scp -O`.
 
 ## Backups
-- SQLite: manual, no schedule (#194). On the NAS: `sudo docker compose stop`; on the PC: `scp -O <nas-ssh>:<nas-app-dir>/data/myDatabase.db <backup-dir>/DB/<date>.db`; on the NAS: `sudo docker compose start`. **There is now no automatic off-device copy of the SQLite database.**
+- SQLite (k3d/Kubernetes): [`deploy/k8s/cronjobs/backup/`](../deploy/k8s/cronjobs/backup/README.md) defines the `db-backup` `CronJob` (daily 04:00 UTC in namespace `shamebot`). It takes an online `sqlite3 .backup` snapshot from `bot-data-pvc` to `bot-backups-pvc` (node path `/var/lib/shamebot/backups`, bind-mounted from `<backup-dir>` by `deploy/k3d/create-nas.sh <data-dir> <backup-dir>`), runs `PRAGMA integrity_check`, prunes snapshots older than 14 days, and optionally copies snapshots off-box with `rclone` when the `backup-offsite` Secret is present. Staleness and failures are tracked via `kube-state-metrics` (`kube_cronjob_status_last_successful_time`, `kube_job_status_failed`). See that README for manual backup and restore steps.
+- SQLite (Docker Compose on the NAS): manual, no schedule (#194). On the NAS: `sudo docker compose stop`; on the PC: `scp -O <nas-ssh>:<nas-app-dir>/data/myDatabase.db <backup-dir>/DB/<date>.db`; on the NAS: `sudo docker compose start`. **There is now no automatic off-device copy of the SQLite database.**
 - Releases: every one is an image on GHCR tagged with its commit SHA. Old Pi builds are in `<backup-dir>/releaseFiles/<date>/`. After credential rotation, release backups from before #141 hold dead tokens and cannot log in.
 - SQL Server: **none** (removed from the bot in #195; legacy data lives only in the NAS Docker volumes).
 - `<backup-dir>` also holds owner artifacts: year-end stats scripts, a post-match-analysis

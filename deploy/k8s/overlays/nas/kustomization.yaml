@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: PersistentVolume
+      name: bot-data-pv
+    patch: |-
+      - op: replace
+        path: /spec/hostPath/type
+        # Fail if the bind-mounted NAS directory is missing rather than creating an empty DB.
+        value: Directory

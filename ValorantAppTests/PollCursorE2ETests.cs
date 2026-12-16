@@ -398,20 +398,24 @@ namespace ValorantAppTests
                 var (program, handler) = CreateProgram(clock);
                 using (program)
                 {
-                    var seen = new List<string>();
+                    // The HTTP calls inside one tick run concurrently, so the order within a tick is not
+                    // fixed: compare per-tick sets, never a slice of the flattened list.
+                    var ticks = new List<List<string>>();
                     for (int tick = 0; tick < 3; tick++)
                     {
                         await program.RunPollTickAsync();
-                        seen.AddRange(TakePolled(handler));
+                        ticks.Add(TakePolled(handler).ToList());
                         clock.Set(clock.GetUtcNow().AddSeconds(30));
                     }
 
-                    // First 31 polls across the cycle must hit every one of the 31 users exactly once.
-                    var firstCycle = seen.Take(31).ToList();
-                    Assert.AreEqual(31, firstCycle.Distinct().Count(), "Every user must be polled once per cycle before any user repeats");
-                    CollectionAssert.AreEquivalent(
-                        users.Select(u => u.Val_puuid).ToList(),
-                        firstCycle);
+                    // Ticks 1 and 2 poll 30 different users; tick 3 must start the 31st user before any repeat.
+                    var firstTwo = ticks[0].Concat(ticks[1]).ToList();
+                    Assert.AreEqual(30, firstTwo.Distinct().Count(), "Every user must be polled once per cycle before any user repeats");
+                    var all = users.Select(u => u.Val_puuid).ToList();
+                    var remaining = all.Except(firstTwo).ToList();
+                    Assert.AreEqual(1, remaining.Count);
+                    CollectionAssert.Contains(ticks[2], remaining[0]);
+                    Assert.AreEqual(15, ticks[2].Count);
                 }
             }
             finally

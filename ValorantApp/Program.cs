@@ -61,6 +61,7 @@ namespace ValorantApp
 
             ValorantApp program = serviceProvider.GetRequiredService<ValorantApp>();
             StartMetricsServer(AppConfig.Current.MetricsPort, serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
+            StartHealthServer(AppConfig.Current.HealthPort, serviceProvider.GetRequiredService<BaseValorantProgram>(), serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
 
             program.RunBotAsync().GetAwaiter().GetResult();
         }
@@ -80,6 +81,24 @@ namespace ValorantApp
             {
                 // Telemetry must never stop the bot.
                 logger.LogError(ex, $"Metrics server failed to start on port {port}.");
+            }
+        }
+
+        private static void StartHealthServer(int? port, BaseValorantProgram program, ILogger<ValorantApp> logger)
+        {
+            if (port == null)
+            {
+                return;
+            }
+
+            try
+            {
+                new GenericUtils.HealthServer(port.Value, () => program.IsPollHealthy()).Start();
+            }
+            catch (Exception ex)
+            {
+                // The probe must never stop the bot.
+                logger.LogError(ex, $"Health server failed to start on port {port}.");
             }
         }
 

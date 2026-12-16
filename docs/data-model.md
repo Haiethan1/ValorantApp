@@ -22,11 +22,14 @@ runs on SQLite only.
 | Channel subscriptions | `ValorantChannelMapping` | `lu_valorant_channel_mappings` | `ValorantChannelMappings` | `ValorantChannelMappingsExtension` |
 | Match metadata | `Matches` | `lu_matches` | `Matches` | `MatchesExtension` |
 | Per-player match stats (tracked users) | `MatchStats` | `lu_match_stats` | `MatchStats` | `MatchStatsExtension` |
+| Durable outbound Discord messages | `outbox` | n/a | `Outbox` | `OutboxExtension` |
 | All players seen (heatmap) | (script exists, unused) | `lu_valorant_players` | (removed #195) | (removed #195) |
 | Players in a match + agent (heatmap) | (script exists, unused) | `lu_match_players` | (removed #195) | (removed #195) |
 | Kill and other round events (heatmap) | (script exists, unused) | `lu_match_events` | (removed #195) | (removed #195) |
 | Player x/y at each event (heatmap) | (script exists, unused) | `lu_player_locations` | (removed #195) | (removed #195) |
 | Query retry log | `QueryLog`? | `lu_query_log` | n/a | (removed #195) |
+
+Sent `outbox` rows are retained for 30 days and pruned daily (`OutboxExtension.PruneSent`); `pending`, `sending`, and `dead` rows are kept.
 
 Whether the Nov-2024 SQLite heatmap tables were ever applied on the Pi is unconfirmed. Verify against
 a copy of the prod DB before relying on them.
