@@ -23,7 +23,7 @@ kubectl apply -k deploy/k8s/cronjobs/backup
 2. Runs `sqlite3 /data/myDatabase.db ".backup /backups/myDatabase-$(date -u +%F).db"` (online SQLite backup API, safe while the bot is running; never `cp`).
 3. Runs `sqlite3 <file> "PRAGMA integrity_check;"` and exits `1` (removing the corrupt file) if the output is not `ok`.
 4. Deletes `myDatabase-*.db` files older than `BACKUP_RETENTION_DAYS` (default `14`).
-5. **`rclone-offsite` (main container)** runs only after `sqlite-backup` succeeds. If the `backup-offsite` Secret is absent (`optional: true`), it exits `0` immediately.
+5. **`rclone-offsite` (main container)** runs only after `sqlite-backup` succeeds, copies the snapshots off-box and prunes old remote ones. If the `backup-offsite` Secret is absent (`optional: true`), it exits `0` immediately.
 
 > **Rollback-journal caveat:** `/data` is mounted read-only and the app uses SQLite's default rollback journal. If the bot crashed leaving a hot journal, `.backup` will fail on the read-only mount until the bot restarts and reopens the database; the failed Job is visible via `kube_job_status_failed`.
 
@@ -33,20 +33,33 @@ Backup staleness and failures are alerted from `kube-state-metrics` in the in-cl
 - `kube_cronjob_status_last_successful_time` (staleness, e.g. > 36h since last successful run)
 - `kube_job_status_failed` (failed backup Job runs)
 
-## Optional Off-Box Copy (Backblaze B2 via rclone)
+## Optional Off-Box Copy (Google Drive via rclone)
 
-Off-box sync is disabled by default. To enable it, create the `backup-offsite` Secret in namespace `shamebot` (never commit secrets to git):
+Off-box sync is disabled by default. It uses the `drive.file` scope: the token can only reach files rclone itself created.
+After each copy, snapshots on the remote older than `BACKUP_RETENTION_DAYS` (default `14`) are deleted. Drive moves
+them to the trash, which it empties after 30 days.
 
-- **Recommended provider setup:** create a **bucket-scoped Backblaze B2 application key** with read/write access limited to the backup bucket, and configure a B2 lifecycle rule on the bucket to expire old snapshots if desired.
-- Create the Secret using `rclone` environment variable keys (`RCLONE_CONFIG_<REMOTE>_*`) plus `BACKUP_OFFSITE_DEST`:
+Setup, on your PC:
+
+1. Create your own OAuth client ID ([rclone's guide](https://rclone.org/drive/#making-your-own-client-id)); rclone's shared one is being retired. Set the app's publishing status to **In production**: in "Testing", Google expires the sign-in after 7 days.
+2. `winget install Rclone.Rclone`, then `rclone config`: new remote `gdrive`, type `drive`, your client ID and secret, scope `drive.file`.
+3. `rclone config show gdrive` prints the token. It is a secret: never commit or paste it anywhere else.
+
+Keep the same client ID: under `drive.file`, a new one can't see (or prune) old snapshots. Don't create the `shamebot-backups` folder by hand; rclone can't see it and makes a second one.
+
+Then create the `backup-offsite` Secret in namespace `shamebot`:
 
 ```bash
 kubectl -n shamebot create secret generic backup-offsite \
-  --from-literal=RCLONE_CONFIG_B2_TYPE=b2 \
-  --from-literal=RCLONE_CONFIG_B2_ACCOUNT='<b2-key-id>' \
-  --from-literal=RCLONE_CONFIG_B2_KEY='<b2-application-key>' \
-  --from-literal=BACKUP_OFFSITE_DEST='b2:<bucket-name>/shamebot'
+  --from-literal=RCLONE_CONFIG_GDRIVE_TYPE=drive \
+  --from-literal=RCLONE_CONFIG_GDRIVE_SCOPE=drive.file \
+  --from-literal=RCLONE_CONFIG_GDRIVE_CLIENT_ID='<client-id>' \
+  --from-literal=RCLONE_CONFIG_GDRIVE_CLIENT_SECRET='<client-secret>' \
+  --from-literal=RCLONE_CONFIG_GDRIVE_TOKEN='<token-json>' \
+  --from-literal=BACKUP_OFFSITE_DEST='gdrive:shamebot-backups'
 ```
+
+Without this, copy the NAS backup folder to your PC weekly.
 
 ## Manual Backup (One-Off Job)
 
