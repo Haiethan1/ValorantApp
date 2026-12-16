@@ -70,6 +70,9 @@ spec:
               # Pinned official rclone image for optional off-box sync when backup-offsite Secret exists.
               image: rclone/rclone:1.76.0
               imagePullPolicy: IfNotPresent
+              env:
+                - name: BACKUP_RETENTION_DAYS
+                  value: "14"
               envFrom:
                 - secretRef:
                     name: backup-offsite
@@ -85,6 +88,8 @@ spec:
                     exit 0
                   fi
                   rclone copy /backups "${BACKUP_OFFSITE_DEST}" --include "myDatabase-*.db"
+                  # copy never deletes, so prune the remote too (#275). Runs only after a fresh backup was copied.
+                  rclone delete "${BACKUP_OFFSITE_DEST}" --include "myDatabase-*.db" --min-age "${BACKUP_RETENTION_DAYS:-14}d"
                   echo "Off-box copy completed to ${BACKUP_OFFSITE_DEST}"
               volumeMounts:
                 - name: bot-backups
