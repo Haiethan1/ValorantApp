@@ -393,6 +393,82 @@
         },
         "overrides": []
       }
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Outbox pending rows",
+      "description": "Pending rows in the Discord outbox. These metrics only exist when the outbox is enabled.",
+      "gridPos": { "x": 0, "y": 48, "w": 6, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "valorantapp_outbox_pending_count"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 10 },
+              { "color": "red", "value": 50 }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Outbox oldest pending age",
+      "description": "Age of the oldest pending outbox row in seconds. These metrics only exist when the outbox is enabled.",
+      "gridPos": { "x": 6, "y": 48, "w": 6, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "valorantapp_outbox_pending_oldest_age"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 600 }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Outbox sends per hour by outcome",
+      "description": "Outbox send attempts per hour by outcome (sent, retry, dead). These metrics only exist when the outbox is enabled.",
+      "gridPos": { "x": 0, "y": 52, "w": 24, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (increase(valorantapp_outbox_sends[1h]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
     }
   ]
 }
