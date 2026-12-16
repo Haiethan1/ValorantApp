@@ -19,6 +19,7 @@ namespace ValorantApp
         public const string SqliteKey = "ConnectionStrings:Sqlite";
         public const string MetricsPortKey = "Metrics:Port";
         public const string OutboxEnabledKey = "Outbox:Enabled";
+        public const string HealthPortKey = "Health:Port";
 
         /// <summary>Until <see cref="Load"/> runs (tests that skip Main): production-like, so nothing dev-only is enabled, and no secrets.</summary>
         public static AppConfig Current { get; private set; } = new() { IsProduction = true };
@@ -36,6 +37,9 @@ namespace ValorantApp
 
         /// <summary>When true, poll recaps and rank changes are queued in the SQLite outbox and sent by the dispatcher.</summary>
         public bool OutboxEnabled { get; init; }
+
+        /// <summary>Port for the /healthz liveness endpoint (#257). Null (unset or invalid) is off.</summary>
+        public int? HealthPort { get; init; }
 
         /// <summary>VALORANTAPP_ENV: unset or empty is Development, so prod has to opt in. Anything else but Development/Production throws.</summary>
         public static bool IsProductionEnv(string? value)
@@ -86,6 +90,7 @@ namespace ValorantApp
                 Sqlite = Get(SqliteKey) ?? DefaultSqlite,
                 MetricsPort = int.TryParse(Get(MetricsPortKey), out int port) && port is > 0 and <= 65535 ? port : null,
                 OutboxEnabled = bool.TryParse(Get(OutboxEnabledKey), out bool outboxEnabled) && outboxEnabled,
+                HealthPort = int.TryParse(Get(HealthPortKey), out int healthPort) && healthPort is > 0 and <= 65535 ? healthPort : null,
             };
 
             if (!testMode)
