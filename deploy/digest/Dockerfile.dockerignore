@@ -1,0 +1,6 @@
+# Allowlist for the digest image: only tools/digest/ (excluding fixtures and tests).
+*
+!tools/digest/
+tools/digest/fixtures/
+tools/digest/test_*.py
+tools/digest/__pycache__/

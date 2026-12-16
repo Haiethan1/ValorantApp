@@ -3,6 +3,7 @@
 
 import io
 import json
+import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr
@@ -55,6 +56,14 @@ class PostTests(unittest.TestCase):
         result = mock.Mock(returncode=0, stdout="", stderr="Hint: You are currently not seeing messages from other users")
         with mock.patch("subprocess.run", return_value=result):
             self.assertFalse(post.read_journal(Path("unused")))
+
+    def test_pod_failure_body_points_to_kubectl_logs(self):
+        urlopen = mock.MagicMock()
+        with mock.patch.dict(os.environ, {"KUBERNETES_SERVICE_HOST": "10.43.0.1"}):
+            self.assertEqual(self.run_post(1, urlopen), 0)
+        body = json.loads(urlopen.call_args[0][0].data)["body"]
+        self.assertIn("kubectl -n shamebot logs job/<name>", body)
+        self.assertNotIn("Pi", body)
 
 
 class MessageColumnTests(unittest.TestCase):
