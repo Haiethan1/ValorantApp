@@ -36,7 +36,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "up{job=\"valorantapp\"}"
+              "expr": "max(up{job=\"valorantapp\"}) or vector(0)"
             }
           ],
           "fieldConfig": {
@@ -75,7 +75,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "valorantapp_poll_seconds_since_last_tick"
+              "expr": "max(valorantapp_poll_seconds_since_last_tick)"
             }
           ],
           "fieldConfig": {
@@ -115,7 +115,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "valorantapp_players_tracked"
+              "expr": "max(valorantapp_players_tracked)"
             }
           ],
           "fieldConfig": {
@@ -154,7 +154,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "time() - process_start_time_seconds{job=\"valorantapp\"}"
+              "expr": "time() - max(process_start_time_seconds{job=\"valorantapp\"})"
             }
           ],
           "fieldConfig": {
@@ -181,7 +181,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "rate(valorantapp_poll_tick_duration_sum[5m]) / rate(valorantapp_poll_tick_duration_count[5m])",
+              "expr": "sum(rate(valorantapp_poll_tick_duration_sum[5m])) / sum(rate(valorantapp_poll_tick_duration_count[5m]))",
               "legendFormat": "avg"
             },
             {
@@ -214,7 +214,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "increase(valorantapp_matches_found[1h])",
+              "expr": "sum(increase(valorantapp_matches_found[1h]))",
               "legendFormat": "matches"
             }
           ]
@@ -236,7 +236,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "increase(valorantapp_poll_player_failures[1h])",
+              "expr": "sum(increase(valorantapp_poll_player_failures[1h]))",
               "legendFormat": "poll player failures"
             },
             {
@@ -291,7 +291,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "process_working_set_bytes",
+              "expr": "max(process_working_set_bytes)",
               "legendFormat": "working set"
             }
           ],
@@ -319,7 +319,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "valorantapp_discord_gateway_connected"
+              "expr": "max(valorantapp_discord_gateway_connected)"
             }
           ],
           "fieldConfig": {
@@ -359,7 +359,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "(time() - valorantapp_daily_report_last_success_timestamp) / 3600"
+              "expr": "(time() - max(valorantapp_daily_report_last_success_timestamp)) / 3600"
             }
           ],
           "fieldConfig": {
@@ -512,7 +512,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "valorantapp_outbox_pending_count"
+              "expr": "max(valorantapp_outbox_pending_count)"
             }
           ],
           "fieldConfig": {
@@ -557,7 +557,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "valorantapp_outbox_pending_oldest_age"
+              "expr": "max(valorantapp_outbox_pending_oldest_age)"
             }
           ],
           "fieldConfig": {
@@ -684,7 +684,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "kube_pod_status_ready{namespace=\"shamebot\", condition=\"true\", pod=~\"bot-.*\"}"
+              "expr": "sum(kube_pod_status_ready{namespace=\"shamebot\", condition=\"true\", pod=~\"bot-.*\"})"
             }
           ],
           "fieldConfig": {
@@ -724,7 +724,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "(time() - kube_cronjob_status_last_successful_time{namespace=\"shamebot\", cronjob=~\"db-backup|digest\"}) / 3600",
+              "expr": "(time() - max by (cronjob) (kube_cronjob_status_last_successful_time{namespace=\"shamebot\", cronjob=~\"db-backup|digest\"})) / 3600",
               "legendFormat": "{{cronjob}}"
             }
           ],
@@ -765,7 +765,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "kube_job_status_failed{namespace=\"shamebot\"}",
+              "expr": "max by (job_name) (kube_job_status_failed{namespace=\"shamebot\"})",
               "legendFormat": "{{job_name}}"
             }
           ],

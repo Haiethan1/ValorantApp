@@ -18,7 +18,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "up{job=\"valorantapp\"}"
+          "expr": "max(up{job=\"valorantapp\"}) or vector(0)"
         }
       ],
       "fieldConfig": {
@@ -43,7 +43,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "valorantapp_poll_seconds_since_last_tick"
+          "expr": "max(valorantapp_poll_seconds_since_last_tick)"
         }
       ],
       "fieldConfig": {
@@ -69,7 +69,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "valorantapp_players_tracked"
+          "expr": "max(valorantapp_players_tracked)"
         }
       ],
       "fieldConfig": {
@@ -94,7 +94,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "time() - process_start_time_seconds"
+          "expr": "time() - max(process_start_time_seconds)"
         }
       ],
       "fieldConfig": {
@@ -113,7 +113,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(valorantapp_poll_tick_duration_sum[5m]) / rate(valorantapp_poll_tick_duration_count[5m])",
+          "expr": "sum(rate(valorantapp_poll_tick_duration_sum[5m])) / sum(rate(valorantapp_poll_tick_duration_count[5m]))",
           "legendFormat": "avg"
         },
         {
@@ -138,7 +138,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "increase(valorantapp_matches_found[1h])",
+          "expr": "sum(increase(valorantapp_matches_found[1h]))",
           "legendFormat": "matches"
         }
       ]
@@ -152,7 +152,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "increase(valorantapp_poll_player_failures[1h])",
+          "expr": "sum(increase(valorantapp_poll_player_failures[1h]))",
           "legendFormat": "poll player failures"
         },
         {
@@ -191,7 +191,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "process_working_set_bytes",
+          "expr": "max(process_working_set_bytes)",
           "legendFormat": "working set"
         }
       ],
@@ -219,7 +219,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "valorantapp_discord_gateway_connected"
+          "expr": "max(valorantapp_discord_gateway_connected)"
         }
       ],
       "fieldConfig": {
@@ -259,7 +259,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(time() - valorantapp_daily_report_last_success_timestamp) / 3600"
+          "expr": "(time() - max(valorantapp_daily_report_last_success_timestamp)) / 3600"
         }
       ],
       "fieldConfig": {
@@ -404,7 +404,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "valorantapp_outbox_pending_count"
+          "expr": "max(valorantapp_outbox_pending_count)"
         }
       ],
       "fieldConfig": {
@@ -432,7 +432,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "valorantapp_outbox_pending_oldest_age"
+          "expr": "max(valorantapp_outbox_pending_oldest_age)"
         }
       ],
       "fieldConfig": {
