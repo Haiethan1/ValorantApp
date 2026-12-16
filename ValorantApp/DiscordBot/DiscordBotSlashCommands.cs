@@ -149,7 +149,7 @@ namespace ValorantApp.DiscordBot
             BaseValorantProgram program = _servicesProvider.GetRequiredService<BaseValorantProgram>();
             int players = await program.SendDevReport(Math.Clamp(days, 1, 365), act);
             await RespondSuccessAsync(players == 0
-                ? "No stored matches in that window, so nothing to report. Try a larger days value."
+                ? (act ? "No stored matches in the current act (or no act covers today), so nothing to report." : "No stored matches in that window, so nothing to report. Try a larger days value.")
                 : $"Report for {players} player(s) sent, or queued if the outbox is on.");
         }
 
