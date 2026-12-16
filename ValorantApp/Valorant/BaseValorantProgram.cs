@@ -349,11 +349,9 @@ namespace ValorantApp.Valorant
                 return;
             }
 
-            HashSet<string> matchIds = [];
-            foreach (BaseValorantMatch match in usersMatchStats.Values)
-            {
-                matchIds.Add(match.Matches.Match_Id);
-            }
+            // Oldest first, so recaps post in order and the newest match sets the final tier.
+            List<BaseValorantMatch> found = usersMatchStats.Values.OrderBy(x => x.Matches.Game_Start).ToList();
+            List<string> matchIds = found.Select(x => x.Matches.Match_Id).Distinct().ToList();
             _tickMatches = matchIds.Count;
 
             foreach (string matchid in matchIds)
@@ -394,7 +392,7 @@ namespace ValorantApp.Valorant
                 }
             }
 
-            await UpdateCurrentTierAllUsers([.. usersMatchStats.Values]);
+            await UpdateCurrentTierAllUsers(found);
 
             return;
         }
@@ -583,7 +581,8 @@ namespace ValorantApp.Valorant
                 return false;
             }
 
-            userMatchStats.TryAdd(puuid, new BaseValorantMatch(matchStats, matches, valorantUser.UserInfo, Logger));
+            // Per player and match: one tick can find two new matches for a player (#287).
+            userMatchStats.TryAdd($"{puuid}:{matches.Match_Id}", new BaseValorantMatch(matchStats, matches, valorantUser.UserInfo, Logger));
             MatchStatsExtension.InsertRow(matchStats);
 
             if (player?.Name != null && player?.Tag != null)
@@ -805,9 +804,9 @@ namespace ValorantApp.Valorant
         /// </summary>
         /// <param name="matches"></param>
         /// <param name="channel"></param>
-        public async Task<bool> UpdateCurrentTierAllUsers(ConcurrentBag<BaseValorantMatch> matches)
+        public async Task<bool> UpdateCurrentTierAllUsers(IReadOnlyCollection<BaseValorantMatch> matches)
         {
-            if (matches == null || matches.IsEmpty)
+            if (matches == null || matches.Count == 0)
             {
                 return false;
             }
