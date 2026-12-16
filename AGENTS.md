@@ -67,6 +67,7 @@ docs/                        project knowledge for humans and agents
   `EventTypeEnum`). **Only append new members at the end, before nothing else. Never reorder,
   insert, or delete.** (`Maps` and `Modes` are stored as text, but keep the same discipline.)
 - **SQLite-only.** SQLite (`myDatabase.db`, next to the binary) is the only database (SQL Server support and heatmap collection were removed in #195). Schema changes only need SQLite DDL, a `db/sqlite/` migration script, and model and DAO updates. See [docs/data-model.md](docs/data-model.md).
+- **Everything stored needs a cleanup path.** A new table, file, backup, queue or Job history says how it is pruned after a period of time (and has a test), or why it stays bounded. Found late on the outbox table (#272).
 - **HenrikDev rate limit** (~90 req/min on the key). The poller does 15 users per 30s tick. Don't add
   per-user API calls inside loops without accounting for the budget.
 - **Slash commands are registered globally** on every startup (`BulkOverwriteGlobalApplicationCommandsAsync`).
