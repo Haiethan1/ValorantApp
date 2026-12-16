@@ -200,6 +200,38 @@ namespace ValorantAppTests
             }
         }
 
+        // #291: a match after the act's 00:00 UTC end but before 11:00 is in no act window yet, so the daily report must still run.
+        [TestMethod]
+        public async Task DailyReport_OnActEndDate_PostsDailyReportThenActReport()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2024, 1, 9, 11, 0, 0, TimeSpan.Zero));
+            var (actMatch, actStats, actId) = CreateTestMatch(new DateTime(2023, 11, 4, 20, 0, 0, DateTimeKind.Utc), "act-and-daily-act-match");
+            var (dayMatch, dayStats, dayId) = CreateTestMatch(new DateTime(2024, 1, 9, 5, 0, 0, DateTimeKind.Utc), "act-and-daily-day-match");
+
+            try
+            {
+                SeedUser();
+                MatchesExtension.InsertRow(actMatch);
+                MatchStatsExtension.InsertRow(actStats);
+                MatchesExtension.InsertRow(dayMatch);
+                MatchStatsExtension.InsertRow(dayStats);
+
+                var (program, notifier) = CreateProgram(clock);
+
+                await program.RunDailyCheckAsync();
+
+                Assert.AreEqual(2, notifier.Sent.Count);
+                Assert.AreEqual("Daily Report Summary - Page 1", notifier.Sent[0].Embed.Title);
+                Assert.AreEqual("Episode 7 Act 3 Report Summary - Page 1", notifier.Sent[1].Embed.Title);
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(actId);
+                DevToolsExtension.DeleteMatchEverywhere(dayId);
+                CleanUser();
+            }
+        }
+
         [TestMethod]
         public async Task DailyReport_OnActEndDate_PostsActReport()
         {
