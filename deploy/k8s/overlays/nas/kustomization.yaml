@@ -8,5 +8,6 @@ patches:
       name: bot-data-pv
     patch: |-
       - op: replace
-        path: /spec/hostPath/path
-        value: <nas-data-dir>
+        path: /spec/hostPath/type
+        # Fail if the bind-mounted NAS directory is missing rather than creating an empty DB.
+        value: Directory

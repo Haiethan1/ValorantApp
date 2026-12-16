@@ -27,7 +27,7 @@ if k3d cluster get "$CLUSTER_NAME" >/dev/null 2>&1; then
   k3d kubeconfig merge "$CLUSTER_NAME" --kubeconfig-switch-context >/dev/null
 else
   echo "Creating k3d cluster '${CLUSTER_NAME}'..."
-  k3d cluster create --config deploy/k3d/cluster.yaml
+  k3d cluster create "$CLUSTER_NAME" --config deploy/k3d/cluster.yaml
 fi
 
 echo "Building dev image..."

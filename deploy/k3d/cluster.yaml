@@ -2,8 +2,7 @@
 # k3d sets Docker restart=unless-stopped on node containers by default so the cluster survives Docker restarts.
 apiVersion: k3d.io/v1alpha5
 kind: Simple
-metadata:
-  name: shamebot-dev
+# Cluster name is passed on the CLI (shamebot-dev in rehearse.sh, shamebot in create-nas.sh).
 servers: 1
 agents: 0
 # Pinned: k3s 1.35 refuses to run on cgroup v1 (Docker Desktop on the dev PC is cgroup v1; the NAS is v2). 1.33 runs on both.

@@ -10,6 +10,6 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: manual
   hostPath:
-    # SQLite must live on a local disk, never SMB/NFS. Overlays set the host path.
+    # Fixed node path; on the NAS create-nas.sh bind-mounts the host folder here.
     path: /var/lib/shamebot/data
     type: DirectoryOrCreate

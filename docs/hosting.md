@@ -116,7 +116,7 @@ report the NAS itself being down.
 **Update:** re-copy the folder, then `sudo docker compose up -d && sudo docker compose restart`.
 
 ## Kubernetes (k3d)
-Kustomize manifests live in [`deploy/k8s/`](../deploy/k8s/README.md) and the k3d cluster config/scripts in [`deploy/k3d/`](../deploy/k3d/). Only one bot instance may run at a time.
+Kustomize manifests live in [`deploy/k8s/`](../deploy/k8s/README.md) and the k3d cluster config/scripts in [`deploy/k3d/`](../deploy/k3d/). Only one bot instance may run at a time. Health probes (`/healthz` on port `8081`) require PR #264 merged into the bot image first.
 
 **Dev rehearsal (Windows PC, Git Bash):**
 Copy `deploy/k8s/valorantapp-secrets.env.example` to a git-ignored `valorantapp-secrets.env` with dev credentials, then run:
@@ -126,18 +126,21 @@ Copy `deploy/k8s/valorantapp-secrets.env.example` to a git-ignored `valorantapp-
 ```
 
 **NAS setup / apply (UGOS):**
-UGOS needs `br_netfilter` loaded before creating the k3d cluster; set `<nas-data-dir>` in `deploy/k8s/overlays/nas/kustomization.yaml` locally before applying.
+Step 0: stop and remove the Docker Compose bot in `<nas-app-dir>` and verify no bot container is running (two bots double-post). UGOS also needs `br_netfilter` loaded before creating the k3d cluster; `create-nas.sh` bind-mounts `<nas-data-dir>` and `<nas-backup-dir>` into `/var/lib/shamebot/{data,backups}` on the k3d node.
 ```bash
+sudo docker compose down
+sudo docker ps --filter name=valorantapp
 sudo modprobe br_netfilter
-k3d cluster create --config deploy/k3d/cluster.yaml
-kubectl create namespace shamebot
-kubectl -n shamebot create secret generic valorantapp-secrets --from-env-file=valorantapp-secrets.env
+./deploy/k3d/create-nas.sh <nas-data-dir> <nas-backup-dir>
+kubectl create namespace shamebot --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n shamebot create secret generic valorantapp-secrets --from-env-file=valorantapp-secrets.env --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -k deploy/k8s/overlays/nas
 kubectl -n shamebot rollout status deployment/bot
 kubectl -n shamebot logs -f deployment/bot
 ```
 
 **Rollback (scale to 0 before starting Docker Compose):**
+Note that re-running `kubectl apply -k` resets `replicas` back to `1`.
 ```bash
 kubectl -n shamebot scale deployment/bot --replicas=0
 ```
