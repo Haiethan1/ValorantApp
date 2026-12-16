@@ -14,6 +14,19 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/imagePullPolicy
         value: Never
+      # The k3d node's hostPath dir is created root-owned, and the pod runs as the NAS user: hand it over first.
+      # Dev only. On the NAS the data folder is already owned by that user.
+      - op: add
+        path: /spec/template/spec/initContainers
+        value:
+          - name: own-data
+            image: busybox:1.36
+            command: ["sh", "-c", "chown -R 999:10 /data"]
+            securityContext:
+              runAsUser: 0
+            volumeMounts:
+              - name: data
+                mountPath: /data
   - target:
       kind: ConfigMap
       name: bot-config
