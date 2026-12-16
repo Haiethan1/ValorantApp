@@ -123,6 +123,8 @@ grafana:
     userKey: admin-user
     passwordKey: admin-password
   grafana.ini:
+    plugins:
+      preinstall_disabled: true
     analytics:
       reporting_enabled: false
   sidecar:
@@ -134,7 +136,7 @@ grafana:
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
-    limits:
-      cpu: 200m
       memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 768Mi
