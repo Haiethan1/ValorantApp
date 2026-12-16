@@ -6,6 +6,7 @@ namespace ValorantApp.Database.Tables
     {
         public const string KindMatchRecap = "match_recap";
         public const string KindRankChange = "rank_change";
+        public const string KindDailyReport = "daily_report";
 
         public const string StatusPending = "pending";
         public const string StatusSending = "sending";

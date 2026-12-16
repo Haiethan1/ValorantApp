@@ -38,7 +38,7 @@
   `sent` rows older than 30 days once at startup and at most once per day thereafter.
 - **Poll watchdog.** A separate thread. If no poll tick has finished in 10 minutes it logs an error and exits with
   code 1, so systemd restarts the bot (not under a debugger).
-- **Daily timer.** Fires at 11:00 UTC (`GenericUtils/TimerUtils.cs`). Posts daily reports and
+- **Daily timer.** Fires at 11:00 UTC (`GenericUtils/TimerUtils.cs`). Posts daily reports (queued as `daily_report` outbox rows when the outbox is enabled) and
   updates the bot's activity status (matches found and server count; no longer shows 'Events Processed').
   Heatmap event capture and the 90-day purge were removed with the SQL Server code (#195).
 

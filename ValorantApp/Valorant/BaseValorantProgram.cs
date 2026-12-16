@@ -944,6 +944,7 @@ namespace ValorantApp.Valorant
             }
 
             await UpdateDiscordBotConfig();
+            // With the outbox on this means "queued"; delivery shows in the outbox gauges.
             Interlocked.Exchange(ref _dailyLastSuccessUnix, _timeProvider.GetUtcNow().ToUnixTimeSeconds());
         }
 
@@ -957,7 +958,7 @@ namespace ValorantApp.Valorant
 
             Dictionary<string, (int, EmbedFieldBuilder)> embedFieldBuildersPuuid = SetupReport(startDateUTC, endDateUTC);
 
-            await SendReport("Daily Report Summary", "Let's see who played today..", embedFieldBuildersPuuid);
+            await SendReport("Daily Report Summary", "Let's see who played today..", embedFieldBuildersPuuid, $"{endDateUTC:yyyy-MM-dd}:daily");
         }
 
         private async Task SendEpisodeActInfoReport(EpisodeActInfos episodeActInfos)
@@ -966,7 +967,7 @@ namespace ValorantApp.Valorant
 
             Dictionary<string, (int, EmbedFieldBuilder)> embedFieldBuildersPuuid = SetupReport(episodeActInfos.StartDate, episodeActInfos.EndDate);
 
-            await SendReport($"{episodeActInfos} Report Summary", "Congratulations on another Episode/Act finished!\nGood luck on the next split!", embedFieldBuildersPuuid);
+            await SendReport($"{episodeActInfos} Report Summary", "Congratulations on another Episode/Act finished!\nGood luck on the next split!", embedFieldBuildersPuuid, $"{episodeActInfos.EndDate:yyyy-MM-dd}:act");
         }
 
         /// <summary>
@@ -1088,7 +1089,7 @@ namespace ValorantApp.Valorant
         /// Embeds cap at 25 fields. If there are more than 20, create a new embed (or page with pagination)
         /// TODO: Add pagination here
         /// </summary>
-        private async Task SendReport(string title, string description, Dictionary<string, (int, EmbedFieldBuilder)> embedFieldBuildersPuuid)
+        private async Task SendReport(string title, string description, Dictionary<string, (int, EmbedFieldBuilder)> embedFieldBuildersPuuid, string reportKey)
         {
             HashSet<ulong> channelsToSend = [];
             embedFieldBuildersPuuid.Keys.ToList().ForEach(x => channelsToSend.UnionWith(GetValorantUser(x)?.ChannelIds ?? Enumerable.Empty<ulong>()));
@@ -1103,7 +1104,14 @@ namespace ValorantApp.Valorant
                     .Select(x => x.Value.Item2)
                     .ToList();
 
-                    foreach (EmbedBuilder page in BuildReportPages(title, description, fieldByChannels))
+                    List<EmbedBuilder> pages = BuildReportPages(title, description, fieldByChannels);
+                    if (_outboxEnabled)
+                    {
+                        EnqueueReportPages(pages, channelId, reportKey);
+                        continue;
+                    }
+
+                    foreach (EmbedBuilder page in pages)
                     {
                         await _notifier.SendEmbedAsync(channelId, null, page);
                     }
@@ -1114,6 +1122,25 @@ namespace ValorantApp.Valorant
                     Logger.LogError(ex, $"Daily report error for channel {channelId}: {ex.Message}");
                 }
             }
+        }
+
+        // dedupe_key is per report day, type, channel and page, so a doubled run cannot double-post.
+        // shortcut: a page in retry backoff can post after later pages, and a same-day rerun that grew a page posts just that page;
+        // key and order the pages together if reports ever run long (over 20 players in a channel).
+        private void EnqueueReportPages(List<EmbedBuilder> pages, ulong channelId, string reportKey)
+        {
+            string nowIso = OutboxExtension.FormatUtc(NowUtc);
+            OutboxExtension.InsertRows(pages.Select((page, i) => new Outbox(
+                kind: Outbox.KindDailyReport,
+                target_channel_id: channelId,
+                payload_json: OutboxEmbedPayload.FromEmbedBuilder(null, page).ToJson(),
+                dedupe_key: $"{Outbox.KindDailyReport}:{reportKey}:{channelId}:p{i + 1}",
+                status: Outbox.StatusPending,
+                attempts: 0,
+                next_attempt_at: nowIso,
+                last_error: null,
+                created_at: nowIso,
+                sent_at: null)));
         }
 
         /// <summary>
