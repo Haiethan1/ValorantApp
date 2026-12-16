@@ -17,9 +17,9 @@ spec:
           restartPolicy: OnFailure
           securityContext:
             runAsNonRoot: true
-            runAsUser: 1000
-            runAsGroup: 1000
-            fsGroup: 1000
+            runAsUser: 999
+            runAsGroup: 10
+            fsGroup: 10
             seccompProfile:
               type: RuntimeDefault
           initContainers:

@@ -71,9 +71,9 @@ spec:
       restartPolicy: OnFailure
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        fsGroup: 1000
+        runAsUser: 999
+        runAsGroup: 10
+        fsGroup: 10
       containers:
         - name: sqlite-backup
           image: keinos/sqlite3:3.55.0
@@ -109,12 +109,12 @@ spec:
 2. **Reach `bot-data-pvc` and `bot-backups-pvc`** using either:
    - **Option A (bind-mounted NAS folders):** work directly in `<data-dir>` and `<backup-dir>` passed to `deploy/k3d/create-nas.sh <data-dir> <backup-dir>`.
    - **Option B (`kubectl exec` into a temporary helper pod):** start a short-lived pod mounting both `bot-data-pvc` at `/data` and `bot-backups-pvc` at `/backups` (with `securityContext` matching the bot's UID/GID), then `kubectl -n shamebot exec -it <helper-pod> -- sh`.
-3. **Verify the backup**, preserve the current DB, **copy** the backup over `myDatabase.db`, and **fix ownership** (`chown <uid>:<gid>` matching the bot pod's `runAsUser`/`runAsGroup`):
+3. **Verify the backup**, preserve the current DB, **copy** the backup over `myDatabase.db`, removing any leftover rollback journal (a stale `myDatabase.db-journal` would be replayed into the restored file). Copying over the existing file keeps its owner, so no `chown` is needed:
    ```bash
    sqlite3 /backups/myDatabase-YYYY-MM-DD.db "PRAGMA integrity_check;"
    cp /data/myDatabase.db /data/myDatabase.db.pre-restore
+   rm -f /data/myDatabase.db-journal
    cp /backups/myDatabase-YYYY-MM-DD.db /data/myDatabase.db
-   chown <uid>:<gid> /data/myDatabase.db
    ```
    (Delete the temporary helper pod if you used Option B.)
 4. **Scale the bot back up** and verify logs:

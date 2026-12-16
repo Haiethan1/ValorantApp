@@ -12,6 +12,8 @@ spec:
   hostPath:
     # Fixed node path; deploy/k3d/create-nas.sh <data-dir> <backup-dir> bind-mounts the NAS backup folder here.
     path: /var/lib/shamebot/backups
+    # DirectoryOrCreate so the dev rehearsal works; on the NAS the folder comes from create-nas.sh (<backup-dir>). If that mount is missing,
+    # backups would land inside the k3d node and be lost with the cluster: check the folder has files after the first run.
     type: DirectoryOrCreate
 ---
 apiVersion: v1
