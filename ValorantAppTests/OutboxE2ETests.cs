@@ -405,8 +405,6 @@ namespace ValorantAppTests
         {
             string originalSqlite = DbSettings.Sqlite;
             string restartDbPath = Path.Combine(Path.GetTempPath(), $"valorantapp-outbox-restart-{Guid.NewGuid():N}.db");
-            DbSettings.Sqlite = $"Data Source={restartDbPath}";
-            Assert.IsTrue(ITable.CreateTables(DbSettings.Sqlite));
 
             DateTime t0 = new(2026, 11, 23, 12, 0, 0, DateTimeKind.Utc);
             var clock1 = new FixedTimeProvider(new DateTimeOffset(t0));
@@ -416,6 +414,9 @@ namespace ValorantAppTests
 
             try
             {
+                DbSettings.Sqlite = $"Data Source={restartDbPath}";
+                Assert.IsTrue(ITable.CreateTables(DbSettings.Sqlite));
+
                 ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
 
@@ -432,6 +433,20 @@ namespace ValorantAppTests
                     Assert.AreEqual(1, notifier1.Sent.Count);
                 }
 
+                List<Outbox> afterFirstDispatch = OutboxExtension.GetAllRows();
+                Assert.AreEqual(1, afterFirstDispatch.Count);
+                Assert.AreEqual(Outbox.StatusSent, afterFirstDispatch[0].Status, "Process 1 must mark match 1 outbox row as sent");
+
+                // Delete ONLY MatchStats for this user so the restarted poller re-processes the match and hits outbox ON CONFLICT(dedupe_key).
+                using (var conn = new SqliteConnection(DbSettings.Sqlite))
+                {
+                    conn.Open();
+                    using var cmd = new SqliteCommand("DELETE FROM MatchStats WHERE match_id = @matchId AND val_puuid = @puuid;", conn);
+                    cmd.Parameters.AddWithValue("@matchId", matchId);
+                    cmd.Parameters.AddWithValue("@puuid", EthanPuuid);
+                    Assert.AreEqual(1, cmd.ExecuteNonQuery());
+                }
+
                 // Simulated restart: new program/dispatcher instance on the same SQLite file
                 var notifier2 = new RecordingNotifier();
                 var factoryMock2 = new Mock<IHttpClientFactory>();
@@ -443,7 +458,9 @@ namespace ValorantAppTests
                     await program2.RunPollTickAsync();
                     Assert.AreEqual(0, await program2.RunOutboxDispatchAsync());
                     Assert.AreEqual(0, notifier2.Sent.Count, "Restarted process must not re-post an already sent match");
-                    Assert.AreEqual(1, OutboxExtension.GetAllRows().Count, "No second outbox row should exist after restart");
+                    List<Outbox> afterRestart = OutboxExtension.GetAllRows();
+                    Assert.AreEqual(1, afterRestart.Count, "Dedupe must prevent a second outbox row after restart");
+                    Assert.AreEqual(afterFirstDispatch[0].Dedupe_key, afterRestart[0].Dedupe_key);
                 }
 
                 // (b) Queue a second match, claim it (simulating a crash mid-send before MarkSent), then restart after lease timeout
@@ -468,7 +485,7 @@ namespace ValorantAppTests
 
                 // Restart after the 5-minute lease expires; delivery is at-least-once (if the crash happened after Discord
                 // accepted the message, one duplicate is possible), so we only assert the reclaim sends and ends 'sent'.
-                var clockAfterLease = new FixedTimeProvider(new DateTimeOffset(t0.Add(OutboxDispatcher.DefaultLeaseTimeout)));
+                var clockAfterLease = new FixedTimeProvider(new DateTimeOffset(t0.Add(OutboxDispatcher.DefaultLeaseTimeout).AddSeconds(1)));
                 var notifier4 = new RecordingNotifier();
                 using (var program4 = new BaseValorantProgram(notifier4, factoryMock3.Object, NullLogger<BaseValorantProgram>.Instance, clockAfterLease, outboxEnabled: true))
                 {
@@ -484,7 +501,8 @@ namespace ValorantAppTests
             {
                 DbSettings.Sqlite = originalSqlite;
                 SqliteConnection.ClearAllPools();
-                try { if (File.Exists(restartDbPath)) File.Delete(restartDbPath); } catch (IOException) { }
+                try { if (File.Exists(restartDbPath)) File.Delete(restartDbPath); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
         }
     }
