@@ -17,6 +17,7 @@ namespace ValorantApp.DiscordBot
         public const int DefaultMaxAttempts = 8;
         public static readonly TimeSpan DefaultLeaseTimeout = TimeSpan.FromMinutes(5);
         public static readonly TimeSpan DefaultRetention = TimeSpan.FromDays(30);
+        public static readonly TimeSpan DeadRetention = TimeSpan.FromDays(90);
         private static readonly TimeSpan PruneInterval = TimeSpan.FromDays(1);
         private static readonly TimeSpan BaseRetryDelay = TimeSpan.FromSeconds(15);
         private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromHours(1);
@@ -163,6 +164,12 @@ namespace ValorantApp.DiscordBot
                 if (pruned > 0)
                 {
                     _logger.LogInformation($"Outbox pruned {pruned} sent row(s) older than {DefaultRetention.TotalDays:0} days.");
+                }
+
+                int prunedDead = OutboxExtension.PruneDead(now, DeadRetention);
+                if (prunedDead > 0)
+                {
+                    _logger.LogWarning($"Outbox pruned {prunedDead} dead row(s) older than {DeadRetention.TotalDays:0} days.");
                 }
             }
             catch (Exception ex)

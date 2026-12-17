@@ -124,13 +124,19 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void OutboxEnabled_DefaultsToFalse_AndParsesBool()
+        public void OutboxEnabled_DefaultsToTrue_ExplicitFalseTurnsItOff_InvalidIsFalse()
         {
             AppConfig defaultConfig = AppConfig.From(Config((AppConfig.BotTokenKey, "a"), (AppConfig.HenrikKeyKey, "b")), production: false, testMode: false);
-            Assert.IsFalse(defaultConfig.OutboxEnabled);
+            Assert.IsTrue(defaultConfig.OutboxEnabled, "#300: on by default when the key is absent");
+
+            AppConfig testModeConfig = AppConfig.From(Config(), production: false, testMode: true);
+            Assert.IsFalse(testModeConfig.OutboxEnabled, "test mode (replay, out-of-process E2E) posts directly unless the key says otherwise");
 
             AppConfig enabledConfig = AppConfig.From(Config((AppConfig.BotTokenKey, "a"), (AppConfig.HenrikKeyKey, "b"), (AppConfig.OutboxEnabledKey, "true")), production: false, testMode: false);
             Assert.IsTrue(enabledConfig.OutboxEnabled);
+
+            AppConfig disabledConfig = AppConfig.From(Config((AppConfig.BotTokenKey, "a"), (AppConfig.HenrikKeyKey, "b"), (AppConfig.OutboxEnabledKey, "false")), production: false, testMode: false);
+            Assert.IsFalse(disabledConfig.OutboxEnabled);
 
             AppConfig invalidConfig = AppConfig.From(Config((AppConfig.BotTokenKey, "a"), (AppConfig.HenrikKeyKey, "b"), (AppConfig.OutboxEnabledKey, "not-a-bool")), production: false, testMode: false);
             Assert.IsFalse(invalidConfig.OutboxEnabled);

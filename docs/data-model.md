@@ -29,7 +29,7 @@ runs on SQLite only.
 | Player x/y at each event (heatmap) | (script exists, unused) | `lu_player_locations` | (removed #195) | (removed #195) |
 | Query retry log | `QueryLog`? | `lu_query_log` | n/a | (removed #195) |
 
-Sent `outbox` rows are retained for 30 days and pruned daily (`OutboxExtension.PruneSent`); `pending`, `sending`, and `dead` rows are kept.
+Sent `outbox` rows are retained for 30 days (`OutboxExtension.PruneSent`) and `dead` rows for 90 days (`PruneDead`, by `created_at`), both pruned daily; `pending` and `sending` rows are kept (they are retried or turn `dead`).
 
 Whether the Nov-2024 SQLite heatmap tables were ever applied on the Pi is unconfirmed. Verify against
 a copy of the prod DB before relying on them.

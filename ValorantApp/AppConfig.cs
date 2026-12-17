@@ -35,7 +35,7 @@ namespace ValorantApp
         /// <summary>Port for the Prometheus /metrics endpoint. Null (unset, not a number or outside 1-65535) is off.</summary>
         public int? MetricsPort { get; init; }
 
-        /// <summary>When true, poll recaps and rank changes are queued in the SQLite outbox and sent by the dispatcher.</summary>
+        /// <summary>When true (the default when the key is absent, #300, except in test mode: replay and the out-of-process E2E tests exit before the dispatcher sends, so they keep posting directly), poll recaps and rank changes are queued in the SQLite outbox and sent by the dispatcher. Outbox:Enabled=false posts directly. An unparsable value is false.</summary>
         public bool OutboxEnabled { get; init; }
 
         /// <summary>Port for the /healthz liveness endpoint (#257). Null (unset or invalid) is off.</summary>
@@ -89,7 +89,7 @@ namespace ValorantApp
                 HenrikApiKey = Get(HenrikKeyKey),
                 Sqlite = Get(SqliteKey) ?? DefaultSqlite,
                 MetricsPort = int.TryParse(Get(MetricsPortKey), out int port) && port is > 0 and <= 65535 ? port : null,
-                OutboxEnabled = bool.TryParse(Get(OutboxEnabledKey), out bool outboxEnabled) && outboxEnabled,
+                OutboxEnabled = Get(OutboxEnabledKey) is null ? !testMode : (bool.TryParse(Get(OutboxEnabledKey), out bool outboxEnabled) && outboxEnabled),
                 HealthPort = int.TryParse(Get(HealthPortKey), out int healthPort) && healthPort is > 0 and <= 65535 ? healthPort : null,
             };
 
