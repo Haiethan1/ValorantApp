@@ -30,7 +30,7 @@ Background and commands: `docs/hosting.md` ("Production on the NAS").
    - Migrations (bot already at 0): `scp -O` `data/myDatabase.db` to the PC (keep a copy), apply the scripts in filename order with `sqlite3`, copy it back over the same file, `rm -f` any leftover `data/myDatabase.db-journal`, check it is still owned `999:10`.
    - Env vars: update `<nas-app-dir>/valorantapp.env`, then `kubectl -n shamebot create secret generic valorantapp-secrets --from-env-file=<nas-app-dir>/valorantapp.env --dry-run=client -o yaml | kubectl apply -f -`.
    - Changed files under `deploy/` or `tools/digest/`: copy them first, as below. The NAS has no clone.
-     PC (Git Bash or `cmd`, not PowerShell, which corrupts binary pipes): `git -c core.autocrlf=false archive <released-sha> deploy tools/digest | ssh <nas-ssh> 'cd <nas-app-dir> && tar -xf -'`.
+     PC (Git Bash only: `cmd` splits the single-quoted command and PowerShell corrupts binary pipes): `git -c core.autocrlf=false -c core.eol=lf archive <released-sha> deploy tools/digest | ssh <nas-ssh> 'cd <nas-app-dir> && tar -xf -'`.
      Don't copy folders with `scp -O` and a `C:\...` path: it creates a remote folder named after the whole path and reports success.
    - **Check the copy before any `build` or `apply`.** For one or two files the batch changed, run `MSYS_NO_PATHCONV=1 git cat-file blob <released-sha>:<path> | sha256sum` yourself, have the user run `sha256sum <path>` in `<nas-app-dir>`, and compare.
    - Manifest changes: `kubectl apply -k deploy/k8s/overlays/nas`. The overlay doesn't include `deploy/k8s/cronjobs/*` or `deploy/k8s/monitoring`: `apply -k` each one that changed (monitoring only once `kube-prometheus-stack` is installed, see its README).
