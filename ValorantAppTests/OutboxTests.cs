@@ -317,6 +317,45 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public void PruneDead_DeletesOnlyOldDeadRows_AndKeepsEverythingElse()
+        {
+            DateTime now = new(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+            string oldIso = OutboxExtension.FormatUtc(now.AddDays(-91));
+            string recentIso = OutboxExtension.FormatUtc(now.AddDays(-89));
+            string json = OutboxEmbedPayload.FromEmbedBuilder("<@1>", new EmbedBuilder().WithTitle("T")).ToJson();
+
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "old-dead", Outbox.StatusDead, 8, oldIso, "err", oldIso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "recent-dead", Outbox.StatusDead, 8, recentIso, "err", recentIso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "old-sent", Outbox.StatusSent, 1, oldIso, null, oldIso, oldIso)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "old-pending", Outbox.StatusPending, 0, oldIso, null, oldIso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "old-sending", Outbox.StatusSending, 1, oldIso, null, oldIso, null)));
+
+            int deleted = OutboxExtension.PruneDead(now, TimeSpan.FromDays(90));
+
+            Assert.AreEqual(1, deleted);
+            Assert.IsNull(OutboxExtension.GetByDedupeKey("old-dead"));
+            Assert.IsNotNull(OutboxExtension.GetByDedupeKey("recent-dead"));
+            Assert.IsNotNull(OutboxExtension.GetByDedupeKey("old-sent"));
+            Assert.IsNotNull(OutboxExtension.GetByDedupeKey("old-pending"));
+            Assert.IsNotNull(OutboxExtension.GetByDedupeKey("old-sending"));
+        }
+
+        [TestMethod]
+        public async Task DispatchDueAsync_PrunesOldDeadRows()
+        {
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            string oldIso = OutboxExtension.FormatUtc(now.AddDays(-91));
+            string json = OutboxEmbedPayload.FromEmbedBuilder("<@1>", new EmbedBuilder().WithTitle("T")).ToJson();
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, json, "dead-old", Outbox.StatusDead, 8, oldIso, "err", oldIso, null)));
+
+            var dispatcher = new OutboxDispatcher(new RecordingNotifier(), NullLogger.Instance, clock);
+            await dispatcher.DispatchDueAsync();
+
+            Assert.IsNull(OutboxExtension.GetByDedupeKey("dead-old"), "Dead rows older than the retention are pruned by the daily prune");
+        }
+
+        [TestMethod]
         public async Task DispatchDueAsync_PrunesAtMostOncePerDay()
         {
             var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));

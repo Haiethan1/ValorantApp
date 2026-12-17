@@ -29,13 +29,13 @@
   updates `last_polled_at` and `next_poll_at` (strictly increasing per user, in poll order, so the order is FIFO
   across restarts) after polling, fetches each user's latest match from HenrikDev, skips already-stored matches,
   writes `Matches`/`MatchStats` to SQLite, then either posts a recap embed (and rank promotions/demotions)
-  directly (`Outbox:Enabled = false`, default) or enqueues `match_recap` / `rank_change` rows into the
-  SQLite `outbox` table (`Outbox:Enabled = true` / `VALORANTAPP_Outbox__Enabled=true`).
+  directly (`Outbox:Enabled = false`) or, by default, enqueues `match_recap` / `rank_change` rows into the
+  SQLite `outbox` table (`Outbox:Enabled`, default `true` since #300; set `VALORANTAPP_Outbox__Enabled=false` to post directly).
 - **Outbox dispatcher timer (`DiscordBot/OutboxDispatcher.cs`).** When `Outbox:Enabled` is `true`, polls
   the `outbox` table every 5 s, claims due `pending` rows (or reclaims `sending` rows past the 5-minute lease
   timeout for at-least-once delivery), sends via `IDiscordNotifier`, and retries transient failures with
   exponential backoff (marking `dead` after 8 attempts or on non-retryable Discord errors). It also prunes
-  `sent` rows older than 30 days once at startup and at most once per day thereafter.
+  `sent` rows older than 30 days and `dead` rows older than 90 days once at startup and at most once per day thereafter.
 - **Poll watchdog.** A separate thread. If no poll tick has finished in 10 minutes it logs an error and exits with
   code 1, so systemd restarts the bot (not under a debugger).
 - **Daily timer.** Fires at 11:00 UTC (`GenericUtils/TimerUtils.cs`). Posts daily reports, plus the act summary on an act's last day (queued as `daily_report` outbox rows when the outbox is enabled) and
