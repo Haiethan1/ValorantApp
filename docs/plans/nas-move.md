@@ -37,7 +37,7 @@ The NAS follows `latest` (owner decision, 2026-12-14): `docker compose pull && d
 Roll back a release: pin the previous SHA with `VALORANTAPP_TAG` in `.env`.
 
 Back to the Pi:
-`docker compose down` on the NAS, copy `data/myDatabase.db` **back to the Pi** (the old copy would re-post every match played
+Stop whichever NAS bot is running (k3d: `kubectl -n shamebot scale deployment/bot --replicas=0` and wait for the pod to go; Compose: `docker compose down`), copy `data/myDatabase.db` **back to the Pi** (the old copy would re-post every match played
 since), then `sudo systemctl enable --now valorantapp`.
 
 ## After it has run clean

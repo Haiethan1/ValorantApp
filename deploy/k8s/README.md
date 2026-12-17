@@ -19,9 +19,10 @@ Run the full local k3d rehearsal (bot, `kube-prometheus-stack` with a dummy Aler
 Requires `helm`, `kubectl`, `k3d`, `docker`, and `python` on `PATH` (on Windows, install Helm with `winget install Helm.Helm`). Stop the cluster when done (`k3d cluster stop shamebot-dev`) so it does not double-post with another dev instance.
 
 ## Apply (NAS cutover)
-The NAS has no repo clone; keep Docker Compose running until k3d, secrets, and the image are ready. `create-nas.sh` also bind-mounts `<nas-backup-dir>` to `/var/lib/shamebot/backups` for the backup CronJob (PR #268).
+> **Status:** Cutover completed **2026-12-16** (k3d cluster `shamebot`, namespace `shamebot`, `kubectl` 1.38 against k3s 1.33). Kept below as the setup record.
 
-0. **Prerequisite:** PR #264 (`/healthz`) must be merged and released to `main` so `ghcr.io/haiethan1/valorantapp:latest` contains `/healthz` (otherwise the liveness probe restarts the prod pod in a loop). Check the release notes or `main` commit history for PR #264.
+The NAS has no repo clone; `create-nas.sh` also bind-mounts `<nas-backup-dir>` to `/var/lib/shamebot/backups` for the backup CronJob (PR #268).
+
 1. **PC:** copy `deploy/` to the NAS (`scp -O` is required on UGOS):
    ```bash
    scp -O -r deploy <nas-ssh>:<nas-app-dir>/
@@ -75,8 +76,9 @@ The NAS has no repo clone; keep Docker Compose running until k3d, secrets, and t
 
 ## Rollback
 Only one bot instance may run at a time (two Discord gateway clients double-post).
+`<nas-app-dir>/data` is the same bind-mounted directory owned `999:10` that Compose used, so rollback needs no DB copy.
 To stop the Kubernetes pod and return to Docker Compose:
 ```bash
 kubectl -n shamebot scale deployment/bot --replicas=0
 ```
-Wait for the pod to terminate (`kubectl -n shamebot get pods`), then `cd <nas-app-dir>` and start Docker Compose (`docker compose up -d`). Note that re-running `kubectl apply -k` resets `replicas` back to `1`.
+Wait for the pod to terminate (`kubectl -n shamebot get pods`), then `cd <nas-app-dir>`, set `VALORANTAPP_TAG=<known-good SHA>` in `.env` (the local `:latest` may be old) and start Docker Compose (`docker compose pull && docker compose up -d`). This fallback is untested on the NAS. Note that re-running `kubectl apply -k` resets `replicas` back to `1`.
