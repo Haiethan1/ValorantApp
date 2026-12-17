@@ -28,17 +28,30 @@ kubectl apply -k deploy/k8s/monitoring
 
 ## Access Grafana
 
-`https://<nas-host>:3003` from the home network, as `admin` with `<grafana-admin-password>`. The certificate is self-signed, so each browser warns once.
-Every device on the network can reach the login page: use a strong password and never forward this port on the router.
+`https://<nas-lan-ip>:3003` from the home network, as `admin` with `<grafana-admin-password>`. The certificate is self-signed, so so browsers warn about it.
+The port listens on every IPv4 interface of the NAS, VPN interfaces included, and Docker-published ports skip the host firewall. Anyone who reaches the NAS reaches the login page: use a strong password and never forward this port on the router.
 
-### Certificate (once, before `helm install` or `upgrade`)
+### Certificate (once, before `helm install` or `helm upgrade`)
 
 On the NAS, one command per line:
 
 ```bash
-openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=shamebot-grafana" -keyout tls.key -out tls.crt
+cd "$(mktemp -d)"
+openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=shamebot-grafana" -addext "subjectAltName=IP:<nas-lan-ip>" -keyout tls.key -out tls.crt
 kubectl -n monitoring create secret tls grafana-tls --cert=tls.crt --key=tls.key
 rm tls.key tls.crt
+cd -
+```
+
+### Upgrade an existing install
+
+Create the certificate secret first: without it the new Grafana pod never starts. Keep the chart version that is already installed (the `CHART` column of the first command), from `<nas-app-dir>`:
+
+```bash
+helm list -n monitoring
+helm repo update
+helm upgrade kube-prometheus-stack prometheus-community/kube-prometheus-stack -n monitoring --version <installed-chart-version> -f deploy/k8s/monitoring/values.yaml
+kubectl -n monitoring rollout status deploy/kube-prometheus-stack-grafana
 ```
 
 ### Publish the port (once, on a cluster created before this)
@@ -46,11 +59,11 @@ rm tls.key tls.crt
 `create-nas.sh` does this for new clusters. It restarts the cluster's load balancer, so `kubectl` is unavailable for a moment:
 
 ```bash
-sudo "$(command -v k3d)" cluster edit shamebot --port-add "3003:30300@loadbalancer"
+sudo "$(command -v k3d)" cluster edit shamebot --port-add "0.0.0.0:3003:30300@loadbalancer"
 ```
 
 The bot keeps running during this. If it sits at `Starting new node` for more than a few minutes, stop it (Ctrl+C) and put the old load balancer back.
-`sudo docker ps -a --filter name=serverlb` shows it, renamed with a random suffix:
+Run these only if `sudo docker ps -a --filter name=serverlb` shows a container named `k3d-shamebot-serverlb-<suffix>` (the old one). Without it, removing the load balancer would leave nothing to restore:
 
 ```bash
 sudo docker rm -f k3d-shamebot-serverlb

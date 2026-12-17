@@ -151,6 +151,8 @@ grafana:
       protocol: https
       cert_file: /etc/grafana/tls/tls.crt
       cert_key: /etc/grafana/tls/tls.key
+    security:
+      cookie_secure: true
     plugins:
       preinstall_disabled: true
     analytics:
