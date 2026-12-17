@@ -39,6 +39,12 @@ Background and commands: `docs/hosting.md` ("Production on the NAS").
 6. Confirm `prod`, Discord connected, commands registered, a `Poll tick finished` line with players polled, no errors.
 7. Report the released SHA and where the backup is.
 
+## Daily report CronJob
+It runs `:latest` against the live database, separately from the bot.
+- **Install** (first time, or after it changes) only once the new image is published: `kubectl apply -k deploy/k8s/cronjobs/daily-report`.
+- **Whenever you stop the bot** (migration, restore, rollback, Compose fallback), suspend it too: `kubectl -n shamebot patch cronjob daily-report -p '{"spec":{"suspend":true}}'`. Resume when the bot is back on the current release: `kubectl -n shamebot patch cronjob daily-report -p '{"spec":{"suspend":false}}'`.
+- Before `main` is reverted to a release without this job, suspend it: that image ignores `daily-report` and would start a second full bot.
+
 ## Rollback
 - **If a migration ran:** scale to 0, set the old image, restore the `-predeploy` backup (steps 1-3 of the restore procedure in `deploy/k8s/cronjobs/backup/README.md`), then scale to 1. Matches played since the backup get posted again.
 - **Code:** `kubectl -n shamebot set image deployment/bot bot=ghcr.io/haiethan1/valorantapp:<sha>`. A later `kubectl apply -k` puts `:latest` back.

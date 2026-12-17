@@ -1,0 +1,57 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: daily-report
+  namespace: shamebot
+spec:
+  schedule: "0 11 * * *"
+  timeZone: UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        spec:
+          restartPolicy: Never
+          # NAS user (UGOS ACLs deny the image's default UID 1654).
+          securityContext:
+            runAsUser: 999
+            runAsGroup: 10
+            fsGroup: 10
+          containers:
+            - name: daily-report
+              image: ghcr.io/haiethan1/valorantapp:latest
+              imagePullPolicy: Always
+              args:
+                - daily-report
+              securityContext:
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                seccompProfile:
+                  type: RuntimeDefault
+              envFrom:
+                - configMapRef:
+                    name: bot-config
+                - secretRef:
+                    name: valorantapp-secrets
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: bot-data-pvc

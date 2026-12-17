@@ -3,6 +3,7 @@ using Discord.Commands;
 using Discord.Interactions;
 using Discord.Net;
 using Discord.WebSocket;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
@@ -39,12 +40,20 @@ namespace ValorantApp
                 DbSettings.Sqlite = $"Data Source={options.SqlitePath}";
             }
 
-            ConfigureLogging();
+            bool dailyReportJob = args is ["daily-report"];
+            ConfigureLogging(toFiles: !dailyReportJob);
             // Before anything else can fail, so a crash during startup is logged too.
             LogUnhandledExceptions(new SerilogLoggerFactory().CreateLogger<ValorantApp>());
 
             // Fail fast on missing secrets, before the database is touched. Logs key names only.
             AppConfig.Load(options);
+
+            if (dailyReportJob)
+            {
+                Environment.ExitCode = RunDailyReportJob(options);
+                Log.CloseAndFlush();
+                return;
+            }
 
             // A bot that can't open its database would still log in and look healthy while tracking nobody (#226): exit instead.
             if (!ITable.CreateTables(DbSettings.Sqlite))
@@ -65,6 +74,22 @@ namespace ValorantApp
 
             program.RunBotAsync().GetAwaiter().GetResult();
         }
+
+        /// <summary>Runs the daily report once and exits: no Discord login, timers, metrics or health server (#274).</summary>
+        private static int RunDailyReportJob(AppOptions options)
+        {
+            // CreateTables or the first query would create an empty database at a wrong path and report nothing.
+            if (!DatabaseExists(DbSettings.Sqlite))
+            {
+                throw new InvalidOperationException("The SQLite database does not exist. Refusing to run the daily report job.");
+            }
+
+            using ServiceProvider serviceProvider = BuildServices(options);
+            return serviceProvider.GetRequiredService<BaseValorantProgram>().RunDailyReportJobAsync().GetAwaiter().GetResult();
+        }
+
+        internal static bool DatabaseExists(string connectionString) =>
+            File.Exists(new SqliteConnectionStringBuilder(connectionString).DataSource);
 
         private static void StartMetricsServer(int? port, ILogger<ValorantApp> logger)
         {
@@ -108,11 +133,15 @@ namespace ValorantApp
             TaskScheduler.UnobservedTaskException += (_, e) => logger.LogError(e.Exception, "Unobserved task exception.");
         }
 
-        private static void ConfigureLogging()
+        private static void ConfigureLogging(bool toFiles)
         {
-            Log.Logger = new LoggerConfiguration()
+            LoggerConfiguration config = new LoggerConfiguration()
                 // For docker logs and the journal. API logs stay in their file only.
-                .WriteTo.Conditional(x => !x.Properties.ContainsKey("ApiLog"), y => y.Console())
+                .WriteTo.Conditional(x => !x.Properties.ContainsKey("ApiLog"), y => y.Console());
+            // The daily report job runs beside the bot in the same data folder: two processes must not write one log file.
+            if (toFiles)
+            {
+                config
                 .WriteTo.Conditional(
                     x => !x.Properties.ContainsKey("ApiLog"),
                     y => y.File(
@@ -130,8 +159,10 @@ namespace ValorantApp
                         fileSizeLimitBytes: 10485760, // 10 MB
                         retainedFileCountLimit: 10 // about 18 days, to investigate stalls
                     )
-                )
-                .CreateLogger();
+                );
+            }
+
+            Log.Logger = config.CreateLogger();
         }
 
         /// <summary>
