@@ -317,6 +317,27 @@ namespace ValorantApp.Database.Extensions
             return deleted;
         }
 
+        /// <summary>Deletes 'dead' rows (gave up after the max attempts) created more than <paramref name="olderThan"/> ago, so they stay for a human to look at but not forever (#300).</summary>
+        public static int PruneDead(DateTime nowUtc, TimeSpan olderThan)
+        {
+            string cutoffIso = FormatUtc(nowUtc.ToUniversalTime() - olderThan);
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+
+            const string sql =
+                @"DELETE FROM outbox
+                WHERE status = @dead
+                  AND created_at < @cutoff;";
+
+            using SqliteCommand command = new(sql, connection);
+            command.Parameters.AddWithValue("@dead", Outbox.StatusDead);
+            command.Parameters.AddWithValue("@cutoff", cutoffIso);
+
+            int deleted = command.ExecuteNonQuery();
+            if (deleted > 0) Interlocked.Increment(ref _mutationVersion);
+            return deleted;
+        }
+
         internal static void NotifyMutated() => Interlocked.Increment(ref _mutationVersion);
     }
 }
