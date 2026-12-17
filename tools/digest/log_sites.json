@@ -126,6 +126,19 @@
     "method": "PruneIfDue"
   },
   {
+    "id": "c39f0453",
+    "level": "WRN",
+    "prefix": "Outbox pruned ",
+    "template": "Outbox pruned {*} dead row(s) older than {*} days.",
+    "literals": [
+      "Outbox pruned ",
+      " dead row(s) older than ",
+      " days."
+    ],
+    "file": "ValorantApp/DiscordBot/OutboxDispatcher.cs",
+    "method": "PruneIfDue"
+  },
+  {
     "id": "71dcdabb",
     "level": "WRN",
     "prefix": "",
