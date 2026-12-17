@@ -15,7 +15,7 @@ to paste the output, or tell them where to save the files. Work on copies, never
 |---|---|---|
 | Dev PC (Windows 11, Git Bash) | n/a | Development, builds, publish. Keeps backups in `<backup-dir>` and logs in `<logs-dir>` |
 | Raspberry Pi 4B (2 GB), headless | `<pi-host>` | Retired prod host, kept as the rollback. `valorantapp` and `valdigest.timer` are disabled |
-| UGREEN NAS (UGOS) | `<nas-host>` | **Production bot** (Docker, `<nas-app-dir>`). Also legacy SQL Server 2022 (`mcr.microsoft.com/mssql/server:2022-latest`): two standalone Docker containers (dev `<sql-dev-container>`:`<sql-dev-port>`, prod `<sql-prod-container>`:`<sql-prod-port>`), managed in the UGOS Docker UI. No compose file. Volume mappings aren't recorded. Unused since #175; SQL Server code was removed from the bot in #195 |
+| UGREEN NAS (UGOS) | `<nas-host>` | **Production bot** (k3d cluster `shamebot`, namespace `shamebot`, deployment `bot`; Compose in `<nas-app-dir>` kept as rollback). Also legacy SQL Server 2022 (`mcr.microsoft.com/mssql/server:2022-latest`): two standalone Docker containers (dev `<sql-dev-container>`:`<sql-dev-port>`, prod `<sql-prod-container>`:`<sql-prod-port>`), managed in the UGOS Docker UI. No compose file. Volume mappings aren't recorded. Unused since #175; SQL Server code was removed from the bot in #195 |
 
 ### Retired: how the bot ran on the Pi (rollback only)
 Don't start it while the NAS bot is running (they would double-post). Follow the rollback in [plans/nas-move.md](plans/nas-move.md).
@@ -73,55 +73,49 @@ Until the release containing `post.py` is on `main`, copy from `develop` (fine w
 
 Turn it off: `sudo systemctl disable --now valdigest.timer`.
 
-## Production on the NAS (Docker)
-Live since 2026-12-14 (#217). `Dockerfile` and `compose.yaml` run the bot in one container. Background and rollback to the Pi: [plans/nas-move.md](plans/nas-move.md).
-Real host, user and path are in `docs/hosting.local.md`. Only one bot may run at a time.
+## Production on the NAS (k3d)
+Live in k3d since 2026-12-16 (Docker Compose ran 2026-12-14 to 2026-12-16; #217). Runs in k3d cluster `shamebot`, namespace `shamebot`, Deployment `bot` (container `bot`), bind-mounting `<nas-app-dir>/data` (owned `999:10`) via `/var/lib/shamebot/data`. NAS `kubectl` 1.38 against k3s 1.33 works. Real host, user and path are in `docs/hosting.local.md`. Only one bot may run at a time.
 
 **What's in `<nas-app-dir>` on the NAS** (no repo clone):
 | File | What it is |
 |---|---|
-| `compose.yaml` | copied from the repo root |
-| `valorantapp.env` | `chmod 600`; the three variables in `deploy/valorantapp.env.example` |
-| `.env` | `VALORANTAPP_USER=<uid>:<gid>` of the NAS user (from `id`). UGOS ACLs deny the image's default user (1654), even on a `777` folder |
-| `data/` | database and logs; owned by that user |
+| `deploy/` | copied from the repo (`deploy/k8s/`, `deploy/k3d/`, `deploy/digest/`) |
+| `compose.yaml` | copied from the repo root (kept for Compose rollback) |
+| `valorantapp.env` | `chmod 600`; the three variables in `deploy/valorantapp.env.example` (source for Secret `valorantapp-secrets`) |
+| `.env` | `VALORANTAPP_USER=<uid>:<gid>` (e.g. `999:10`) for Compose rollback |
+| `data/` | database and logs; owned by `999:10` (UGOS ACLs deny the image's default user `1654`, even on a `777` folder) |
 
-**Set up from scratch:**
-1. NAS: `mkdir <nas-app-dir>`
-2. PC, from the repo root: `scp -O compose.yaml <nas-ssh>:<nas-app-dir>/`
-3. NAS, in `<nas-app-dir>`: `mkdir data`, `echo "VALORANTAPP_USER=$(id -u):$(id -g)" > .env`, create `valorantapp.env`, `chmod 600 valorantapp.env`,
-   `sudo docker compose pull`.
-4. To bring a database: `scp -O` it into `<nas-app-dir>`, then
-   `mv myDatabase.db data/`. Starting without it creates an empty database.
-5. `sudo docker compose up -d`
+**Day to day** (on the NAS):
+- **Update** to the latest release (each push to `main` publishes an image): `kubectl -n shamebot rollout restart deployment/bot`, then `kubectl -n shamebot rollout status deployment/bot`.
+  Nothing updates by itself. The deploy procedure is the `deploy-nas` skill.
+- **Manifest or digest changes:** re-copy `deploy/` from the PC (`scp -O -r deploy <nas-ssh>:<nas-app-dir>/`) and run `kubectl apply -k deploy/k8s/overlays/nas`. The overlay doesn't include `deploy/k8s/cronjobs/*` or `deploy/k8s/monitoring`; apply each one that changed. If `tools/digest/` or `deploy/digest/` changed, also copy `tools/digest/` and rebuild + `k3d image import` per [`deploy/k8s/cronjobs/digest/README.md`](../deploy/k8s/cronjobs/digest/README.md).
+- **Migrations** (only if the release adds `db/sqlite/` scripts): scale `deployment/bot` to 0 (`kubectl -n shamebot scale deployment/bot --replicas=0` and wait for pod termination), back up `data/myDatabase.db` (or trigger `db-backup` first), apply the scripts in filename order with `sqlite3`, then scale back to 1.
+- **Roll back (image):** `kubectl -n shamebot set image deployment/bot bot=ghcr.io/haiethan1/valorantapp:<sha>` (a later `kubectl apply -k` puts `:latest` back; until then, restarts keep the pinned SHA).
+- **Logs:** `kubectl -n shamebot logs -f deployment/bot` (also `<nas-app-dir>/data/logs.txt` and `apilogs.txt`).
+- **Stop / start:** `kubectl -n shamebot scale deployment/bot --replicas=0` / `--replicas=1`.
 
-**Day to day** (on the NAS, in `<nas-app-dir>`):
-- **Update** to the latest release (each push to `main` publishes an image): `sudo docker compose pull && sudo docker compose up -d`.
-  Nothing updates by itself. Re-copy `compose.yaml` if it changed. The deploy procedure is the `deploy-nas` skill.
-- **Migrations** (only if the release adds `db/sqlite/` scripts): stop the bot, copy `data/myDatabase.db` to the PC (keep a backup), apply the
-  scripts in filename order with `sqlite3`, copy it back, then update.
-- **Roll back:** add `VALORANTAPP_TAG=<old main commit SHA>` to `.env`, then run the update command. Remove that line to follow latest again.
-- **Logs:** `sudo docker compose logs -f` (also `data/logs.txt` and `data/apilogs.txt`).
-- **Stop / start:** `sudo docker compose stop` / `sudo docker compose up -d`.
+**Rollback to Docker Compose** (same `<nas-app-dir>/data/` owned `999:10`, so no DB copy is needed):
+```bash
+kubectl -n shamebot scale deployment/bot --replicas=0
+kubectl -n shamebot get pods   # wait for the bot pod to terminate
+cd <nas-app-dir> && docker compose up -d
+```
+Note that re-running `kubectl apply -k` resets `replicas` back to `1`. To return to the Pi: [plans/nas-move.md](plans/nas-move.md).
 
 ## Monitoring (NAS)
-Prometheus and a Grafana of its own for the bot, in `monitoring/`, deployed to `<nas-monitoring-dir>`. It joins the bot's
-`valorantapp_default` network and scrapes `valorantapp:9464`, so **start the bot first**. The network name assumes the bot's folder is named `valorantapp`. `docker compose down` on the bot deletes the network, so after a bot `down` (not `restart`/`up -d`) bring this stack up again. Alert rules (bot down, poller stalled, restart loop, no players, HenrikDev 429/errors, Discord gateway, daily report overdue) are provisioned from `grafana/provisioning/alerting/` and post to a Discord webhook (below). It can't
-report the NAS itself being down.
+**Status:** In-cluster monitoring (`deploy/k8s/monitoring/`) is **not installed yet**. The old Docker Compose Prometheus and Grafana stack in `monitoring/` (deployed to `<nas-monitoring-dir>`) can no longer scrape `valorantapp:9464` over `valorantapp_default` now that the bot runs in k3d, so its `BotDown` alert is a false alarm while the bot runs in k3d. The steps below are for this Compose stack (used during a rollback); for k3d see [Monitoring (k3d cluster)](#monitoring-k3d-cluster).
 
-**Set up (owner):**
-1. The bot needs a release with metrics and the current `compose.yaml` (it sets `VALORANTAPP_Metrics__Port`): re-copy it, then update.
-2. PC, from the repo root: `scp -O -r monitoring <nas-ssh>:<docker-dir>/` (only from a checkout with no `monitoring/data` or `.env`).
-3. NAS, in `<nas-monitoring-dir>`: `mkdir -p data/prometheus data/grafana`; create `.env` (`chmod 600`) with
+**Set up / reference (owner):**
+1. PC, from the repo root: `scp -O -r monitoring <nas-ssh>:<docker-dir>/` (only from a checkout with no `monitoring/data` or `.env`).
+2. NAS, in `<nas-monitoring-dir>`: `mkdir -p data/prometheus data/grafana`; create `.env` (`chmod 600`) with
    `MONITORING_USER=<uid>:<gid>` (from `id`, because of the UGOS ACLs), `GRAFANA_ADMIN_PASSWORD=...` and, if 3002 is taken, `GRAFANA_PORT=...`. The admin password only applies when Grafana first creates its database; changing it in `.env` later does nothing (reset it in Grafana or delete `data/grafana`).
    For alerts add `DISCORD_WEBHOOK_URL=<webhook url>` (Discord: channel settings, Integrations, Webhooks, copy the URL). It is a secret: only in this `.env` (`chmod 600`). Without it alerts still show in Grafana but go nowhere. Changing it needs `sudo docker compose up -d` (recreates Grafana).
-4. `sudo docker compose up -d`, then open `http://<nas-host>:3002`, log in as `admin` and open the **Shamebot** dashboard.
+3. `sudo docker compose up -d`, then open `http://<nas-host>:3002`, log in as `admin` and open the **Shamebot** dashboard.
 
 **Update:** re-copy the folder, then `sudo docker compose up -d && sudo docker compose restart`.
 
 ## Kubernetes (k3d)
-Kustomize manifests live in [`deploy/k8s/`](../deploy/k8s/README.md) and the k3d cluster config/scripts in [`deploy/k3d/`](../deploy/k3d/). Only one bot instance may run at a time.
-
-**Step 0 prerequisite:** PR #264 (`/healthz` on port `8081`) must be merged and released to `main` so `ghcr.io/haiethan1/valorantapp:latest` contains `/healthz` (otherwise the liveness probe restarts the prod pod in a loop). Check the release notes or `main` commit history for PR #264.
+Kustomize manifests live in [`deploy/k8s/`](../deploy/k8s/README.md) and the k3d cluster config/scripts in [`deploy/k3d/`](../deploy/k3d/). Only one bot instance may run at a time. Cutover completed 2026-12-16.
 
 **Dev rehearsal (Windows PC, Git Bash):**
 Copy `deploy/k8s/valorantapp-secrets.env.example` to a git-ignored `valorantapp-secrets.env` with dev credentials, then run:
@@ -173,12 +167,12 @@ kubectl -n shamebot scale deployment/bot --replicas=0
 ```
 
 ## Monitoring (k3d cluster)
-Cluster monitoring manifests live in [`deploy/k8s/monitoring/`](../deploy/k8s/monitoring/README.md) (`kube-prometheus-stack` Helm values, `PodMonitor` for `app=bot` port `9464` in `shamebot`, `PrometheusRule` alerts, and the `Shamebot` dashboard `ConfigMap`). Cluster Prometheus scrapes the bot pod via `PodMonitor` and Alertmanager posts to Discord via a Secret; Grafana is `ClusterIP`-only (no public exposure). Keep the NAS compose Prometheus and Grafana stack in `monitoring/` running until the in-cluster alerts are tested (see the `Watchdog` dead-man's-switch follow-up in [`deploy/k8s/monitoring/README.md`](../deploy/k8s/monitoring/README.md)).
+Cluster monitoring manifests live in [`deploy/k8s/monitoring/`](../deploy/k8s/monitoring/README.md) (`kube-prometheus-stack` Helm values, `PodMonitor` for `app=bot` port `9464` in `shamebot`, `PrometheusRule` alerts, and the `Shamebot` dashboard `ConfigMap`). Cluster Prometheus scrapes the bot pod via `PodMonitor` and Alertmanager posts to Discord via a Secret; Grafana is `ClusterIP`-only (no public exposure). Neither stack can report the NAS itself being down (see the `Watchdog` dead-man's-switch follow-up in [`deploy/k8s/monitoring/README.md`](../deploy/k8s/monitoring/README.md)).
 
 ## Environments
 | | Dev | Prod |
 |---|---|---|
-| Selected when | `VALORANTAPP_ENV=Development` (or unset) | `VALORANTAPP_ENV=Production` (set in `compose.yaml`) |
+| Selected when | `VALORANTAPP_ENV=Development` (or unset) | `VALORANTAPP_ENV=Production` (set in `deploy/k8s/base/configmap.yaml`; and `compose.yaml` for rollback) |
 | Discord bot | `Discord:BotToken` via `dotnet user-secrets` (private test server) | `VALORANTAPP_Discord__BotToken` via `valorantapp.env` on the NAS (live friend-group servers) |
 | HenrikDev key | `Henrik:ApiKey` via `dotnet user-secrets` | `VALORANTAPP_Henrik__ApiKey` via `valorantapp.env` on the NAS |
 | SQLite | `myDatabase.db` in the local build output folder (or `ConnectionStrings:Sqlite`) | `<nas-app-dir>/data/myDatabase.db` |
@@ -217,13 +211,13 @@ docker compose logs -f                                                     # exp
 Never use prod secrets or `VALORANTAPP_ENV=Production` here (two bots double-post). Automating this check: #233.
 
 ## Logs
-Console output, including the app log (not the API log), goes to `docker compose logs`. In `<nas-app-dir>/data`: `logs.txt` (app) and `apilogs.txt`
+Console output, including the app log (not the API log), goes to `kubectl -n shamebot logs deployment/bot` (or `docker compose logs` if rolled back to Compose). In `<nas-app-dir>/data`: `logs.txt` (app) and `apilogs.txt`
 (HenrikDev HTTP), rolling at 10 MB (`logs_001.txt`, …), with 5 `logs.txt` files and 10 `apilogs.txt` files kept. The owner copies them to
 `<logs-dir>` with `scp -O`.
 
 ## Backups
-- SQLite (k3d/Kubernetes): [`deploy/k8s/cronjobs/backup/`](../deploy/k8s/cronjobs/backup/README.md) defines the `db-backup` `CronJob` (daily 04:00 UTC in namespace `shamebot`). It takes an online `sqlite3 .backup` snapshot from `bot-data-pvc` to `bot-backups-pvc` (node path `/var/lib/shamebot/backups`, bind-mounted from `<backup-dir>` by `deploy/k3d/create-nas.sh <data-dir> <backup-dir>`), runs `PRAGMA integrity_check`, prunes snapshots older than 14 days, and optionally copies snapshots off-box with `rclone` when the `backup-offsite` Secret is present. Staleness and failures are tracked via `kube-state-metrics` (`kube_cronjob_status_last_successful_time`, `kube_job_status_failed`). See that README for manual backup and restore steps.
-- SQLite (Docker Compose on the NAS): manual, no schedule (#194). On the NAS: `sudo docker compose stop`; on the PC: `scp -O <nas-ssh>:<nas-app-dir>/data/myDatabase.db <backup-dir>/DB/<date>.db`; on the NAS: `sudo docker compose start`. **There is now no automatic off-device copy of the SQLite database.**
+- SQLite (k3d/Kubernetes, live): [`deploy/k8s/cronjobs/backup/`](../deploy/k8s/cronjobs/backup/README.md) defines the `db-backup` `CronJob` (daily 04:00 UTC in namespace `shamebot`). It takes an online `sqlite3 .backup` snapshot from `bot-data-pvc` to `bot-backups-pvc` (node path `/var/lib/shamebot/backups`, bind-mounted from `<backup-dir>` by `deploy/k3d/create-nas.sh <data-dir> <backup-dir>`), runs `PRAGMA integrity_check`, and prunes snapshots older than 14 days. Off-box backup is a manual weekly `scp` of `<backup-dir>` to the PC (`rclone`/Drive was dropped). Staleness and failures are tracked via `kube-state-metrics` once `deploy/k8s/monitoring` is installed. See that README for manual backup and restore steps.
+- SQLite (Docker Compose rollback): manual (`sudo docker compose stop`, `scp -O <nas-ssh>:<nas-app-dir>/data/myDatabase.db <backup-dir>/DB/<date>.db`, `sudo docker compose start`).
 - Releases: every one is an image on GHCR tagged with its commit SHA. Old Pi builds are in `<backup-dir>/releaseFiles/<date>/`. After credential rotation, release backups from before #141 hold dead tokens and cannot log in.
 - SQL Server: **none** (removed from the bot in #195; legacy data lives only in the NAS Docker volumes).
 - `<backup-dir>` also holds owner artifacts: year-end stats scripts, a post-match-analysis
