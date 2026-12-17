@@ -1,5 +1,5 @@
 # Helm values for prometheus-community/kube-prometheus-stack on a single-node k3d NAS cluster.
-# Sized for one small node; no public exposure (Grafana is ClusterIP-only, use kubectl port-forward).
+# Sized for one small node; no public exposure (Grafana is reachable on the home network only, over HTTPS).
 
 # Disable the chart's noisy default rules for a single k3s node so Discord only
 # receives the shamebot alerts from prometheusrule.yaml.
@@ -113,11 +113,33 @@ grafana:
   enabled: true
   # Only our own dashboards (dashboard-configmap.yaml); the chart's bundled ones need default rules we turn off.
   defaultDashboardsEnabled: false
-  # ClusterIP only — no Ingress, no LoadBalancer, no host port conflict with NAS services.
-  # Reach via: kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3003:80
-  # (Or change type to NodePort if LAN-only node access is preferred.)
+  # NodePort so the k3d load balancer can publish it on the home network (#309). Never forward it on the router.
   service:
-    type: ClusterIP
+    type: NodePort
+    nodePort: 30300
+  # Self-signed certificate from Secret grafana-tls (see README.md); everything that talks to Grafana uses HTTPS.
+  extraSecretMounts:
+    - name: grafana-tls
+      secretName: grafana-tls
+      mountPath: /etc/grafana/tls
+      readOnly: true
+  readinessProbe:
+    httpGet:
+      path: /api/health
+      port: 3000
+      scheme: HTTPS
+  livenessProbe:
+    httpGet:
+      path: /api/health
+      port: 3000
+      scheme: HTTPS
+    initialDelaySeconds: 60
+    timeoutSeconds: 30
+    failureThreshold: 10
+  serviceMonitor:
+    scheme: https
+    tlsConfig:
+      insecureSkipVerify: true
   ingress:
     enabled: false
   admin:
@@ -125,6 +147,10 @@ grafana:
     userKey: admin-user
     passwordKey: admin-password
   grafana.ini:
+    server:
+      protocol: https
+      cert_file: /etc/grafana/tls/tls.crt
+      cert_key: /etc/grafana/tls/tls.key
     plugins:
       preinstall_disabled: true
     analytics:
@@ -135,6 +161,14 @@ grafana:
       label: grafana_dashboard
       labelValue: "1"
       searchNamespace: ALL
+      reloadURL: https://localhost:3000/api/admin/provisioning/dashboards/reload
+      # The reload goes to localhost, which a self-signed certificate can't match.
+      env:
+        REQ_SKIP_TLS_VERIFY: "true"
+    datasources:
+      reloadURL: https://localhost:3000/api/admin/provisioning/datasources/reload
+      env:
+        REQ_SKIP_TLS_VERIFY: "true"
   resources:
     requests:
       cpu: 50m

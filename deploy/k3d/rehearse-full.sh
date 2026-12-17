@@ -51,6 +51,18 @@ kubectl --context "$KUBE_CONTEXT" -n monitoring create secret generic alertmanag
   --from-literal=webhook-url=http://localhost:9/unused \
   --dry-run=client -o yaml | kubectl --context "$KUBE_CONTEXT" apply -f - >/dev/null
 
+CERT_DIR="$(mktemp -d)"
+# MSYS_NO_PATHCONV is set, so hand openssl and kubectl relative paths.
+(cd "$CERT_DIR" && openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=localhost" -keyout tls.key -out tls.crt 2>/dev/null \
+  && kubectl --context "$KUBE_CONTEXT" -n monitoring create secret tls grafana-tls --cert=tls.crt --key=tls.key --dry-run=client -o yaml \
+  | kubectl --context "$KUBE_CONTEXT" apply -f - >/dev/null)
+rm -rf "$CERT_DIR"
+
+# Loopback only: the dev Grafana password is public. The NAS publishes it on the home network (create-nas.sh).
+if ! docker port "k3d-${CLUSTER_NAME}-serverlb" | grep -q '^30300/'; then
+  k3d cluster edit "$CLUSTER_NAME" --port-add "127.0.0.1:3003:30300@loadbalancer"
+fi
+
 helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
   --kube-context "$KUBE_CONTEXT" \
   --namespace monitoring \
@@ -59,6 +71,7 @@ helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheu
   --timeout 8m
 
 kubectl --context "$KUBE_CONTEXT" apply -k deploy/k8s/monitoring
+curl -skf --retry 10 --retry-delay 3 --retry-all-errors https://localhost:3003/api/health
 
 echo "Running backup CronJob rehearsal..."
 kubectl --context "$KUBE_CONTEXT" apply -k deploy/k8s/cronjobs/backup
@@ -111,9 +124,8 @@ cat <<'EOF'
 
 Full local rehearsal complete.
 
-Access Grafana (admin / localdev):
-  kubectl --context k3d-shamebot-dev -n monitoring port-forward svc/kube-prometheus-stack-grafana 3003:80
-  http://localhost:3003
+Access Grafana (admin / localdev, self-signed certificate):
+  https://localhost:3003
 
 Access Prometheus:
   kubectl --context k3d-shamebot-dev -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090:9090
