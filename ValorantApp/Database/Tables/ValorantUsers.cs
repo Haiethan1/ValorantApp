@@ -1,4 +1,5 @@
-﻿using Microsoft.Data.Sqlite;
+﻿using System.Globalization;
+using Microsoft.Data.Sqlite;
 
 namespace ValorantApp.Database.Tables
 {
@@ -9,25 +10,54 @@ namespace ValorantApp.Database.Tables
         public string Val_affinity { get; set; }
         public string Val_puuid { get; set; }
         public ulong Disc_id { get; set; }
+        public DateTime? Next_poll_at { get; set; }
+        public DateTime? Last_polled_at { get; set; }
+        public bool Is_active { get; set; }
+        public bool Is_main { get; set; }
 
-        public ValorantUsers(string val_username, string val_tagname, string val_affinity, string val_puuid, ulong disc_id)
+        public ValorantUsers(
+            string val_username,
+            string val_tagname,
+            string val_affinity,
+            string val_puuid,
+            ulong disc_id,
+            DateTime? next_poll_at = null,
+            DateTime? last_polled_at = null,
+            bool is_active = true,
+            bool is_main = true)
         {
             Val_username = val_username;
             Val_tagname = val_tagname;
             Val_affinity = val_affinity;
             Val_puuid = val_puuid;
             Disc_id = disc_id;
+            Next_poll_at = next_poll_at;
+            Last_polled_at = last_polled_at;
+            Is_active = is_active;
+            Is_main = is_main;
         }
 
         public static ValorantUsers CreateFromRow(SqliteDataReader reader)
         {
+            int nextPollOrdinal = reader.GetOrdinal("next_poll_at");
+            int lastPolledOrdinal = reader.GetOrdinal("last_polled_at");
+
             return new ValorantUsers(
                 val_username: reader.GetString(reader.GetOrdinal("val_username")),
                 val_tagname: reader.GetString(reader.GetOrdinal("val_tagname")),
                 val_affinity: reader.GetString(reader.GetOrdinal("val_affinity")),
                 val_puuid: reader.GetString(reader.GetOrdinal("val_puuid")),
-                disc_id: (ulong)reader.GetInt64(reader.GetOrdinal("disc_id"))
+                disc_id: (ulong)reader.GetInt64(reader.GetOrdinal("disc_id")),
+                next_poll_at: reader.IsDBNull(nextPollOrdinal) ? null : ParseUtc(reader.GetString(nextPollOrdinal)),
+                last_polled_at: reader.IsDBNull(lastPolledOrdinal) ? null : ParseUtc(reader.GetString(lastPolledOrdinal)),
+                is_active: reader.GetBoolean(reader.GetOrdinal("is_active")),
+                is_main: reader.GetBoolean(reader.GetOrdinal("is_main"))
                 );
+        }
+
+        private static DateTime ParseUtc(string value)
+        {
+            return DateTime.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
         }
 
         public override string ToString()

@@ -22,11 +22,14 @@ runs on SQLite only.
 | Channel subscriptions | `ValorantChannelMapping` | `lu_valorant_channel_mappings` | `ValorantChannelMappings` | `ValorantChannelMappingsExtension` |
 | Match metadata | `Matches` | `lu_matches` | `Matches` | `MatchesExtension` |
 | Per-player match stats (tracked users) | `MatchStats` | `lu_match_stats` | `MatchStats` | `MatchStatsExtension` |
+| Durable outbound Discord messages | `outbox` | n/a | `Outbox` | `OutboxExtension` |
 | All players seen (heatmap) | (script exists, unused) | `lu_valorant_players` | (removed #195) | (removed #195) |
 | Players in a match + agent (heatmap) | (script exists, unused) | `lu_match_players` | (removed #195) | (removed #195) |
 | Kill and other round events (heatmap) | (script exists, unused) | `lu_match_events` | (removed #195) | (removed #195) |
 | Player x/y at each event (heatmap) | (script exists, unused) | `lu_player_locations` | (removed #195) | (removed #195) |
 | Query retry log | `QueryLog`? | `lu_query_log` | n/a | (removed #195) |
+
+Sent `outbox` rows are retained for 30 days and pruned daily (`OutboxExtension.PruneSent`); `pending`, `sending`, and `dead` rows are kept.
 
 Whether the Nov-2024 SQLite heatmap tables were ever applied on the Pi is unconfirmed. Verify against
 a copy of the prod DB before relying on them.
@@ -44,6 +47,6 @@ No migration framework. Scripts in `db/` are applied **by hand** in filename ord
 
 When changing schema:
 1. Add a new dated script under `db/sqlite/`. Never edit applied scripts.
-2. Update the `CREATE TABLE IF NOT EXISTS` DDL in the DAO so fresh databases match.
+2. Update the `CREATE TABLE IF NOT EXISTS` DDL in the DAO so fresh databases match, and add idempotent `ALTER TABLE` upgrades in `ITable.CreateTables` when adding columns to existing tables (e.g., `ValorantUsersExtension.EnsureColumns` for `next_poll_at`, `last_polled_at`, `is_active`, `is_main` in #202).
 3. Update the model in `Database/Tables/` and the SQLite DAO queries.
 4. Test against a copy of the prod DB (`getValDB`), never the live file.

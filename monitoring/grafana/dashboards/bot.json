@@ -18,7 +18,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "up{job=\"valorantapp\"}"
+          "expr": "max(up{job=\"valorantapp\"}) or vector(0)"
         }
       ],
       "fieldConfig": {
@@ -43,7 +43,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "valorantapp_poll_seconds_since_last_tick"
+          "expr": "max(valorantapp_poll_seconds_since_last_tick)"
         }
       ],
       "fieldConfig": {
@@ -69,7 +69,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "valorantapp_players_tracked"
+          "expr": "max(valorantapp_players_tracked)"
         }
       ],
       "fieldConfig": {
@@ -94,7 +94,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "time() - process_start_time_seconds"
+          "expr": "time() - max(process_start_time_seconds)"
         }
       ],
       "fieldConfig": {
@@ -113,7 +113,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(valorantapp_poll_tick_duration_sum[5m]) / rate(valorantapp_poll_tick_duration_count[5m])",
+          "expr": "sum(rate(valorantapp_poll_tick_duration_sum[5m])) / sum(rate(valorantapp_poll_tick_duration_count[5m]))",
           "legendFormat": "avg"
         },
         {
@@ -138,7 +138,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "increase(valorantapp_matches_found[1h])",
+          "expr": "sum(increase(valorantapp_matches_found[1h]))",
           "legendFormat": "matches"
         }
       ]
@@ -152,7 +152,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "increase(valorantapp_poll_player_failures[1h])",
+          "expr": "sum(increase(valorantapp_poll_player_failures[1h]))",
           "legendFormat": "poll player failures"
         },
         {
@@ -191,7 +191,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "process_working_set_bytes",
+          "expr": "max(process_working_set_bytes)",
           "legendFormat": "working set"
         }
       ],
@@ -219,7 +219,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "valorantapp_discord_gateway_connected"
+          "expr": "max(valorantapp_discord_gateway_connected)"
         }
       ],
       "fieldConfig": {
@@ -259,7 +259,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(time() - valorantapp_daily_report_last_success_timestamp) / 3600"
+          "expr": "(time() - max(valorantapp_daily_report_last_success_timestamp)) / 3600"
         }
       ],
       "fieldConfig": {
@@ -390,6 +390,82 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Outbox pending rows",
+      "description": "Pending rows in the Discord outbox. These metrics only exist when the outbox is enabled.",
+      "gridPos": { "x": 0, "y": 48, "w": 6, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(valorantapp_outbox_pending_count)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 10 },
+              { "color": "red", "value": 50 }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Outbox oldest pending age",
+      "description": "Age of the oldest pending outbox row in seconds. These metrics only exist when the outbox is enabled.",
+      "gridPos": { "x": 6, "y": 48, "w": 6, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(valorantapp_outbox_pending_oldest_age)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 600 }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Outbox sends per hour by outcome",
+      "description": "Outbox send attempts per hour by outcome (sent, retry, dead). These metrics only exist when the outbox is enabled.",
+      "gridPos": { "x": 0, "y": 52, "w": 24, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (increase(valorantapp_outbox_sends[1h]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
         },
         "overrides": []
       }

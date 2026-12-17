@@ -1,0 +1,44 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: ghcr.io/haiethan1/valorantapp
+    newName: valorantapp
+    newTag: dev
+patches:
+  - target:
+      kind: Deployment
+      name: bot
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+      # The k3d node's hostPath dir is created root-owned, and the pod runs as the NAS user: hand it over first.
+      # Dev only. On the NAS the data folder is already owned by that user.
+      - op: add
+        path: /spec/template/spec/initContainers
+        value:
+          - name: own-data
+            image: busybox:1.36
+            command: ["sh", "-c", "chown -R 999:10 /data"]
+            securityContext:
+              runAsUser: 0
+            volumeMounts:
+              - name: data
+                mountPath: /data
+  - target:
+      kind: ConfigMap
+      name: bot-config
+    patch: |-
+      - op: replace
+        path: /data/VALORANTAPP_ENV
+        value: Development
+  - target:
+      kind: PersistentVolume
+      name: bot-data-pv
+    patch: |-
+      - op: replace
+        path: /spec/hostPath/path
+        # Node-local path inside k3d (placeholder for local dev; replace if bind-mounting from host).
+        value: /var/lib/shamebot-dev/data

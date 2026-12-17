@@ -65,6 +65,9 @@ namespace ValorantAppTests
             // The poller fans out one Task.Run per user, so SendAsync runs concurrently: this must be thread-safe.
             public ConcurrentQueue<string> RequestedUrls { get; } = new();
 
+            // Per-player response, for tests where players' last matches differ.
+            public Dictionary<string, string> MatchesByPuuid { get; } = new();
+
             public StubHttpMessageHandler(string matchesJson)
             {
                 _matchesJson = matchesJson;
@@ -79,7 +82,7 @@ namespace ValorantAppTests
                 {
                     var response = new HttpResponseMessage(HttpStatusCode.OK)
                     {
-                        Content = new StringContent(_matchesJson, System.Text.Encoding.UTF8, "application/json")
+                        Content = new StringContent(MatchesByPuuid.FirstOrDefault(m => url.Contains(m.Key)).Value ?? _matchesJson, System.Text.Encoding.UTF8, "application/json")
                     };
                     return Task.FromResult(response);
                 }
@@ -379,6 +382,39 @@ namespace ValorantAppTests
             finally
             {
                 DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+                CleanUser(OreoZPuuid, OreoZDiscordId, TestChannelId);
+            }
+        }
+
+        // #287: a friend's last match contains both players, one of them has a newer match of their own. Both must post.
+        [TestMethod]
+        public async Task PollTick_PlayerWithTwoNewMatches_PostsBothOldestFirst()
+        {
+            var (olderJson, olderId, olderEpoch) = LoadRewrittenFixture(DateTime.UtcNow.AddHours(-3));
+            var (newerFixture, _, newerEpoch) = LoadRewrittenFixture(DateTime.UtcNow.AddHours(-1));
+            string newerId = "bbbbbbbb-0000-4000-8000-000000000287";
+            string newerJson = newerFixture.Replace(olderId, newerId).Replace(OreoZPuuid, "cccccccc-0000-4000-8000-000000000287");
+
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                SeedUser(OreoZPuuid, "Player02", "TAG02", "na", OreoZDiscordId, TestChannelId);
+                var (program, notifier, handler) = CreateProgram(olderJson);
+                handler.MatchesByPuuid[EthanPuuid] = newerJson;
+
+                await program.RunPollTickAsync();
+
+                Assert.AreEqual(2, notifier.Sent.Count, "One recap per match");
+                StringAssert.EndsWith(notifier.Sent[0].Embed.Url, olderId);
+                StringAssert.EndsWith(notifier.Sent[1].Embed.Url, newerId);
+                StringAssert.Contains(notifier.Sent[0].Text, $"<@{EthanDiscordId}>");
+                Assert.AreEqual($"<@{EthanDiscordId}>", notifier.Sent[1].Text);
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(olderId);
+                DevToolsExtension.DeleteMatchEverywhere(newerId);
                 CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
                 CleanUser(OreoZPuuid, OreoZDiscordId, TestChannelId);
             }

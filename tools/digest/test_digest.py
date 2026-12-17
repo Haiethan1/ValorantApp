@@ -385,6 +385,13 @@ class TestDigestUnit(unittest.TestCase):
             latest = (app_dir / "digest-latest.md").read_text(encoding="utf-8")
             self.assertEqual(latest, "ValueError\n")
 
+    def test_error_on_readonly_app_dir_exits_1_without_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp)
+            with mock.patch.object(Path, "write_text", side_effect=PermissionError("read-only")):
+                rc = digest.main(["--app-dir", str(app_dir), "--now", "not-a-timestamp"])
+            self.assertEqual(rc, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -49,10 +49,38 @@ namespace ValorantApp.Database.Extensions
                 deleteMatch.Parameters.AddWithValue("@match_id", matchId);
                 matchesDeleted = deleteMatch.ExecuteNonQuery();
 
+                DeleteOutboxForMatch(connection, transaction, matchId);
+
                 transaction.Commit();
             }
 
+            OutboxExtension.NotifyMutated();
             return matchesDeleted > 0;
+        }
+
+        /// <summary>Deletes outbox rows (recap and rank_change) associated with <paramref name="matchId"/>.</summary>
+        public static int DeleteOutboxForMatch(string matchId)
+        {
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+            using SqliteTransaction transaction = connection.BeginTransaction();
+            int deleted = DeleteOutboxForMatch(connection, transaction, matchId);
+            transaction.Commit();
+            if (deleted > 0) OutboxExtension.NotifyMutated();
+            return deleted;
+        }
+
+        private static int DeleteOutboxForMatch(SqliteConnection connection, SqliteTransaction transaction, string matchId)
+        {
+            const string sql =
+                @"DELETE FROM outbox
+                WHERE dedupe_key LIKE @recapPrefix ESCAPE '\'
+                   OR dedupe_key LIKE @rankPrefix ESCAPE '\';";
+            string escaped = matchId.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");
+            using SqliteCommand command = new(sql, connection, transaction);
+            command.Parameters.AddWithValue("@recapPrefix", $"match\\_recap:{escaped}:%");
+            command.Parameters.AddWithValue("@rankPrefix", $"rank\\_change:{escaped}:%");
+            return command.ExecuteNonQuery();
         }
     }
 }

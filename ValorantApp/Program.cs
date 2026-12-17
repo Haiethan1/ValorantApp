@@ -61,6 +61,7 @@ namespace ValorantApp
 
             ValorantApp program = serviceProvider.GetRequiredService<ValorantApp>();
             StartMetricsServer(AppConfig.Current.MetricsPort, serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
+            StartHealthServer(AppConfig.Current.HealthPort, serviceProvider.GetRequiredService<BaseValorantProgram>(), serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
 
             program.RunBotAsync().GetAwaiter().GetResult();
         }
@@ -80,6 +81,24 @@ namespace ValorantApp
             {
                 // Telemetry must never stop the bot.
                 logger.LogError(ex, $"Metrics server failed to start on port {port}.");
+            }
+        }
+
+        private static void StartHealthServer(int? port, BaseValorantProgram program, ILogger<ValorantApp> logger)
+        {
+            if (port == null)
+            {
+                return;
+            }
+
+            try
+            {
+                new GenericUtils.HealthServer(port.Value, () => program.IsPollHealthy()).Start();
+            }
+            catch (Exception ex)
+            {
+                // The probe must never stop the bot.
+                logger.LogError(ex, $"Health server failed to start on port {port}.");
             }
         }
 
@@ -338,6 +357,12 @@ namespace ValorantApp
                 globalCommandList.Add(new SlashCommandBuilder()
                     .WithName("devdeletematch")
                     .WithDescription("DEV ONLY: forget your latest stored match so it is re-posted on the next poll")
+                    .WithContextTypes(InteractionContextType.Guild));
+                globalCommandList.Add(new SlashCommandBuilder()
+                    .WithName("devdailyreport")
+                    .WithDescription("DEV ONLY: run the daily report now")
+                    .AddOption("days", ApplicationCommandOptionType.Integer, "How many days back (default 1)", isRequired: false)
+                    .AddOption("act", ApplicationCommandOptionType.Boolean, "Run the act-end report for the current act (ignores days)", isRequired: false)
                     .WithContextTypes(InteractionContextType.Guild));
             }
 

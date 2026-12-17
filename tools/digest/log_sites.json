@@ -48,6 +48,84 @@
     "method": "AddUser"
   },
   {
+    "id": "b2c1c10f",
+    "level": "ERR",
+    "prefix": "Outbox row ",
+    "template": "Outbox row {*} ({*}) has invalid payload and was marked dead.",
+    "literals": [
+      "Outbox row ",
+      " (",
+      ") has invalid payload and was marked dead."
+    ],
+    "file": "ValorantApp/DiscordBot/OutboxDispatcher.cs",
+    "method": "ProcessClaimedRowAsync"
+  },
+  {
+    "id": "590fc3e6",
+    "level": "ERR",
+    "prefix": "Outbox row ",
+    "template": "Outbox row {*} ({*}) marked dead after {*} attempt(s): {*}",
+    "literals": [
+      "Outbox row ",
+      " (",
+      ") marked dead after ",
+      " attempt(s): "
+    ],
+    "file": "ValorantApp/DiscordBot/OutboxDispatcher.cs",
+    "method": "ProcessClaimedRowAsync"
+  },
+  {
+    "id": "28be0fd5",
+    "level": "ERR",
+    "prefix": "Outbox row ",
+    "template": "Outbox row {*} marked dead: {*}",
+    "literals": [
+      "Outbox row ",
+      " marked dead: "
+    ],
+    "file": "ValorantApp/DiscordBot/OutboxDispatcher.cs",
+    "method": "ProcessClaimedRowAsync"
+  },
+  {
+    "id": "d39c5e63",
+    "level": "WRN",
+    "prefix": "Outbox row ",
+    "template": "Outbox row {*} ({*}) failed on attempt {*}; retrying at {*}: {*}",
+    "literals": [
+      "Outbox row ",
+      " (",
+      ") failed on attempt ",
+      "; retrying at ",
+      ": "
+    ],
+    "file": "ValorantApp/DiscordBot/OutboxDispatcher.cs",
+    "method": "ProcessClaimedRowAsync"
+  },
+  {
+    "id": "6f86ab0f",
+    "level": "ERR",
+    "prefix": "Outbox prune failed: ",
+    "template": "Outbox prune failed: {*}",
+    "literals": [
+      "Outbox prune failed: "
+    ],
+    "file": "ValorantApp/DiscordBot/OutboxDispatcher.cs",
+    "method": "PruneIfDue"
+  },
+  {
+    "id": "bfabe84f",
+    "level": "INF",
+    "prefix": "Outbox pruned ",
+    "template": "Outbox pruned {*} sent row(s) older than {*} days.",
+    "literals": [
+      "Outbox pruned ",
+      " sent row(s) older than ",
+      " days."
+    ],
+    "file": "ValorantApp/DiscordBot/OutboxDispatcher.cs",
+    "method": "PruneIfDue"
+  },
+  {
     "id": "71dcdabb",
     "level": "WRN",
     "prefix": "",
@@ -328,6 +406,18 @@
     "method": "ReadyAsync"
   },
   {
+    "id": "7c14f3b0",
+    "level": "ERR",
+    "prefix": "Health server failed to start on port ",
+    "template": "Health server failed to start on port {*}.",
+    "literals": [
+      "Health server failed to start on port ",
+      "."
+    ],
+    "file": "ValorantApp/Program.cs",
+    "method": "StartHealthServer"
+  },
+  {
     "id": "c5a0aeda",
     "level": "ERR",
     "prefix": "Metrics server failed to start on port ",
@@ -403,6 +493,17 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "CheckValorantUsersInMatch"
+  },
+  {
+    "id": "f03aef22",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*}: Match list is null or empty, stopping send.",
+    "literals": [
+      ": Match list is null or empty, stopping send."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "EnqueueMatchRecap"
   },
   {
     "id": "bb07c538",
@@ -522,17 +623,6 @@
     "method": "SendMatchRecap"
   },
   {
-    "id": "183a5cb4",
-    "level": "WRN",
-    "prefix": "",
-    "template": "{*}: Match list is null or empty, stopping send.",
-    "literals": [
-      ": Match list is null or empty, stopping send."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendMatchRecap"
-  },
-  {
     "id": "97308b4d",
     "level": "ERR",
     "prefix": "",
@@ -557,6 +647,18 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "SendNewMatches"
+  },
+  {
+    "id": "3719f00c",
+    "level": "ERR",
+    "prefix": "Error: ",
+    "template": "Error: {*} - {*}",
+    "literals": [
+      "Error: ",
+      " - "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendOutboxTimer"
   },
   {
     "id": "c2bb9570",
@@ -663,6 +765,18 @@
     "literals": [
       "Error: ",
       " - in "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "0fbd63d4",
+    "level": "ERR",
+    "prefix": "Error: ",
+    "template": "Error: {*} - updating poll cursor in {*}",
+    "literals": [
+      "Error: ",
+      " - updating poll cursor in "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateMatchQueueUsers"

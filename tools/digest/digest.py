@@ -583,7 +583,11 @@ def build_digest(
 def _write_error_latest(app_dir: Optional[Path], error_type: str) -> None:
     """Write only the error type name to digest-latest.md on non-privacy failures."""
     target_dir = app_dir if (app_dir is not None and app_dir.is_dir()) else Path.cwd()
-    (target_dir / "digest-latest.md").write_text(f"{error_type}\n", encoding="utf-8")
+    try:
+        (target_dir / "digest-latest.md").write_text(f"{error_type}\n", encoding="utf-8")
+    except OSError:
+        # /data is mounted read-only in the k8s CronJob; avoid turning a handled error into a traceback.
+        pass
 
 
 def main(argv: Optional[List[str]] = None) -> int:

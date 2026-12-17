@@ -13,6 +13,12 @@ Background and commands: `docs/hosting.md` ("Production on the NAS").
 - **You have no access to the NAS.** The user runs every NAS command. Give them one step at a time and wait for the output.
 
 ## Steps
+0. **Local QA** (dev bot, before the user merges the release PR). Stop any local dev bot first (`k3d cluster stop shamebot-dev`, compose, `dotnet run`): one token, one bot.
+   - Run `python -I tools/agent/smoke_container.py`.
+   - Run `./deploy/k3d/rehearse-full.sh <path-to-secrets.env>` for the full local k3d rehearsal (bot, monitoring, backup, and digest `--dry-run`).
+   - Then `k3d cluster stop shamebot-dev`: its dev bot keeps running, and the next step starts another.
+   - Give the user a checklist of the batch's visible changes. To try recaps and reports, run the dev bot with `VALORANTAPP_Outbox__Enabled=true`,
+     then `/devdeletematch` (re-posts a recap) and `/devdailyreport days:N` (runs the report now). Also repeat with the flag off, which is prod's default.
 1. **Release:** unless a `develop` → `main` PR is already open, **open it yourself** with `gh pr create --base main --head develop` (title `Release: <summary>`; body = batch summary from `git log main..develop`, the extras below, and the QA done). Never merge it, never use `--admin`: the user merges. Releases are batches of merged issues, not one per issue; if it is unclear that the batch is complete, ask before opening. Check what it needs beyond a new image:
    `compose.yaml` changes, new `db/sqlite/` scripts, new variables in `deploy/valorantapp.env.example`.
 2. Wait for the "Publish image" run on `main` to pass (`gh run list --workflow publish.yml`). Note the SHA.

@@ -78,11 +78,11 @@ namespace ValorantAppTests
             ValorantUsersExtension.DeleteRow(puuid, discordId);
         }
 
-        private static (BaseValorantProgram Program, RecordingNotifier Notifier) CreateProgram(TimeProvider timeProvider)
+        private static (BaseValorantProgram Program, RecordingNotifier Notifier) CreateProgram(TimeProvider timeProvider, bool outboxEnabled = false)
         {
             var notifier = new RecordingNotifier();
             var factoryMock = new Mock<IHttpClientFactory>();
-            var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, timeProvider);
+            var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, timeProvider, outboxEnabled);
             return (program, notifier);
         }
 
@@ -200,6 +200,38 @@ namespace ValorantAppTests
             }
         }
 
+        // #291: a match after the act's 00:00 UTC end but before 11:00 is in no act window yet, so the daily report must still run.
+        [TestMethod]
+        public async Task DailyReport_OnActEndDate_PostsDailyReportThenActReport()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2024, 1, 9, 11, 0, 0, TimeSpan.Zero));
+            var (actMatch, actStats, actId) = CreateTestMatch(new DateTime(2023, 11, 4, 20, 0, 0, DateTimeKind.Utc), "act-and-daily-act-match");
+            var (dayMatch, dayStats, dayId) = CreateTestMatch(new DateTime(2024, 1, 9, 5, 0, 0, DateTimeKind.Utc), "act-and-daily-day-match");
+
+            try
+            {
+                SeedUser();
+                MatchesExtension.InsertRow(actMatch);
+                MatchStatsExtension.InsertRow(actStats);
+                MatchesExtension.InsertRow(dayMatch);
+                MatchStatsExtension.InsertRow(dayStats);
+
+                var (program, notifier) = CreateProgram(clock);
+
+                await program.RunDailyCheckAsync();
+
+                Assert.AreEqual(2, notifier.Sent.Count);
+                Assert.AreEqual("Daily Report Summary - Page 1", notifier.Sent[0].Embed.Title);
+                Assert.AreEqual("Episode 7 Act 3 Report Summary - Page 1", notifier.Sent[1].Embed.Title);
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(actId);
+                DevToolsExtension.DeleteMatchEverywhere(dayId);
+                CleanUser();
+            }
+        }
+
         [TestMethod]
         public async Task DailyReport_OnActEndDate_PostsActReport()
         {
@@ -231,6 +263,98 @@ namespace ValorantAppTests
                 Assert.AreEqual(1, embed.Fields.Length);
                 Assert.AreEqual(1, notifier.Statuses.Count);
                 Assert.AreEqual("Matches Found 1 | 1 Server", notifier.Statuses[0]);
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser();
+            }
+        }
+
+        [TestMethod]
+        public async Task DailyReport_OutboxEnabled_EnqueuesOncePerDayAndDispatcherPostsIt()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 11, 30, 0, TimeSpan.Zero));
+            var (match, stats, matchId) = CreateTestMatch(new DateTime(2026, 11, 23, 5, 0, 0, DateTimeKind.Utc));
+
+            try
+            {
+                OutboxExtension.DeleteAllRows();
+                SeedUser();
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+                var (program, notifier) = CreateProgram(clock, outboxEnabled: true);
+
+                await program.RunDailyCheckAsync();
+                await program.RunDailyCheckAsync();
+
+                Assert.AreEqual(0, notifier.Sent.Count, "The report must be queued, not posted");
+                var rows = OutboxExtension.GetAllRows();
+                Assert.AreEqual(1, rows.Count, "A second run on the same day must not queue a duplicate");
+                Assert.AreEqual($"daily_report:2026-11-23:daily:{TestChannelId}:p1", rows[0].Dedupe_key);
+
+                await program.RunOutboxDispatchAsync();
+
+                Assert.AreEqual(1, notifier.Sent.Count);
+                Assert.AreEqual(TestChannelId, notifier.Sent[0].ChannelId);
+                Assert.IsNull(notifier.Sent[0].Text);
+                Assert.AreEqual("Daily Report Summary - Page 1", notifier.Sent[0].Embed.Title);
+                Assert.AreEqual(Color.DarkBlue, notifier.Sent[0].Embed.Color);
+                Assert.AreEqual(1, notifier.Sent[0].Embed.Fields.Length);
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser();
+            }
+        }
+
+        [TestMethod]
+        public async Task DevReport_CanBeRepeatedWithTheOutboxOn()
+        {
+            var clock = new AdjustableClock(new DateTimeOffset(2026, 11, 25, 20, 0, 0, TimeSpan.Zero));
+            var (match, stats, matchId) = CreateTestMatch(new DateTime(2026, 11, 23, 5, 0, 0, DateTimeKind.Utc));
+
+            try
+            {
+                OutboxExtension.DeleteAllRows();
+                SeedUser();
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+                var (program, _) = CreateProgram(clock, outboxEnabled: true);
+
+                Assert.AreEqual(0, await program.SendDevReport(1), "The match is older than one day");
+                Assert.AreEqual(1, await program.SendDevReport(3));
+                clock.Now = clock.Now.AddSeconds(1);
+                await program.SendDevReport(3);
+
+                Assert.AreEqual(2, OutboxExtension.GetAllRows().Count);
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser();
+            }
+        }
+
+        [TestMethod]
+        public async Task DevReport_Act_CoversTheCurrentActAndKeepsItsTitle()
+        {
+            // Inside E7A3 (2023-10-31 to 2024-01-09), well before its last day.
+            var clock = new FixedTimeProvider(new DateTimeOffset(2023, 12, 20, 15, 0, 0, TimeSpan.Zero));
+            var (match, stats, matchId) = CreateTestMatch(new DateTime(2023, 11, 4, 20, 0, 0, DateTimeKind.Utc), "dev-act-report-match");
+
+            try
+            {
+                SeedUser();
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+                var (program, notifier) = CreateProgram(clock);
+
+                Assert.AreEqual(1, await program.SendDevReport(1, actReport: true), "days is ignored: the match is 46 days old");
+                Assert.AreEqual("Episode 7 Act 3 Report Summary - Page 1", notifier.Sent[0].Embed.Title);
             }
             finally
             {
