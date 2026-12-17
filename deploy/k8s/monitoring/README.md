@@ -2,11 +2,12 @@
 
 Prometheus, Alertmanager, Grafana, `kube-state-metrics`, and `node-exporter` for the single-node k3d cluster on the NAS.
 
-> **Important:** The Compose stack in [`monitoring/`](../../../monitoring/) can't scrape the bot now that it runs in k3d, so this is the only monitoring. It can't report the NAS itself being down; a dead-man's-switch alert (`Watchdog`) routed to an external receiver is planned as a follow-up.
+> **Important:** The Compose stack in [`monitoring/`](../../../monitoring/) can't scrape the bot now that it runs in k3d, so install this: until then prod has no working bot alerts (stop the Compose stack to silence its false `BotDown`). It can't report the NAS itself being down; a dead-man's-switch alert (`Watchdog`) routed to an external receiver is planned as a follow-up.
 
 ## Files
 - [`values.yaml`](values.yaml) — `kube-prometheus-stack` Helm values sized for a single small node (15d retention, minimal `node-exporter` collectors, ClusterIP-only Grafana, Discord webhook via Secret).
-- [`podmonitor.yaml`](podmonitor.yaml) — cluster Prometheus scrapes port `9464` (`/metrics`) on pods with `app=bot` in namespace `shamebot` (relabels `job="valorantapp"`).- [`prometheusrule.yaml`](prometheusrule.yaml) — existing bot alert rules from `monitoring/grafana/provisioning/alerting/rules.yml` plus pod restart loop, probe failure, node filesystem space low (<15% free), and CronJob alerts.
+- [`podmonitor.yaml`](podmonitor.yaml) — cluster Prometheus scrapes port `9464` (`/metrics`) on pods with `app=bot` in namespace `shamebot` (relabels `job="valorantapp"`).
+- [`prometheusrule.yaml`](prometheusrule.yaml) — existing bot alert rules from `monitoring/grafana/provisioning/alerting/rules.yml` plus pod restart loop, probe failure, node filesystem space low (<15% free), and CronJob alerts.
 - [`dashboard-configmap.yaml`](dashboard-configmap.yaml) — `Shamebot` and `Kubernetes` Grafana dashboards (ConfigMap labelled `grafana_dashboard: "1"`); the chart's bundled dashboards are off.
 - [`kustomization.yaml`](kustomization.yaml) — applies the PodMonitor, PrometheusRule, and dashboard ConfigMap.
 

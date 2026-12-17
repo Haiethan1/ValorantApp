@@ -87,18 +87,19 @@ Live in k3d since 2026-12-16 (Docker Compose ran 2026-12-14 to 2026-12-16; #217)
 
 **Day to day** (on the NAS):
 - **Update** to the latest release (each push to `main` publishes an image): `kubectl -n shamebot rollout restart deployment/bot`, then `kubectl -n shamebot rollout status deployment/bot`.
-  Nothing updates by itself. The deploy procedure is the `deploy-nas` skill.
+  The pod pulls `:latest` on every start (`imagePullPolicy: Always`), so after a release is published, any restart or NAS reboot also updates it. The deploy procedure is the `deploy-nas` skill.
 - **Manifest or digest changes:** re-copy `deploy/` from the PC (`scp -O -r deploy <nas-ssh>:<nas-app-dir>/`) and run `kubectl apply -k deploy/k8s/overlays/nas`. The overlay doesn't include `deploy/k8s/cronjobs/*` or `deploy/k8s/monitoring`; apply each one that changed. If `tools/digest/` or `deploy/digest/` changed, also copy `tools/digest/` and rebuild + `k3d image import` per [`deploy/k8s/cronjobs/digest/README.md`](../deploy/k8s/cronjobs/digest/README.md).
 - **Migrations** (only if the release adds `db/sqlite/` scripts): scale `deployment/bot` to 0 (`kubectl -n shamebot scale deployment/bot --replicas=0` and wait for pod termination), back up `data/myDatabase.db` (or trigger `db-backup` first), apply the scripts in filename order with `sqlite3`, then scale back to 1.
 - **Roll back (image):** `kubectl -n shamebot set image deployment/bot bot=ghcr.io/haiethan1/valorantapp:<sha>` (a later `kubectl apply -k` puts `:latest` back; until then, restarts keep the pinned SHA).
 - **Logs:** `kubectl -n shamebot logs -f deployment/bot` (also `<nas-app-dir>/data/logs.txt` and `apilogs.txt`).
 - **Stop / start:** `kubectl -n shamebot scale deployment/bot --replicas=0` / `--replicas=1`.
 
-**Rollback to Docker Compose** (same `<nas-app-dir>/data/` owned `999:10`, so no DB copy is needed):
+**Rollback to Docker Compose** (untested on the NAS; same `<nas-app-dir>/data/` owned `999:10`, so no DB copy is needed):
 ```bash
 kubectl -n shamebot scale deployment/bot --replicas=0
 kubectl -n shamebot get pods   # wait for the bot pod to terminate
-cd <nas-app-dir> && docker compose up -d
+cd <nas-app-dir>   # set VALORANTAPP_TAG=<known-good SHA> in .env: the local :latest may be old
+docker compose pull && docker compose up -d
 ```
 Note that re-running `kubectl apply -k` resets `replicas` back to `1`. To return to the Pi: [plans/nas-move.md](plans/nas-move.md).
 
@@ -124,7 +125,7 @@ Copy `deploy/k8s/valorantapp-secrets.env.example` to a git-ignored `valorantapp-
 ./deploy/k3d/teardown.sh
 ```
 
-**NAS setup / apply (UGOS):**
+**NAS setup record (UGOS, done at the cutover):**
 The NAS has no repo clone; keep Docker Compose running until k3d, secrets, and the image are ready. `scp -O` is required on UGOS. One-time: add your user to the `docker` group, log out and back in, and verify with `docker ps` so `docker`, `docker compose`, `k3d`, and `kubectl` all run **without `sudo`** (`sudo` puts kubeconfig in `/root/.kube`; only `modprobe`, `/etc` writes, and `/usr/local/bin` installs need `sudo`). Verify `lsmod | grep br_netfilter` persists after a reboot. Verify `<nas-app-dir>/data/myDatabase.db` exists and is owned by `999:10` with `ls -ln` (`type: Directory` only checks the directory exists). `create-nas.sh` bind-mounts `<nas-app-dir>/data` to `/var/lib/shamebot/data` and `<nas-backup-dir>` to `/var/lib/shamebot/backups` (used by the backup CronJob, PR #268). Use `docker compose stop bot` + `docker compose rm -f bot` rather than `docker compose down` so `valorantapp_default` (used by `monitoring/compose.yaml` as an external network) is not removed. Note: the Compose monitoring stack scrapes `valorantapp:9464` over that network, so after stopping the Compose bot the `BotDown` alert fires until in-cluster monitoring (PR #270) or a pod scrape target exists (either apply that first or accept the alert during the cutover window).
 
 On the PC:
@@ -216,7 +217,7 @@ Console output, including the app log (not the API log), goes to `kubectl -n sha
 `<logs-dir>` with `scp -O`.
 
 ## Backups
-- SQLite (k3d/Kubernetes, live): [`deploy/k8s/cronjobs/backup/`](../deploy/k8s/cronjobs/backup/README.md) defines the `db-backup` `CronJob` (daily 04:00 UTC in namespace `shamebot`). It takes an online `sqlite3 .backup` snapshot from `bot-data-pvc` to `bot-backups-pvc` (node path `/var/lib/shamebot/backups`, bind-mounted from `<backup-dir>` by `deploy/k3d/create-nas.sh <data-dir> <backup-dir>`), runs `PRAGMA integrity_check`, and prunes snapshots older than 14 days. Off-box backup is a manual weekly `scp` of `<backup-dir>` to the PC (`rclone`/Drive was dropped). Staleness and failures are tracked via `kube-state-metrics` once `deploy/k8s/monitoring` is installed. See that README for manual backup and restore steps.
+- SQLite (k3d/Kubernetes, live): [`deploy/k8s/cronjobs/backup/`](../deploy/k8s/cronjobs/backup/README.md) defines the `db-backup` `CronJob` (daily 04:00 UTC in namespace `shamebot`). It takes an online `sqlite3 .backup` snapshot from `bot-data-pvc` to `bot-backups-pvc` (node path `/var/lib/shamebot/backups`, bind-mounted from `<backup-dir>` by `deploy/k3d/create-nas.sh <data-dir> <backup-dir>`), runs `PRAGMA integrity_check`, and prunes snapshots older than 14 days. Off-box backup is a manual weekly `scp` of `<nas-backup-dir>` to the PC (the optional `rclone` copy is not set up). Staleness and failures are tracked via `kube-state-metrics` once `deploy/k8s/monitoring` is installed. See that README for manual backup and restore steps.
 - SQLite (Docker Compose rollback): manual (`sudo docker compose stop`, `scp -O <nas-ssh>:<nas-app-dir>/data/myDatabase.db <backup-dir>/DB/<date>.db`, `sudo docker compose start`).
 - Releases: every one is an image on GHCR tagged with its commit SHA. Old Pi builds are in `<backup-dir>/releaseFiles/<date>/`. After credential rotation, release backups from before #141 hold dead tokens and cannot log in.
 - SQL Server: **none** (removed from the bot in #195; legacy data lives only in the NAS Docker volumes).

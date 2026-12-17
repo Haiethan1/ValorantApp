@@ -21,19 +21,21 @@ Background and commands: `docs/hosting.md` ("Production on the NAS").
      then `/devdeletematch` (re-posts a recap) and `/devdailyreport days:N` (runs the report now). Also repeat with `VALORANTAPP_Outbox__Enabled=false`.
 1. **Release:** unless a `develop` → `main` PR is already open, **open it yourself** with `gh pr create --base main --head develop` (title `Release: <summary>`; body = batch summary from `git log main..develop`, the extras below, and the QA done). Never merge it, never use `--admin`: the user merges. Releases are batches of merged issues, not one per issue; if it is unclear that the batch is complete, ask before opening. Check what it needs beyond a new image:
    `deploy/` changes (`deploy/k8s/`, `tools/digest/` or `deploy/digest/`), new `db/sqlite/` scripts, new variables in `deploy/valorantapp.env.example`.
-2. Wait for the "Publish image" run on `main` to pass (`gh run list --workflow publish.yml`). Note the SHA.
-3. **Back up the DB** (user, see `deploy/k8s/cronjobs/backup/README.md` and `docs/hosting.md#backups`):
-   `kubectl -n shamebot create job --from=cronjob/db-backup db-backup-manual-$(date -u +%Y%m%d%H%M%S)` and wait for it to complete. Note the previous release SHA for rollback.
-4. Apply the extras from step 1 (all user on NAS, PC for `scp`):
-   - Manifest changes: re-copy `deploy/` to `<nas-app-dir>/` (`scp -O -r deploy <nas-ssh>:<nas-app-dir>/`) and `kubectl apply -k deploy/k8s/overlays/nas`. The overlay doesn't include `deploy/k8s/cronjobs/*` or `deploy/k8s/monitoring`: `kubectl apply -k` each one that changed.
-   - Digest changes (`tools/digest/` or `deploy/digest/`): the NAS has no clone, so from a `main` checkout copy them to the same relative paths (NAS: `mkdir -p <nas-app-dir>/tools`; PC: `scp -O -r tools/digest <nas-ssh>:<nas-app-dir>/tools/` and `scp -O -r deploy <nas-ssh>:<nas-app-dir>/`), then in `<nas-app-dir>` build and `k3d image import` per `deploy/k8s/cronjobs/digest/README.md` (cluster `shamebot`).
-   - Migrations (`db/sqlite/` scripts): scale `deployment/bot` to 0 first (`kubectl -n shamebot scale deployment/bot --replicas=0`), apply scripts to `<nas-app-dir>/data/myDatabase.db`, then scale back to 1 (or let `apply -k` / rollout start it).
-   - Env vars: update `<nas-app-dir>/valorantapp.env` and re-create Secret `valorantapp-secrets`.
-5. **Update** (user, on the NAS; after an earlier rollback with `set image`, run `kubectl apply -k deploy/k8s/overlays/nas` first, or the pinned SHA stays): `kubectl -n shamebot rollout restart deployment/bot`, then `kubectl -n shamebot rollout status deployment/bot` and `kubectl -n shamebot logs -f deployment/bot`.
+2. **Before the user merges** (the bot runs `:latest` with `imagePullPolicy: Always`, so once the image publishes, any restart or NAS reboot runs the new code):
+   - Back up the DB (user): `kubectl -n shamebot create job --from=cronjob/db-backup db-backup-manual-$(date -u +%Y%m%d%H%M%S)`, wait for it, then copy that file in `<nas-backup-dir>` to a `-predeploy` name (the 04:00 UTC job reuses the date name).
+   - Note the SHA of the release running now, for rollback.
+   - If the batch adds `db/sqlite/` scripts, stop the bot now: `kubectl -n shamebot scale deployment/bot --replicas=0`, then `kubectl -n shamebot wait --for=delete pod -l app=bot --timeout=60s`.
+3. After the merge, wait for the "Publish image" run on `main` to pass (`gh run list --workflow publish.yml`). Note the SHA.
+4. Apply the extras from step 1, in this order (user). After a Compose fallback, first check `docker ps --filter name=valorantapp` is empty (if not: `docker compose stop bot`, `docker compose rm -f bot`), because every `apply` or scale-up starts the k3d bot.
+   - Migrations (bot already at 0): `scp -O` `data/myDatabase.db` to the PC (keep a copy), apply the scripts in filename order with `sqlite3`, copy it back over the same file, check it is still owned `999:10`.
+   - Env vars: update `<nas-app-dir>/valorantapp.env`, then `kubectl -n shamebot create secret generic valorantapp-secrets --from-env-file=<nas-app-dir>/valorantapp.env --dry-run=client -o yaml | kubectl apply -f -`.
+   - Manifest changes: `scp -O -r deploy <nas-ssh>:<nas-app-dir>/`, then `kubectl apply -k deploy/k8s/overlays/nas`. The overlay doesn't include `deploy/k8s/cronjobs/*` or `deploy/k8s/monitoring`: `apply -k` each one that changed (monitoring only once `kube-prometheus-stack` is installed, see its README).
+   - Digest changes (`tools/digest/` or `deploy/digest/`): the NAS has no clone, so from a `main` checkout copy them to the same relative paths (NAS: `mkdir -p <nas-app-dir>/tools`; PC: `scp -O -r tools/digest <nas-ssh>:<nas-app-dir>/tools/` and the `deploy/` copy above), then in `<nas-app-dir>` build and `k3d image import` per `deploy/k8s/cronjobs/digest/README.md` (cluster `shamebot`).
+5. **Update** (user): `kubectl -n shamebot scale deployment/bot --replicas=1`, then `kubectl -n shamebot rollout restart deployment/bot`, `kubectl -n shamebot rollout status deployment/bot` and `kubectl -n shamebot logs -f deployment/bot`. After an earlier `set image` rollback, run `kubectl apply -k deploy/k8s/overlays/nas` first, or the pinned SHA stays.
 6. Confirm `prod`, Discord connected, commands registered, a `Poll tick finished` line with players polled, no errors.
-7. Report the deployed SHA and where the backup is.
+7. Report the released SHA and where the backup is.
 
 ## Rollback
-- **Code rollback:** `kubectl -n shamebot set image deployment/bot bot=ghcr.io/haiethan1/valorantapp:<sha>` (note: a later `kubectl apply -k` puts `:latest` back).
-- **DB restore:** if a migration ran, restore the backup per `deploy/k8s/cronjobs/backup/README.md`.
-- **Fallback to Docker Compose** (same `data/` dir, no DB copy needed): `kubectl -n shamebot scale deployment/bot --replicas=0`, wait for the pod to terminate, then `docker compose up -d` in `<nas-app-dir>`. To go back to the Pi: `docs/plans/nas-move.md`.
+- **If a migration ran:** first scale to 0 and restore the `-predeploy` backup (`deploy/k8s/cronjobs/backup/README.md`), then set the image, then scale to 1.
+- **Code:** `kubectl -n shamebot set image deployment/bot bot=ghcr.io/haiethan1/valorantapp:<sha>`. A later `kubectl apply -k` puts `:latest` back.
+- **Fallback to Docker Compose** (untested on the NAS; same `data/` dir, no DB copy needed): `kubectl -n shamebot scale deployment/bot --replicas=0`, `kubectl -n shamebot wait --for=delete pod -l app=bot --timeout=60s`, set `VALORANTAPP_TAG=<known-good SHA>` in `<nas-app-dir>/.env`, then `docker compose pull && docker compose up -d`. To go back to the Pi: `docs/plans/nas-move.md`.
