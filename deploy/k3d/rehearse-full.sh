@@ -99,15 +99,13 @@ kubectl kustomize deploy/k8s/cronjobs/daily-report \
   | sed -e 's#ghcr.io/haiethan1/valorantapp:latest#valorantapp:dev#' -e 's#imagePullPolicy: Always#imagePullPolicy: Never#' -e 's#^spec:#spec:\n  suspend: true#' \
   | kubectl --context "$KUBE_CONTEXT" apply -f -
 
-UTC_HOUR="$(date -u +%H)"
-if (( 10#$UTC_HOUR < 11 )); then
-  echo "Skipping daily-report job run: UTC hour is $UTC_HOUR (< 11:00 UTC, job refuses before 11:00 UTC)."
-else
-  kubectl --context "$KUBE_CONTEXT" -n shamebot delete job daily-report-rehearsal --ignore-not-found
-  kubectl --context "$KUBE_CONTEXT" -n shamebot create job daily-report-rehearsal --from=cronjob/daily-report
-  kubectl --context "$KUBE_CONTEXT" -n shamebot wait --for=condition=complete job/daily-report-rehearsal --timeout=180s
-  kubectl --context "$KUBE_CONTEXT" -n shamebot logs job/daily-report-rehearsal --all-containers=true
-fi
+# Before 11:00 UTC the job only logs that it refuses, which still proves the image takes the job path.
+kubectl --context "$KUBE_CONTEXT" -n shamebot delete job daily-report-rehearsal --ignore-not-found
+kubectl --context "$KUBE_CONTEXT" -n shamebot create job daily-report-rehearsal --from=cronjob/daily-report
+kubectl --context "$KUBE_CONTEXT" -n shamebot wait --for=condition=complete job/daily-report-rehearsal --timeout=180s
+JOB_LOG="$(kubectl --context "$KUBE_CONTEXT" -n shamebot logs job/daily-report-rehearsal --all-containers=true)"
+echo "$JOB_LOG"
+grep -q "Daily report job:" <<<"$JOB_LOG"
 
 cat <<'EOF'
 

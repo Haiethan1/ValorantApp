@@ -22,7 +22,7 @@ kubectl -n shamebot logs -f job/daily-report-manual-1
 An image from before this CronJob ignores the `daily-report` argument and starts a **second full bot** (double posts).
 
 - Install the CronJob only after the release that adds it is published.
-- Before rolling the bot back to an older image, suspend it:
+- The job always runs `:latest`. Before `main` is reverted to an older release, or while the bot is stopped (migration, restore), suspend it:
 
 ```bash
 kubectl -n shamebot patch cronjob daily-report -p '{"spec":{"suspend":true}}'
