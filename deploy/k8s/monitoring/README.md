@@ -45,7 +45,7 @@ cd -
 
 ### Upgrade an existing install
 
-Create the certificate secret first: without it the new Grafana pod never starts. Keep the chart version that is already installed (the `CHART` column of the first command), from `<nas-app-dir>`:
+Create the certificate secret first: without it the new Grafana pod never starts. Keep the chart version that is already installed: in the `CHART` column of the first command, it is the number after `kube-prometheus-stack-` (such as `96.5.0`). From `<nas-app-dir>`:
 
 ```bash
 helm list -n monitoring
