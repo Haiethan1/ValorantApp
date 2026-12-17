@@ -93,6 +93,22 @@ if grep -q "No digest today" <<<"$DIGEST_LOG"; then
   exit 1
 fi
 
+echo "Running daily-report CronJob rehearsal..."
+# Local image only: a published image without the daily-report argument would start a second full bot.
+kubectl kustomize deploy/k8s/cronjobs/daily-report \
+  | sed -e 's#ghcr.io/haiethan1/valorantapp:latest#valorantapp:dev#' -e 's#imagePullPolicy: Always#imagePullPolicy: Never#' -e 's#^spec:#spec:\n  suspend: true#' \
+  | kubectl --context "$KUBE_CONTEXT" apply -f -
+
+UTC_HOUR="$(date -u +%H)"
+if (( 10#$UTC_HOUR < 11 )); then
+  echo "Skipping daily-report job run: UTC hour is $UTC_HOUR (< 11:00 UTC, job refuses before 11:00 UTC)."
+else
+  kubectl --context "$KUBE_CONTEXT" -n shamebot delete job daily-report-rehearsal --ignore-not-found
+  kubectl --context "$KUBE_CONTEXT" -n shamebot create job daily-report-rehearsal --from=cronjob/daily-report
+  kubectl --context "$KUBE_CONTEXT" -n shamebot wait --for=condition=complete job/daily-report-rehearsal --timeout=180s
+  kubectl --context "$KUBE_CONTEXT" -n shamebot logs job/daily-report-rehearsal --all-containers=true
+fi
+
 cat <<'EOF'
 
 Full local rehearsal complete.

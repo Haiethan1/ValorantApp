@@ -933,17 +933,50 @@ namespace ValorantApp.Valorant
         internal async Task RunDailyCheckAsync()
         {
             EpisodeActInfos? episodeActInfos = EpisodeActExtension.GetEpisodeActInfosForEndDate(NowUtc);
+            await SendDueReports(episodeActInfos);
+            await UpdateDiscordBotConfig();
+            // With the outbox on this means "queued"; delivery shows in the outbox gauges.
+            Interlocked.Exchange(ref _dailyLastSuccessUnix, _timeProvider.GetUtcNow().ToUnixTimeSeconds());
+        }
+
+        private async Task SendDueReports(EpisodeActInfos? episodeActInfos)
+        {
             // The daily report always runs: the act report stops at 00:00 UTC, so it cannot cover this morning.
             await SendDailyReport();
             if (episodeActInfos != null)
             {
                 await SendEpisodeActInfoReport(episodeActInfos);
             }
-
-            await UpdateDiscordBotConfig();
-            // With the outbox on this means "queued"; delivery shows in the outbox gauges.
-            Interlocked.Exchange(ref _dailyLastSuccessUnix, _timeProvider.GetUtcNow().ToUnixTimeSeconds());
         }
+
+        /// <summary>
+        /// The `daily-report` CronJob (#274): queues the due reports in the outbox for the running bot to send. Never posts itself.
+        /// Returns the process exit code.
+        /// </summary>
+        internal async Task<int> RunDailyReportJobAsync()
+        {
+            if (!_outboxEnabled)
+            {
+                Logger.LogWarning("Daily report job: the outbox is disabled, so the bot's own timer posts the report. Nothing to do.");
+                return 0;
+            }
+
+            // The window ends at today's 11:00 UTC: an earlier run would queue a partial report under today's dedupe key.
+            if (NowUtc.Hour < 11)
+            {
+                Logger.LogWarning($"Daily report job: refusing to run before 11:00 UTC (now {NowUtc:HH:mm}).");
+                return 0;
+            }
+
+            await SendDueReports(EpisodeActExtension.GetEpisodeActInfosForEndDate(NowUtc));
+            Logger.LogInformation($"Daily report job: {_reportRowsQueued} row(s) queued, {_reportRowsDuplicate} already queued, {_reportChannelFailures} channel(s) failed.");
+            // A retry is safe, the dedupe keys skip what already went in.
+            return _reportChannelFailures == 0 ? 0 : 1;
+        }
+
+        private int _reportRowsQueued;
+        private int _reportRowsDuplicate;
+        private int _reportChannelFailures;
 
         private async Task SendDailyReport()
         {
@@ -1143,6 +1176,7 @@ namespace ValorantApp.Valorant
                 }
                 catch (Exception ex)
                 {
+                    _reportChannelFailures++;
                     _sendFailures.Add(1, new KeyValuePair<string, object?>("kind", "daily"));
                     Logger.LogError(ex, $"Daily report error for channel {channelId}: {ex.Message}");
                 }
@@ -1155,7 +1189,7 @@ namespace ValorantApp.Valorant
         private void EnqueueReportPages(List<EmbedBuilder> pages, ulong channelId, string reportKey)
         {
             string nowIso = OutboxExtension.FormatUtc(NowUtc);
-            OutboxExtension.InsertRows(pages.Select((page, i) => new Outbox(
+            int inserted = OutboxExtension.InsertRows(pages.Select((page, i) => new Outbox(
                 kind: Outbox.KindDailyReport,
                 target_channel_id: channelId,
                 payload_json: OutboxEmbedPayload.FromEmbedBuilder(null, page).ToJson(),
@@ -1166,6 +1200,8 @@ namespace ValorantApp.Valorant
                 last_error: null,
                 created_at: nowIso,
                 sent_at: null)));
+            _reportRowsQueued += inserted;
+            _reportRowsDuplicate += pages.Count - inserted;
         }
 
         /// <summary>
