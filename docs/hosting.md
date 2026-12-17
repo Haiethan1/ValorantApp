@@ -168,7 +168,7 @@ kubectl -n shamebot scale deployment/bot --replicas=0
 ```
 
 ## Monitoring (k3d cluster)
-Cluster monitoring manifests live in [`deploy/k8s/monitoring/`](../deploy/k8s/monitoring/README.md) (`kube-prometheus-stack` Helm values, `PodMonitor` for `app=bot` port `9464` in `shamebot`, `PrometheusRule` alerts, and the `Shamebot` dashboard `ConfigMap`). Cluster Prometheus scrapes the bot pod via `PodMonitor` and Alertmanager posts to Discord via a Secret; Grafana is `ClusterIP`-only (no public exposure). Neither stack can report the NAS itself being down (see the `Watchdog` dead-man's-switch follow-up in [`deploy/k8s/monitoring/README.md`](../deploy/k8s/monitoring/README.md)).
+Cluster monitoring manifests live in [`deploy/k8s/monitoring/`](../deploy/k8s/monitoring/README.md) (`kube-prometheus-stack` Helm values, `PodMonitor` for `app=bot` port `9464` in `shamebot`, `PrometheusRule` alerts, and the `Shamebot` dashboard `ConfigMap`). Cluster Prometheus scrapes the bot pod via `PodMonitor` and Alertmanager posts to Discord via a Secret; Grafana is served over HTTPS (self-signed) on port 3003 to the home network only (no public exposure). Neither stack can report the NAS itself being down (see the `Watchdog` dead-man's-switch follow-up in [`deploy/k8s/monitoring/README.md`](../deploy/k8s/monitoring/README.md)).
 
 ## Environments
 | | Dev | Prod |

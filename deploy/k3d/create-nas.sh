@@ -26,5 +26,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Backups bind-mount (/var/lib/shamebot/backups) is used by the backup CronJob (PR #268).
 k3d cluster create shamebot \
   --config "$SCRIPT_DIR/cluster.yaml" \
+  --port "0.0.0.0:3003:30300@loadbalancer" \
   --volume "$DATA_DIR:/var/lib/shamebot/data@server:0" \
   --volume "$BACKUP_DIR:/var/lib/shamebot/backups@server:0"
