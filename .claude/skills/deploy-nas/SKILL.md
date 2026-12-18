@@ -29,11 +29,21 @@ Background and commands: `docs/hosting.md` ("Production on the NAS").
 4. **Always, even with no extras:** check `docker ps --filter name=valorantapp` is empty (if not, after a Compose fallback: `docker compose stop bot`, `docker compose rm -f bot`), because every `apply` or scale-up starts the k3d bot. Then apply the extras from step 1, in this order (user), copying files from a checkout of the released `main` commit.
    - Migrations (bot already at 0): `scp -O` `data/myDatabase.db` to the PC (keep a copy), apply the scripts in filename order with `sqlite3`, copy it back over the same file, `rm -f` any leftover `data/myDatabase.db-journal`, check it is still owned `999:10`.
    - Env vars: update `<nas-app-dir>/valorantapp.env`, then `kubectl -n shamebot create secret generic valorantapp-secrets --from-env-file=<nas-app-dir>/valorantapp.env --dry-run=client -o yaml | kubectl apply -f -`.
-   - Manifest changes: `scp -O -r deploy <nas-ssh>:<nas-app-dir>/`, then `kubectl apply -k deploy/k8s/overlays/nas`. The overlay doesn't include `deploy/k8s/cronjobs/*` or `deploy/k8s/monitoring`: `apply -k` each one that changed (monitoring only once `kube-prometheus-stack` is installed, see its README).
-   - Digest changes (`tools/digest/` or `deploy/digest/`): the NAS has no clone, so from a `main` checkout copy them to the same relative paths (NAS: `mkdir -p <nas-app-dir>/tools`; PC: `scp -O -r tools/digest <nas-ssh>:<nas-app-dir>/tools/` and the `deploy/` copy above), then in `<nas-app-dir>` build and `k3d image import` per `deploy/k8s/cronjobs/digest/README.md` (cluster `shamebot`).
+   - Changed files under `deploy/` or `tools/digest/`: copy them first, as below. The NAS has no clone.
+     PC (Git Bash only: `cmd` splits the single-quoted command and PowerShell corrupts binary pipes): `git -c core.autocrlf=false -c core.eol=lf archive <released-sha> deploy tools/digest | ssh <nas-ssh> 'cd <nas-app-dir> && tar -xf -'`.
+     Don't copy folders with `scp -O` and a `C:\...` path: it creates a remote folder named after the whole path and reports success.
+   - **Check the copy before any `build` or `apply`.** For one or two files the batch changed, run `MSYS_NO_PATHCONV=1 git cat-file blob <released-sha>:<path> | sha256sum` yourself, have the user run `sha256sum <path>` in `<nas-app-dir>`, and compare.
+   - Manifest changes: `kubectl apply -k deploy/k8s/overlays/nas`. The overlay doesn't include `deploy/k8s/cronjobs/*` or `deploy/k8s/monitoring`: `apply -k` each one that changed (monitoring only once `kube-prometheus-stack` is installed, see its README).
+   - Digest changes (`tools/digest/` or `deploy/digest/`): after the copy, in `<nas-app-dir>` build and `k3d image import` per `deploy/k8s/cronjobs/digest/README.md` (cluster `shamebot`).
 5. **Update** (user): `kubectl -n shamebot scale deployment/bot --replicas=1`, then `kubectl -n shamebot rollout restart deployment/bot`, `kubectl -n shamebot rollout status deployment/bot` and `kubectl -n shamebot logs -f deployment/bot`. After an earlier `set image` rollback, run `kubectl apply -k deploy/k8s/overlays/nas` first, or the pinned SHA stays.
 6. Confirm `prod`, Discord connected, commands registered, a `Poll tick finished` line with players polled, no errors.
 7. Report the released SHA and where the backup is.
+
+## Daily report CronJob
+It runs `:latest` against the live database, separately from the bot.
+- **Install** (first time, or after it changes) only once the new image is published: `kubectl apply -k deploy/k8s/cronjobs/daily-report`.
+- **Whenever you stop the bot** (migration, restore, rollback, Compose fallback), suspend it too: `kubectl -n shamebot patch cronjob daily-report -p '{"spec":{"suspend":true}}'`. Resume when the bot is back on the current release: `kubectl -n shamebot patch cronjob daily-report -p '{"spec":{"suspend":false}}'`.
+- Before `main` is reverted to a release without this job, suspend it: that image ignores `daily-report` and would start a second full bot.
 
 ## Rollback
 - **If a migration ran:** scale to 0, set the old image, restore the `-predeploy` backup (steps 1-3 of the restore procedure in `deploy/k8s/cronjobs/backup/README.md`), then scale to 1. Matches played since the backup get posted again.

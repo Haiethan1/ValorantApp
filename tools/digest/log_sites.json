@@ -542,6 +542,43 @@
     "method": "GetValorantUser"
   },
   {
+    "id": "a44c298a",
+    "level": "INF",
+    "prefix": "Daily report job: ",
+    "template": "Daily report job: {*} row(s) queued, {*} already queued, {*} channel(s) failed.",
+    "literals": [
+      "Daily report job: ",
+      " row(s) queued, ",
+      " already queued, ",
+      " channel(s) failed."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
+    "id": "80c2a00d",
+    "level": "WRN",
+    "prefix": "Daily report job: refusing to run before 11:00 UTC (now ",
+    "template": "Daily report job: refusing to run before 11:00 UTC (now {*}).",
+    "literals": [
+      "Daily report job: refusing to run before 11:00 UTC (now ",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
+    "id": "437d5376",
+    "level": "WRN",
+    "prefix": "Daily report job: the outbox is disabled, so the bot's own timer posts the report. Nothing to do.",
+    "template": "Daily report job: the outbox is disabled, so the bot's own timer posts the report. Nothing to do.",
+    "literals": [
+      "Daily report job: the outbox is disabled, so the bot's own timer posts the report. Nothing to do."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
     "id": "acb3a4ad",
     "level": "ERR",
     "prefix": "Error: ",

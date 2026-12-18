@@ -6,6 +6,7 @@ using Newtonsoft.Json.Linq;
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using ValorantApp;
@@ -308,6 +309,79 @@ namespace ValorantAppTests
                 DevToolsExtension.DeleteMatchEverywhere(matchId);
                 CleanUser();
             }
+        }
+
+        // #274: the CronJob and the bot's timer both run at 11:00, so they must produce the same dedupe keys.
+        [TestMethod]
+        public async Task DailyReportJob_QueuesOnceAlongsideTheTimerAndNeverPosts()
+        {
+            // An act end date, so both reports are due.
+            var clock = new FixedTimeProvider(new DateTimeOffset(2024, 1, 9, 11, 0, 0, TimeSpan.Zero));
+            var (actMatch, actStats, actId) = CreateTestMatch(new DateTime(2023, 11, 4, 20, 0, 0, DateTimeKind.Utc), "job-act-match");
+            var (dayMatch, dayStats, dayId) = CreateTestMatch(new DateTime(2024, 1, 9, 5, 0, 0, DateTimeKind.Utc), "job-day-match");
+
+            try
+            {
+                OutboxExtension.DeleteAllRows();
+                SeedUser();
+                MatchesExtension.InsertRow(actMatch);
+                MatchStatsExtension.InsertRow(actStats);
+                MatchesExtension.InsertRow(dayMatch);
+                MatchStatsExtension.InsertRow(dayStats);
+                var (program, notifier) = CreateProgram(clock, outboxEnabled: true);
+
+                Assert.AreEqual(0, await program.RunDailyReportJobAsync());
+                await program.RunDailyCheckAsync();
+
+                CollectionAssert.AreEquivalent(
+                    new[] { $"daily_report:2024-01-09:daily:{TestChannelId}:p1", $"daily_report:2024-01-09:act:{TestChannelId}:p1" },
+                    OutboxExtension.GetAllRows().Select(row => row.Dedupe_key).ToArray());
+                Assert.AreEqual(0, notifier.Sent.Count);
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(actId);
+                DevToolsExtension.DeleteMatchEverywhere(dayId);
+                CleanUser();
+            }
+        }
+
+        [DataTestMethod]
+        [DataRow(10, true, DisplayName = "before 11:00 UTC")]
+        [DataRow(11, false, DisplayName = "outbox disabled")]
+        public async Task DailyReportJob_DoesNothingWhenItShouldNotRun(int hour, bool outboxEnabled)
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, hour, 30, 0, TimeSpan.Zero));
+            var (match, stats, matchId) = CreateTestMatch(new DateTime(2026, 11, 23, 5, 0, 0, DateTimeKind.Utc));
+
+            try
+            {
+                OutboxExtension.DeleteAllRows();
+                SeedUser();
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+                var (program, notifier) = CreateProgram(clock, outboxEnabled);
+
+                Assert.AreEqual(0, await program.RunDailyReportJobAsync());
+
+                Assert.AreEqual(0, notifier.Sent.Count);
+                Assert.AreEqual(0, OutboxExtension.GetAllRows().Count);
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser();
+            }
+        }
+
+        [TestMethod]
+        public void DailyReportJob_RequiresAnExistingDatabase()
+        {
+            string missing = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.db");
+
+            Assert.IsFalse(global::ValorantApp.ValorantApp.DatabaseExists($"Data Source={missing};"));
+            Assert.IsTrue(global::ValorantApp.ValorantApp.DatabaseExists(DbSettings.Sqlite));
         }
 
         [TestMethod]

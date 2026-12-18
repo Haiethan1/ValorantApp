@@ -88,9 +88,9 @@ Live in k3d since 2026-12-16 (Docker Compose ran 2026-12-14 to 2026-12-16; #217)
 **Day to day** (on the NAS):
 - **Update** to the latest release (each push to `main` publishes an image): `kubectl -n shamebot rollout restart deployment/bot`, then `kubectl -n shamebot rollout status deployment/bot`.
   The pod pulls `:latest` on every start (`imagePullPolicy: Always`), so after a release is published, any restart or NAS reboot also updates it. The deploy procedure is the `deploy-nas` skill.
-- **Manifest or digest changes:** re-copy `deploy/` from the PC (`scp -O -r deploy <nas-ssh>:<nas-app-dir>/`, from a checkout of the released `main` commit) and run `kubectl apply -k deploy/k8s/overlays/nas`. The overlay doesn't include `deploy/k8s/cronjobs/*` or `deploy/k8s/monitoring`; apply each one that changed. If `tools/digest/` or `deploy/digest/` changed, also copy `tools/digest/` and rebuild + `k3d image import` per [`deploy/k8s/cronjobs/digest/README.md`](../deploy/k8s/cronjobs/digest/README.md).
+- **Manifest or digest changes:** re-copy it from the PC (Git Bash: `git -c core.autocrlf=false -c core.eol=lf archive <released-sha> deploy tools/digest | ssh <nas-ssh> 'cd <nas-app-dir> && tar -xf -'`, then compare a changed file's `sha256sum` on both sides; see the `deploy-nas` skill) and run `kubectl apply -k deploy/k8s/overlays/nas`. The overlay doesn't include `deploy/k8s/cronjobs/*` or `deploy/k8s/monitoring`; apply each one that changed. If `tools/digest/` or `deploy/digest/` changed, also rebuild + `k3d image import` per [`deploy/k8s/cronjobs/digest/README.md`](../deploy/k8s/cronjobs/digest/README.md).
 - **Migrations** (only if the release adds `db/sqlite/` scripts): follow the `deploy-nas` skill (bot at 0 replicas before the release publishes, scripts applied on the PC to a copy).
-- **Roll back (image):** `kubectl -n shamebot set image deployment/bot bot=ghcr.io/haiethan1/valorantapp:<sha>` (a later `kubectl apply -k` puts `:latest` back; until then, restarts keep the pinned SHA).
+- **Roll back (image):** `kubectl -n shamebot set image deployment/bot bot=ghcr.io/haiethan1/valorantapp:<sha>` (a later `kubectl apply -k` puts `:latest` back; until then, restarts keep the pinned SHA). If that image predates the `daily-report` CronJob, suspend the CronJob first (see [its README](../deploy/k8s/cronjobs/daily-report/README.md)).
 - **Logs:** `kubectl -n shamebot logs -f deployment/bot` (also `<nas-app-dir>/data/logs.txt` and `apilogs.txt`).
 - **Stop / start:** `kubectl -n shamebot scale deployment/bot --replicas=0` / `--replicas=1`.
 
@@ -168,7 +168,7 @@ kubectl -n shamebot scale deployment/bot --replicas=0
 ```
 
 ## Monitoring (k3d cluster)
-Cluster monitoring manifests live in [`deploy/k8s/monitoring/`](../deploy/k8s/monitoring/README.md) (`kube-prometheus-stack` Helm values, `PodMonitor` for `app=bot` port `9464` in `shamebot`, `PrometheusRule` alerts, and the `Shamebot` dashboard `ConfigMap`). Cluster Prometheus scrapes the bot pod via `PodMonitor` and Alertmanager posts to Discord via a Secret; Grafana is `ClusterIP`-only (no public exposure). Neither stack can report the NAS itself being down (see the `Watchdog` dead-man's-switch follow-up in [`deploy/k8s/monitoring/README.md`](../deploy/k8s/monitoring/README.md)).
+Cluster monitoring manifests live in [`deploy/k8s/monitoring/`](../deploy/k8s/monitoring/README.md) (`kube-prometheus-stack` Helm values, `PodMonitor` for `app=bot` port `9464` in `shamebot`, `PrometheusRule` alerts, and the `Shamebot` dashboard `ConfigMap`). Cluster Prometheus scrapes the bot pod via `PodMonitor` and Alertmanager posts to Discord via a Secret; Grafana is served over HTTPS (self-signed) on port 3003 to the home network only (no public exposure). Neither stack can report the NAS itself being down (see the `Watchdog` dead-man's-switch follow-up in [`deploy/k8s/monitoring/README.md`](../deploy/k8s/monitoring/README.md)).
 
 ## Environments
 | | Dev | Prod |

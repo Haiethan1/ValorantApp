@@ -118,6 +118,7 @@ spec:
    ```bash
    kubectl -n shamebot scale deployment/bot --replicas=0
    kubectl -n shamebot wait --for=delete pod -l app=bot --timeout=60s
+   kubectl -n shamebot patch cronjob daily-report -p '{"spec":{"suspend":true}}'   # it writes to the same database
    ```
 2. **Reach `bot-data-pvc` and `bot-backups-pvc`** using either:
    - **Option A (bind-mounted NAS folders):** work directly in `<data-dir>` and `<backup-dir>` passed to `deploy/k3d/create-nas.sh <data-dir> <backup-dir>`.
@@ -133,5 +134,6 @@ spec:
 4. **Scale the bot back up** and verify logs:
    ```bash
    kubectl -n shamebot scale deployment/bot --replicas=1
+   kubectl -n shamebot patch cronjob daily-report -p '{"spec":{"suspend":false}}'
    kubectl -n shamebot logs -f deployment/bot
    ```
