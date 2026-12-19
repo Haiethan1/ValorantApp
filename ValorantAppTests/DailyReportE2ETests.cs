@@ -478,6 +478,100 @@ namespace ValorantAppTests
             Assert.AreEqual(clock.Now.ToUnixTimeSeconds(), Read());
         }
 
+        // #319: restarts must not reset daily.report.last.success.timestamp when an older sent daily report exists.
+        [TestMethod]
+        public void DailyLastSuccessTimestamp_SurvivesRestartFromOutbox()
+        {
+            var lastSentAt = new DateTimeOffset(2026, 11, 22, 11, 0, 0, TimeSpan.Zero);
+            var restartAt = lastSentAt.AddHours(30);
+            var clock = new FixedTimeProvider(restartAt);
+
+            try
+            {
+                OutboxExtension.DeleteAllRows();
+                OutboxExtension.InsertRow(new Outbox(
+                    kind: Outbox.KindDailyReport,
+                    target_channel_id: TestChannelId,
+                    payload_json: "{}",
+                    dedupe_key: $"daily_report:2026-11-22:daily:{TestChannelId}:p1",
+                    status: Outbox.StatusSent,
+                    attempts: 1,
+                    next_attempt_at: OutboxExtension.FormatUtc(lastSentAt.UtcDateTime),
+                    last_error: null,
+                    created_at: OutboxExtension.FormatUtc(lastSentAt.UtcDateTime),
+                    sent_at: OutboxExtension.FormatUtc(lastSentAt.UtcDateTime)));
+
+                var (program, _) = CreateProgram(clock, outboxEnabled: true);
+                long value = -1;
+                using var listener = new System.Diagnostics.Metrics.MeterListener();
+                listener.InstrumentPublished = (i, l) => { if (i.Meter == program.Meter && i.Name == "daily.report.last.success.timestamp") l.EnableMeasurementEvents(i); };
+                listener.SetMeasurementEventCallback<long>((_, v, _, _) => value = v);
+                listener.Start();
+                listener.RecordObservableInstruments();
+
+                Assert.AreEqual(lastSentAt.ToUnixTimeSeconds(), value);
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
+            }
+        }
+
+        // #319: reports queued by the daily-report CronJob update the gauge once the outbox dispatcher sends them.
+        [TestMethod]
+        public async Task DailyLastSuccessTimestamp_UpdatesWhenCronJobReportIsDispatched()
+        {
+            var previousSentAt = new DateTimeOffset(2026, 11, 22, 11, 0, 0, TimeSpan.Zero);
+            var clock = new AdjustableClock(new DateTimeOffset(2026, 11, 23, 11, 5, 0, TimeSpan.Zero));
+            var (match, stats, matchId) = CreateTestMatch(new DateTime(2026, 11, 23, 5, 0, 0, DateTimeKind.Utc), "cron-gauge-match");
+
+            try
+            {
+                OutboxExtension.DeleteAllRows();
+                SeedUser();
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+
+                OutboxExtension.InsertRow(new Outbox(
+                    kind: Outbox.KindDailyReport,
+                    target_channel_id: TestChannelId,
+                    payload_json: "{}",
+                    dedupe_key: $"daily_report:2026-11-22:daily:{TestChannelId}:p1",
+                    status: Outbox.StatusSent,
+                    attempts: 1,
+                    next_attempt_at: OutboxExtension.FormatUtc(previousSentAt.UtcDateTime),
+                    last_error: null,
+                    created_at: OutboxExtension.FormatUtc(previousSentAt.UtcDateTime),
+                    sent_at: OutboxExtension.FormatUtc(previousSentAt.UtcDateTime)));
+
+                var (program, _) = CreateProgram(clock, outboxEnabled: true);
+                long Read()
+                {
+                    long value = -1;
+                    using var listener = new System.Diagnostics.Metrics.MeterListener();
+                    listener.InstrumentPublished = (i, l) => { if (i.Meter == program.Meter && i.Name == "daily.report.last.success.timestamp") l.EnableMeasurementEvents(i); };
+                    listener.SetMeasurementEventCallback<long>((_, v, _, _) => value = v);
+                    listener.Start();
+                    listener.RecordObservableInstruments();
+                    return value;
+                }
+
+                Assert.AreEqual(previousSentAt.ToUnixTimeSeconds(), Read());
+
+                await program.RunDailyReportJobAsync();
+                clock.Now = clock.Now.AddMinutes(1);
+                await program.RunOutboxDispatchAsync();
+
+                Assert.AreEqual(clock.Now.ToUnixTimeSeconds(), Read());
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser();
+            }
+        }
+
         private sealed class AdjustableClock(DateTimeOffset now) : TimeProvider
         {
             public DateTimeOffset Now { get; set; } = now;

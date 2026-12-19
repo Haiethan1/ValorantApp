@@ -64,8 +64,9 @@ namespace ValorantApp.Valorant
                 return last == 0 ? 0 : Stopwatch.GetElapsedTime(last).TotalSeconds;
             });
             Meter.CreateObservableGauge("players.tracked", () => Users.Count);
-            _dailyLastSuccessUnix = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
-            Meter.CreateObservableGauge("daily.report.last.success.timestamp", () => Interlocked.Read(ref _dailyLastSuccessUnix));
+            _dailyLastSuccessOutboxVersion = OutboxExtension.MutationVersion;
+            _dailyLastSuccessUnix = TryGetLatestDailyReportSentUnix() ?? _timeProvider.GetUtcNow().ToUnixTimeSeconds();
+            Meter.CreateObservableGauge("daily.report.last.success.timestamp", GetDailyLastSuccessUnix);
             if (_outboxEnabled)
             {
                 Meter.CreateObservableGauge("outbox.pending.count", () => GetPendingStatsCached().PendingCount);
@@ -154,8 +155,44 @@ namespace ValorantApp.Valorant
         private static readonly TimeSpan DefaultStallLimit = TimeSpan.FromMinutes(10);
         private static readonly TimeSpan HealthStallLimit = TimeSpan.FromMinutes(15);
         private long _lastTickFinished;
-        // Starts at construction so an alert on its age can't fire before the first run after a restart (#235).
+        // Seeded from the latest sent daily_report outbox row so restarts don't reset overdue alerts (#319);
+        // falls back to construction time on a fresh install (#235).
         private long _dailyLastSuccessUnix;
+        private long _dailyLastSuccessOutboxVersion;
+        private readonly object _dailyLastSuccessLock = new();
+
+        private static long? TryGetLatestDailyReportSentUnix()
+        {
+            try
+            {
+                return OutboxExtension.GetLatestSentTimestampUnix(Outbox.KindDailyReport);
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException)
+            {
+                return null;
+            }
+        }
+
+        private long GetDailyLastSuccessUnix()
+        {
+            long version = OutboxExtension.MutationVersion;
+            if (version != Interlocked.Read(ref _dailyLastSuccessOutboxVersion))
+            {
+                lock (_dailyLastSuccessLock)
+                {
+                    if (version != _dailyLastSuccessOutboxVersion)
+                    {
+                        long? latestSent = TryGetLatestDailyReportSentUnix();
+                        if (latestSent.HasValue && latestSent.Value > Interlocked.Read(ref _dailyLastSuccessUnix))
+                        {
+                            Interlocked.Exchange(ref _dailyLastSuccessUnix, latestSent.Value);
+                        }
+                        _dailyLastSuccessOutboxVersion = version;
+                    }
+                }
+            }
+            return Interlocked.Read(ref _dailyLastSuccessUnix);
+        }
         private readonly ManualResetEventSlim _watchdogStop = new();
 
         #endregion

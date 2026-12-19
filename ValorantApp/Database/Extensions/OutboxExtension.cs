@@ -256,6 +256,32 @@ namespace ValorantApp.Database.Extensions
             return (count, 0.0);
         }
 
+        public static long? GetLatestSentTimestampUnix(string kind)
+        {
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+
+            const string sql =
+                @"SELECT MAX(sent_at)
+                FROM outbox
+                WHERE kind = @kind
+                  AND status = @sent
+                  AND sent_at IS NOT NULL;";
+
+            using SqliteCommand command = new(sql, connection);
+            command.Parameters.AddWithValue("@kind", kind);
+            command.Parameters.AddWithValue("@sent", Outbox.StatusSent);
+
+            object? result = command.ExecuteScalar();
+            if (result is string sentAtStr
+                && DateTimeOffset.TryParse(sentAtStr, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTimeOffset sentAtUtc))
+            {
+                return sentAtUtc.ToUnixTimeSeconds();
+            }
+
+            return null;
+        }
+
         public static Outbox? GetByDedupeKey(string dedupeKey)
         {
             using SqliteConnection connection = new(connectionString);
