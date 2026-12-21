@@ -36,6 +36,7 @@ GUARD = os.path.join(HERE, "check_test_weakening.py")
 DEFAULT_BASE = "origin/develop"  # override: VERIFY_BASE env, or git config branch.<name>.verifyBase (stacked PRs)
 SLN = "ValorantApp.sln"
 CODE = re.compile(r"^(ValorantApp|ValorantAppTests)/.*\.(cs|csproj|json|config|sql|props|targets|resx)$"
+                  r"|^tools/digest/.*\.(py|json)$"  # verify runs gen_sites.py --check, so its inputs and outputs count
                   r"|^ValorantApp\.sln$|^db/|^Directory\.(Build|Packages)\.(props|targets)$"
                   r"|^(global\.json|[Nn]u[Gg]et\.[Cc]onfig|\.editorconfig)$", re.IGNORECASE)
 APP = re.compile(r"^ValorantApp/.*\.(cs|csproj|config)$")

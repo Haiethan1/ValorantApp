@@ -292,6 +292,15 @@ class HookTests(unittest.TestCase):
         self.assertEqual(self.stop(), 0)
         self.assertEqual(self.calls, 1)
 
+    def test_regenerated_digest_files_are_rechecked_after_a_failure(self):
+        self.repo.write("ValorantApp/New.cs", "class New {}")
+        self.outcome = "FAIL"
+        self.assertEqual(self.stop(), 2)
+        self.repo.write("tools/digest/log_sites.json", "{}")
+        self.outcome = "PASS"
+        self.assertEqual(self.stop(), 0)
+        self.assertEqual(self.calls, 2)
+
     def test_change_after_green_is_rechecked(self):
         self.repo.write("ValorantApp/New.cs", "class New {}")
         self.assertEqual(self.stop(), 0)
