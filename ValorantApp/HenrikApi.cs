@@ -162,11 +162,12 @@ namespace ValorantApp
             // Check if the rate limit headers exist and retrieve them
             if (responseHeaders.TryGetValues("x-ratelimit-limit", out IEnumerable<string>? rateLimitValues) &&
                 responseHeaders.TryGetValues("x-ratelimit-remaining", out IEnumerable<string>? rateRemainingValues) &&
-                responseHeaders.TryGetValues("x-ratelimit-reset", out IEnumerable<string>? rateResetValues))
+                responseHeaders.TryGetValues("x-ratelimit-reset", out IEnumerable<string>? rateResetValues) &&
+                int.TryParse(rateLimitValues.FirstOrDefault(), out int rateLimit) &&
+                int.TryParse(rateRemainingValues.FirstOrDefault(), out int rateRemaining) &&
+                int.TryParse(rateResetValues.FirstOrDefault(), out int rateReset) &&
+                rateLimit > 0)
             {
-                int rateLimit = int.Parse(rateLimitValues.First());
-                int rateRemaining = int.Parse(rateRemainingValues.First());
-                int rateReset = int.Parse(rateResetValues.First());
                 int rateUsed = rateLimit - rateRemaining;
                 int rateLimitTotal = rateLimit;
                 double percentRateLimit = rateUsed * 1.0 / rateLimitTotal;

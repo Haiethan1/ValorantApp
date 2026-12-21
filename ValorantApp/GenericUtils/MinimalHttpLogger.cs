@@ -28,6 +28,8 @@ using Microsoft.Extensions.Http.Logging;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Globalization;
+using System.Net.Http.Headers;
 using ValorantApp.GenericExtensions;
 
 namespace Microsoft.Extensions.DependencyInjection
@@ -77,15 +79,59 @@ namespace Microsoft.Extensions.DependencyInjection
             _logger = logger;
         }
 
-        // Requests by endpoint and status (a few series), and latency by endpoint only (histograms are the costly part).
+        // Requests by endpoint and status (a few series), and latency/size by endpoint only (histograms are the costly part).
         internal static readonly Meter HttpMeter = new("ValorantApp");
         private static readonly Counter<long> Requests = HttpMeter.CreateCounter<long>("http.requests");
+        private static readonly Counter<long> Errors = HttpMeter.CreateCounter<long>("http.errors");
         private static readonly Histogram<double> RequestDuration = HttpMeter.CreateHistogram<double>("http.request.duration", "s");
+        private static readonly Histogram<long> ResponseBytes = HttpMeter.CreateHistogram<long>("http.response.bytes", "bytes");
 
-        private static void RecordRequest(string endpoint, string status, TimeSpan elapsed)
+        private static int _rateLimitRemaining = -1;
+        private static int _rateLimitLimit = -1;
+
+        static RequestEndOnlyLogger()
+        {
+            HttpMeter.CreateObservableGauge("http.ratelimit.remaining", () =>
+            {
+                int v = Volatile.Read(ref _rateLimitRemaining);
+                return v >= 0 ? new[] { new Measurement<int>(v) } : Array.Empty<Measurement<int>>();
+            });
+            HttpMeter.CreateObservableGauge("http.ratelimit.limit", () =>
+            {
+                int v = Volatile.Read(ref _rateLimitLimit);
+                return v > 0 ? new[] { new Measurement<int>(v) } : Array.Empty<Measurement<int>>();
+            });
+        }
+
+        private static void RecordRequest(string endpoint, string status, TimeSpan elapsed, long? responseBytes = null)
         {
             Requests.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint), new KeyValuePair<string, object?>("status", status));
             RequestDuration.Record(elapsed.TotalSeconds, new KeyValuePair<string, object?>("endpoint", endpoint));
+            if (responseBytes.HasValue)
+            {
+                ResponseBytes.Record(responseBytes.Value, new KeyValuePair<string, object?>("endpoint", endpoint));
+            }
+        }
+
+        internal static string ClassifyException(Exception ex) =>
+            ex is OperationCanceledException or TimeoutException || ex.InnerException is TimeoutException
+                ? "timeout"
+                : "network";
+
+        internal static void RecordRateLimit(HttpResponseHeaders headers)
+        {
+            if (headers.TryGetValues("x-ratelimit-remaining", out var remainingValues) &&
+                int.TryParse(remainingValues.FirstOrDefault(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int remaining) &&
+                remaining >= 0)
+            {
+                Volatile.Write(ref _rateLimitRemaining, remaining);
+            }
+            if (headers.TryGetValues("x-ratelimit-limit", out var limitValues) &&
+                int.TryParse(limitValues.FirstOrDefault(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int limit) &&
+                limit > 0)
+            {
+                Volatile.Write(ref _rateLimitLimit, limit);
+            }
         }
 
         /// <summary>Maps a HenrikDev path to one of a few fixed names. Order matters: mmr-history before mmr.</summary>
@@ -117,13 +163,20 @@ namespace Microsoft.Extensions.DependencyInjection
             try
             {
                 var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                RecordRateLimit(response.Headers);
                 // Buffers the body. Without the token a stalled body outlives HttpClient.Timeout and hangs forever (#158).
-                string size;
-                try { size = (await response.GetResponseSize(cancellationToken).ConfigureAwait(false)).FormatSize(); }
+                long responseBytes;
+                try { responseBytes = await response.GetResponseSize(cancellationToken).ConfigureAwait(false); }
                 catch { response.Dispose(); throw; }
+                string size = responseBytes.FormatSize();
                 // After the body, so a slow download shows in the time.
-                string elapsedMs = stopwatch.GetElapsedTime().TotalMilliseconds.ToString("0");
-                RecordRequest(endpoint, ((int)response.StatusCode).ToString(), stopwatch.GetElapsedTime());
+                TimeSpan elapsed = stopwatch.GetElapsedTime();
+                string elapsedMs = elapsed.TotalMilliseconds.ToString("0");
+                RecordRequest(endpoint, ((int)response.StatusCode).ToString(), elapsed, responseBytes);
+                if (!response.IsSuccessStatusCode)
+                {
+                    Errors.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint), new KeyValuePair<string, object?>("kind", ((int)response.StatusCode).ToString()));
+                }
                 if (response.StatusCode == System.Net.HttpStatusCode.OK)
                 {
                     _logger.ApiInformation($"{request.Method} {requestUri} - {(int)response.StatusCode} {response.StatusCode} in {elapsedMs}ms. ({size})");
@@ -136,8 +189,10 @@ namespace Microsoft.Extensions.DependencyInjection
             }
             catch (Exception ex)
             {
-                RecordRequest(endpoint, "error", stopwatch.GetElapsedTime());
-                _logger.ApiError($"{request.Method} {requestUri} failed to respond in {stopwatch.GetElapsedTime().TotalMilliseconds:0}ms: {ex.GetType().Name}: {ex.Message}");
+                TimeSpan elapsed = stopwatch.GetElapsedTime();
+                RecordRequest(endpoint, "error", elapsed);
+                Errors.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint), new KeyValuePair<string, object?>("kind", ClassifyException(ex)));
+                _logger.ApiError($"{request.Method} {requestUri} failed to respond in {elapsed.TotalMilliseconds:0}ms: {ex.GetType().Name}: {ex.Message}");
                 throw;
             }
         }
