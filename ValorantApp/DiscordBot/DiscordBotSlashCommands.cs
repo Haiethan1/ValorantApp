@@ -317,7 +317,7 @@ namespace ValorantApp.DiscordBot
                 .WithMaxValues(1)
                 .AddOption("Neon -> Raze", "1", "Neon name -> Raze name")
                 .AddOption("Raze -> Neon", "2", "Raze name -> Neon name");
-            var temp1 = originalMessage.Components.First(x => x is ActionRowComponent actionRow && actionRow.Components.First().CustomId == "round_selection");
+            var temp1 = originalMessage.Components.First(x => x is ActionRowComponent actionRow && actionRow.Components.FirstOrDefault() is IInteractableComponent interactable && interactable.CustomId == "round_selection");
             List<IMessageComponent> components = new();
             components.Add(temp1);
             components.Add(killEventMenu.Build());
@@ -413,7 +413,7 @@ namespace ValorantApp.DiscordBot
         }
 
         // Commands that deferred must reply with a follow-up, so every reply in this module goes through here.
-        protected override Task RespondAsync(string? text = null, Embed[]? embeds = null, bool isTTS = false, bool ephemeral = false, AllowedMentions? allowedMentions = null, RequestOptions? options = null, MessageComponent? components = null, Embed? embed = null, PollProperties? poll = null) =>
+        protected override Task RespondAsync(string? text = null, Embed[]? embeds = null, bool isTTS = false, bool ephemeral = false, AllowedMentions? allowedMentions = null, RequestOptions? options = null, MessageComponent? components = null, Embed? embed = null, PollProperties? poll = null, MessageFlags flags = MessageFlags.None) =>
             InteractionReplies.SendAsync(Context.Interaction, text, embed, components);
 
         private async Task RespondErrorAsync(string message)
