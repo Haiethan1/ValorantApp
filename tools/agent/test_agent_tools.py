@@ -463,6 +463,48 @@ class HookTests(unittest.TestCase):
 
 
 
+class VerifyDigestTests(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo()
+        self.v = load_verify()
+        self.v.ROOT = self.repo.dir
+        self.v.shutil.which = lambda name: "/usr/bin/dotnet" if name == "dotnet" else None
+        self.v.build = lambda timeout: (True, [])
+        self.v.tests = lambda timeout: (True, {"total": 1, "passed": 1, "failed": 0, "skipped": 0}, [])
+        self.v.guard = lambda base, timeout=30: ("ok", [])
+
+    def tearDown(self):
+        self.repo.cleanup()
+
+    def write_gen_sites(self, exit_code, stderr_text=""):
+        self.repo.write(
+            "tools/digest/gen_sites.py",
+            f"import sys\nsys.stderr.write({stderr_text!r})\nsys.exit({exit_code})\n",
+        )
+
+    def test_quick_tier_passes_when_digest_check_passes(self):
+        self.write_gen_sites(0, "Unparsed call sites (1):\n  Foo.cs:1\n")
+        res = self.v.check("quick", None, False, self.v.CLI_TIMEOUTS)
+        self.assertEqual(res.verdict, "PASS")
+        self.assertIn(("Digest sites", "PASS"), res.rows)
+
+    def test_quick_tier_fails_with_gen_sites_hint_when_digest_out_of_date(self):
+        self.write_gen_sites(1, "Unparsed call sites (1):\n  Foo.cs:1\nOut of date: tools/digest/log_sites.json\n")
+        res = self.v.check("quick", None, False, self.v.CLI_TIMEOUTS)
+        self.assertEqual(res.verdict, "FAIL")
+        self.assertIn(("Digest sites", "FAIL"), res.rows)
+        rendered = self.v.render("quick", None, res)
+        self.assertIn("gen_sites.py", rendered)
+        self.assertIn("Out of date: tools/digest/log_sites.json", rendered)
+
+    def test_full_tier_fails_when_digest_out_of_date(self):
+        self.write_gen_sites(1, "Out of date: tools/digest/log_sites.json\n")
+        res = self.v.check("full", "develop", False, self.v.CLI_TIMEOUTS)
+        self.assertEqual(res.verdict, "FAIL")
+        self.assertIn(("Digest sites", "FAIL"), res.rows)
+        self.assertIn("gen_sites.py", self.v.render("full", "develop", res))
+
+
 class SmokeContainerTests(unittest.TestCase):
     """The env-file parser behind tools/agent/smoke_container.py (the rest needs Docker)."""
 
