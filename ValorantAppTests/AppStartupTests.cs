@@ -203,6 +203,67 @@ namespace ValorantAppTests
             Assert.AreEqual(0, gateway);
         }
 
+        [DataTestMethod]
+        [DataRow("1.0.0+abcdef1234567890", "abcdef1")]
+        [DataRow("1.0.0+abcdef1.dirty", "abcdef1")]
+        [DataRow("1.0.0+unknown", "unknown")]
+        [DataRow("1.0.0", "unknown")]
+        [DataRow("1.0.0+", "unknown")]
+        public void ExtractCommit_ParsesInformationalVersion(string informationalVersion, string expected)
+        {
+            Assert.AreEqual(expected, global::ValorantApp.ValorantApp.ExtractCommit(informationalVersion));
+        }
+
+        [TestMethod]
+        public void BuildServices_RegistersBuildInfoAndInitializesDiscordCommandCounters()
+        {
+            var commandsInitialized = new List<(string Command, string Outcome, long Value)>();
+            int? buildInfoValue = null;
+            string? buildInfoCommit = null;
+
+            using ServiceProvider provider = global::ValorantApp.ValorantApp.BuildServices(new AppOptions());
+            var program = provider.GetRequiredService<BaseValorantProgram>();
+
+            using var listener = new System.Diagnostics.Metrics.MeterListener();
+            listener.InstrumentPublished = (i, l) =>
+            {
+                if (i.Meter == program.Meter) l.EnableMeasurementEvents(i);
+            };
+            listener.SetMeasurementEventCallback<int>((i, v, tags, _) =>
+            {
+                if (i.Name == "build.info")
+                {
+                    buildInfoValue = v;
+                    foreach (var t in tags)
+                    {
+                        if (t.Key == "commit") buildInfoCommit = (string?)t.Value;
+                    }
+                }
+            });
+            listener.SetMeasurementEventCallback<long>((i, v, tags, _) =>
+            {
+                if (i.Name == "discord.commands")
+                {
+                    string? cmd = null, outcome = null;
+                    foreach (var t in tags)
+                    {
+                        if (t.Key == "command") cmd = (string?)t.Value;
+                        if (t.Key == "outcome") outcome = (string?)t.Value;
+                    }
+                    commandsInitialized.Add((cmd!, outcome!, v));
+                }
+            });
+            listener.Start();
+
+            provider.GetRequiredService<global::ValorantApp.ValorantApp>();
+            listener.RecordObservableInstruments();
+
+            Assert.AreEqual(1, buildInfoValue);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(buildInfoCommit));
+            Assert.IsTrue(commandsInitialized.Contains(("mmr", "ok", 0L)));
+            Assert.IsTrue(commandsInitialized.Contains(("mmr", "error", 0L)));
+        }
+
         [TestMethod]
         public void BuildServices_Production_ResolvesFullGraphWithRealNotifier()
         {

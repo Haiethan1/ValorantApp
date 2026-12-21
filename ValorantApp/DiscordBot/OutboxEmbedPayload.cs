@@ -18,6 +18,8 @@ namespace ValorantApp.DiscordBot
         public string? ThumbnailUrl { get; set; }
         public string? ImageUrl { get; set; }
         public List<OutboxEmbedField> Fields { get; set; } = new();
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public long? MatchEndUnix { get; set; }
 
         public static OutboxEmbedPayload FromEmbedBuilder(string? text, EmbedBuilder builder)
         {

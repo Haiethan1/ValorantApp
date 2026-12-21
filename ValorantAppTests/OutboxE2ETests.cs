@@ -505,5 +505,71 @@ namespace ValorantAppTests
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
         }
+
+        [TestMethod]
+        public async Task OutboxPath_RecordsRecapDelayFromMatchEnd_AndInitializesOutboxOutcomes()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            // Matches_11_4_2023.json has game_length = 1871s; starting at 11:25:00Z ends at 11:56:11Z (229s before 12:00:00Z).
+            DateTime matchTime = new(2026, 11, 23, 11, 25, 0, DateTimeKind.Utc);
+            var (matchesJson, matchId) = LoadRewrittenMatchFixture(matchTime);
+            string mmrHistoryJson = LoadRewrittenMmrHistoryFixture(matchId, newTier: 23, rrChange: 21);
+
+            try
+            {
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+
+                var handler = new StubHttpMessageHandler(matchesJson, mmrHistoryJson);
+                var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var factoryMock = new Mock<IHttpClientFactory>();
+                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+
+                var initializedOutcomes = new List<(string Outcome, long Value)>();
+                var recapDelays = new List<double>();
+                using var listener = new MeterListener();
+                listener.InstrumentPublished = (i, l) =>
+                {
+                    if (i.Meter.Name == "ValorantApp" && (i.Name == "outbox.sends" || i.Name == "match.recap.delay"))
+                    {
+                        l.EnableMeasurementEvents(i);
+                    }
+                };
+                listener.SetMeasurementEventCallback<long>((i, v, tags, _) =>
+                {
+                    if (i.Name != "outbox.sends") return;
+                    foreach (var t in tags)
+                    {
+                        if (t.Key == "outcome") initializedOutcomes.Add(((string)t.Value!, v));
+                    }
+                });
+                listener.SetMeasurementEventCallback<double>((i, v, _, _) =>
+                {
+                    if (i.Name == "match.recap.delay") recapDelays.Add(v);
+                });
+                listener.Start();
+
+                using var program = new BaseValorantProgram(new RecordingNotifier(), factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
+
+                CollectionAssert.IsSubsetOf(
+                    new[] { ("sent", 0L), ("retry", 0L), ("dead", 0L) },
+                    initializedOutcomes);
+
+                await program.RunPollTickAsync();
+                Assert.AreEqual(0, recapDelays.Count, "Delay must be recorded when posted to Discord, not when enqueued");
+
+                int attempted = await program.RunOutboxDispatchAsync();
+                Assert.AreEqual(2, attempted);
+                Assert.AreEqual(1, recapDelays.Count, "Only match_recap (not rank_change) should record match.recap.delay");
+                Assert.AreEqual(229.0, recapDelays[0], 0.001);
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+                ValorantUsersExtension.DeleteRow(EthanPuuid, EthanDiscordId);
+            }
+        }
     }
 }

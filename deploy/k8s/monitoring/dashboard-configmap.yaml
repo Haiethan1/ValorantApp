@@ -200,7 +200,8 @@ data:
         {
           "id": 5,
           "type": "timeseries",
-          "title": "Matches found per hour",
+          "title": "Matches found",
+          "description": "Whole-number matches found per time bucket (minimum 1h) over the selected range.",
           "gridPos": {
             "x": 12,
             "y": 4,
@@ -214,15 +215,37 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "sum(increase(valorantapp_matches_found[1h]))",
+              "interval": "1h",
+              "expr": "round(sum(increase(valorantapp_matches_found[$__interval])))",
               "legendFormat": "matches"
             }
-          ]
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "barAlignment": -1
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "sum"
+              ]
+            }
+          }
         },
         {
           "id": 6,
           "type": "timeseries",
-          "title": "Failures per hour",
+          "title": "Failures",
+          "description": "Whole-number poll and Discord send failures per time bucket (minimum 1h) over the selected range.",
           "gridPos": {
             "x": 0,
             "y": 12,
@@ -236,15 +259,37 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "sum(increase(valorantapp_poll_player_failures[1h]))",
+              "interval": "1h",
+              "expr": "round(sum(increase(valorantapp_poll_player_failures[$__interval])))",
               "legendFormat": "poll player failures"
             },
             {
               "refId": "B",
-              "expr": "sum by (kind) (increase(valorantapp_discord_send_failures[1h]))",
+              "interval": "1h",
+              "expr": "round(sum by (kind) (increase(valorantapp_discord_send_failures[$__interval])))",
               "legendFormat": "discord: {{kind}}"
             }
-          ]
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "barAlignment": -1
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "sum"
+              ]
+            }
+          }
         },
         {
           "id": 7,
@@ -383,6 +428,83 @@ data:
           }
         },
         {
+          "id": 25,
+          "type": "stat",
+          "title": "Running version",
+          "description": "Commit SHA of the running bot container.",
+          "gridPos": {
+            "x": 12,
+            "y": 28,
+            "w": 6,
+            "h": 4
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "instant": true,
+              "expr": "topk(1, max by (commit) (valorantapp_build_info{job=\"valorantapp\"}))",
+              "legendFormat": "{{commit}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "values": false,
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": ""
+            },
+            "textMode": "name",
+            "colorMode": "value",
+            "graphMode": "none"
+          }
+        },
+        {
+          "id": 26,
+          "type": "stat",
+          "title": "Time since last match found",
+          "description": "Elapsed time since the newest recorded match end (or latest match found in the current session).",
+          "gridPos": {
+            "x": 18,
+            "y": 28,
+            "w": 6,
+            "h": 4
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "time() - max(valorantapp_match_last_found_timestamp)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              }
+            },
+            "overrides": []
+          }
+        },
+        {
           "id": 12,
           "type": "timeseries",
           "title": "HenrikDev requests by endpoint and status",
@@ -441,7 +563,8 @@ data:
         {
           "id": 14,
           "type": "timeseries",
-          "title": "Slash commands per hour",
+          "title": "Slash commands",
+          "description": "Whole-number slash commands handled per time bucket (minimum 1h) over the selected range.",
           "gridPos": {
             "x": 0,
             "y": 40,
@@ -455,15 +578,30 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "sum by (command, outcome) (increase(valorantapp_discord_commands[1h]))",
+              "interval": "1h",
+              "expr": "round(sum by (command, outcome) (increase(valorantapp_discord_commands[$__interval])))",
               "legendFormat": "{{command}} {{outcome}}"
             }
           ],
           "fieldConfig": {
             "defaults": {
-              "unit": "short"
+              "unit": "short",
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "barAlignment": -1
+              }
             },
             "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "sum"
+              ]
+            }
           }
         },
         {
@@ -583,8 +721,8 @@ data:
         {
           "id": 18,
           "type": "timeseries",
-          "title": "Outbox sends per hour by outcome",
-          "description": "Outbox send attempts per hour by outcome (sent, retry, dead). These metrics only exist when the outbox is enabled.",
+          "title": "Outbox sends by outcome",
+          "description": "Whole-number outbox send attempts by outcome (sent, retry, dead) per time bucket (minimum 1h) over the selected range. These metrics only exist when the outbox is enabled.",
           "gridPos": {
             "x": 0,
             "y": 52,
@@ -598,15 +736,30 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "sum by (outcome) (increase(valorantapp_outbox_sends[1h]))",
+              "interval": "1h",
+              "expr": "round(sum by (outcome) (increase(valorantapp_outbox_sends[$__interval])))",
               "legendFormat": "{{outcome}}"
             }
           ],
           "fieldConfig": {
             "defaults": {
-              "unit": "short"
+              "unit": "short",
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "barAlignment": -1
+              }
             },
             "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "sum"
+              ]
+            }
           }
         },
         {
@@ -798,6 +951,148 @@ data:
           "fieldConfig": {
             "defaults": {
               "unit": "s"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 27,
+          "type": "timeseries",
+          "title": "SQLite database size",
+          "description": "Size of myDatabase.db plus its -wal file (if present).",
+          "gridPos": {
+            "x": 0,
+            "y": 82,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max(valorantapp_db_size_bytes)",
+              "legendFormat": "DB + WAL"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 28,
+          "type": "timeseries",
+          "title": "Match-to-Discord recap delay",
+          "description": "Elapsed time from match end (game_start + game_length) to recap posted in Discord (1h window).",
+          "gridPos": {
+            "x": 12,
+            "y": 82,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(increase(valorantapp_match_recap_delay_sum[1h])) / sum(increase(valorantapp_match_recap_delay_count[1h]))",
+              "legendFormat": "avg"
+            },
+            {
+              "refId": "B",
+              "expr": "histogram_quantile(0.50, sum by (le) (increase(valorantapp_match_recap_delay_bucket[1h])))",
+              "legendFormat": "p50"
+            },
+            {
+              "refId": "C",
+              "expr": "histogram_quantile(0.95, sum by (le) (increase(valorantapp_match_recap_delay_bucket[1h])))",
+              "legendFormat": "p95"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 29,
+          "type": "timeseries",
+          "title": "Prometheus disk use",
+          "description": "TSDB blocks and WAL bytes on disk (retention 15d / 20GB).",
+          "gridPos": {
+            "x": 0,
+            "y": 90,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(prometheus_tsdb_storage_blocks_bytes)",
+              "legendFormat": "blocks"
+            },
+            {
+              "refId": "B",
+              "expr": "sum(prometheus_tsdb_wal_storage_size_bytes)",
+              "legendFormat": "WAL"
+            },
+            {
+              "refId": "C",
+              "expr": "sum(prometheus_tsdb_storage_blocks_bytes) + (sum(prometheus_tsdb_wal_storage_size_bytes) or vector(0))",
+              "legendFormat": "total"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 30,
+          "type": "timeseries",
+          "title": "Prometheus series count",
+          "description": "Active TSDB head series and top scrape targets by samples scraped.",
+          "gridPos": {
+            "x": 12,
+            "y": 90,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(prometheus_tsdb_head_series)",
+              "legendFormat": "total head series"
+            },
+            {
+              "refId": "B",
+              "expr": "topk(8, sum by (job) (scrape_samples_scraped))",
+              "legendFormat": "target: {{job}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0
             },
             "overrides": []
           }

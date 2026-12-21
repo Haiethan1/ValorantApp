@@ -130,7 +130,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t valorantapp:ci .
+      - run: docker build --build-arg GIT_SHA="$GITHUB_SHA" -t valorantapp:ci .
       - run: docker run --rm --init -e VALORANTAPP_ENV=Production valorantapp:ci 2>&1 | grep "Missing required configuration"
 
   digest-tools:

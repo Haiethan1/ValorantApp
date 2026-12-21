@@ -91,6 +91,26 @@ namespace ValorantApp
         internal static bool DatabaseExists(string connectionString) =>
             File.Exists(new SqliteConnectionStringBuilder(connectionString).DataSource);
 
+        private static int _meterAdapterConfigured;
+        private static readonly double[] RecapDelayBuckets = [5, 10, 15, 30, 45, 60, 90, 120, 180, 300, 600, 900, 1800, 3600];
+
+        internal static void ConfigureMeterAdapter()
+        {
+            if (Interlocked.Exchange(ref _meterAdapterConfigured, 1) != 0)
+            {
+                return;
+            }
+
+            Metrics.ConfigureMeterAdapter(options =>
+            {
+                // Keep low-volume bounded counters alive as long as prometheus-net allows (max 1 day) so increase() doesn't drop the first event.
+                options.MetricsExpireAfter = TimeSpan.FromDays(1);
+                Func<Instrument, double[]> defaultBuckets = options.ResolveHistogramBuckets;
+                options.ResolveHistogramBuckets = instrument =>
+                    instrument.Name == "match.recap.delay" ? RecapDelayBuckets : defaultBuckets(instrument);
+            });
+        }
+
         private static void StartMetricsServer(int? port, ILogger<ValorantApp> logger)
         {
             if (port == null)
@@ -100,6 +120,7 @@ namespace ValorantApp
 
             try
             {
+                ConfigureMeterAdapter();
                 new MetricServer(port.Value).Start();
             }
             catch (Exception ex)
@@ -291,8 +312,36 @@ namespace ValorantApp
             _interactionDelay = _program.Meter.CreateHistogram<double>("discord.interaction.handler.delay", "s");
 
             string version = typeof(ValorantApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+            string commit = ExtractCommit(version);
+            _program.Meter.CreateObservableGauge("build.info", () => new Measurement<int>(1, new KeyValuePair<string, object?>("commit", commit)));
+            foreach (string command in new[] { "mmr", "addme", "addchannel", "deletechannel", "deleteuser", "heatmap" })
+            {
+                _commandCount.Add(0, new KeyValuePair<string, object?>("command", command), new KeyValuePair<string, object?>("outcome", "ok"));
+                _commandCount.Add(0, new KeyValuePair<string, object?>("command", command), new KeyValuePair<string, object?>("outcome", "error"));
+            }
+
             _logger.LogInformation("Starting ValorantApp");
             _logger.LogInformation($"ValorantApp version {version}, {(AppConfig.Current.IsProduction ? "prod" : "dev")} on {Environment.MachineName}, pid {Environment.ProcessId}");
+        }
+
+        internal static string ExtractCommit(string informationalVersion)
+        {
+            int plus = informationalVersion.IndexOf('+');
+            if (plus < 0 || plus + 1 >= informationalVersion.Length)
+            {
+                return "unknown";
+            }
+
+            string rev = informationalVersion[(plus + 1)..];
+            int dot = rev.IndexOf('.');
+            if (dot > 0)
+            {
+                rev = rev[..dot];
+            }
+
+            return rev.Length > 7 && !string.Equals(rev, "unknown", StringComparison.OrdinalIgnoreCase)
+                ? rev[..7]
+                : rev;
         }
 
         public async Task RunBotAsync()

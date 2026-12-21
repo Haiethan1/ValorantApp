@@ -380,5 +380,36 @@ namespace ValorantAppTests
             await dispatcher.DispatchDueAsync();
             Assert.IsNull(OutboxExtension.GetByDedupeKey("within-day"), "Prune should run again after 24 hours");
         }
+
+        [TestMethod]
+        public async Task Dispatcher_RecordsRecapDelayOnlyWhenMatchEndUnixPresentOnMatchRecap()
+        {
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+
+            OutboxEmbedPayload withEnd = OutboxEmbedPayload.FromEmbedBuilder("<@1>", new EmbedBuilder().WithTitle("Recap"));
+            withEnd.MatchEndUnix = clock.GetUtcNow().ToUnixTimeSeconds() - 120;
+            OutboxEmbedPayload legacyNoEnd = OutboxEmbedPayload.FromEmbedBuilder("<@1>", new EmbedBuilder().WithTitle("Legacy"));
+            OutboxEmbedPayload rankWithEnd = OutboxEmbedPayload.FromEmbedBuilder("<@1>", new EmbedBuilder().WithTitle("Rank"));
+            rankWithEnd.MatchEndUnix = clock.GetUtcNow().ToUnixTimeSeconds() - 60;
+
+            string iso = OutboxExtension.FormatUtc(now);
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, withEnd.ToJson(), "recap:1", Outbox.StatusPending, 0, iso, null, iso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 1UL, legacyNoEnd.ToJson(), "recap:legacy", Outbox.StatusPending, 0, iso, null, iso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRankChange, 1UL, rankWithEnd.ToJson(), "rank:1", Outbox.StatusPending, 0, iso, null, iso, null)));
+
+            using Meter meter = new("TestRecapDelayMeter");
+            Histogram<double> delayHistogram = meter.CreateHistogram<double>("match.recap.delay", "s");
+            var recorded = new List<double>();
+            using var listener = new MeterListener();
+            listener.InstrumentPublished = (i, l) => { if (i.Meter == meter) l.EnableMeasurementEvents(i); };
+            listener.SetMeasurementEventCallback<double>((_, v, _, _) => recorded.Add(v));
+            listener.Start();
+
+            var dispatcher = new OutboxDispatcher(new RecordingNotifier(), NullLogger.Instance, clock, recapDelayHistogram: delayHistogram);
+            Assert.AreEqual(3, await dispatcher.DispatchDueAsync());
+
+            CollectionAssert.AreEqual(new[] { 120.0 }, recorded);
+        }
     }
 }

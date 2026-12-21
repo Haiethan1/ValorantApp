@@ -124,6 +124,30 @@ namespace ValorantApp.Database.Extensions
             return reader.Read();
         }
 
+        /// <summary>Returns the latest stored match end time in Unix seconds, or null if no match has a start time.</summary>
+        public static long? GetLatestMatchEndUnix()
+        {
+            try
+            {
+                using SqliteConnection connection = new(connectionString);
+                connection.Open();
+
+                const string sql = "SELECT MAX(game_start + game_length) FROM Matches WHERE game_start IS NOT NULL;";
+                using SqliteCommand command = new(sql, connection);
+                object? result = command.ExecuteScalar();
+                if (result == null || result == DBNull.Value)
+                {
+                    return null;
+                }
+
+                return Convert.ToInt64(result);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         public static Matches? CreateFromJson(MatchJson? match)
         {
             if (match == null || match.Metadata == null || match.Metadata.MatchId == null)

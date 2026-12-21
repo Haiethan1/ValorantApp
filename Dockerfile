@@ -1,8 +1,9 @@
 # linux-x64 image for the NAS (docs/plans/nas-move.md). Debian base: native SQLite needs glibc, and the app needs ICU and tzdata.
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+ARG GIT_SHA=unknown
 WORKDIR /src
 COPY ValorantApp/ ValorantApp/
-RUN dotnet publish ValorantApp -c Release -r linux-x64 --self-contained false -o /out
+RUN dotnet publish ValorantApp -c Release -r linux-x64 --self-contained false -p:SourceRevisionId=$GIT_SHA -o /out
 
 # aspnet, not runtime: a dependency needs the ASP.NET Core shared framework.
 FROM mcr.microsoft.com/dotnet/aspnet:8.0

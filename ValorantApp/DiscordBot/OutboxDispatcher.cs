@@ -26,6 +26,7 @@ namespace ValorantApp.DiscordBot
         private readonly ILogger _logger;
         private readonly TimeProvider _timeProvider;
         private readonly Counter<long>? _sendsCounter;
+        private readonly Histogram<double>? _recapDelayHistogram;
         private readonly int _maxAttempts;
         private readonly TimeSpan _leaseTimeout;
         private DateTime _lastPruneUtc = DateTime.MinValue;
@@ -36,12 +37,14 @@ namespace ValorantApp.DiscordBot
             TimeProvider? timeProvider = null,
             Counter<long>? sendsCounter = null,
             int maxAttempts = DefaultMaxAttempts,
-            TimeSpan? leaseTimeout = null)
+            TimeSpan? leaseTimeout = null,
+            Histogram<double>? recapDelayHistogram = null)
         {
             _notifier = notifier;
             _logger = logger;
             _timeProvider = timeProvider ?? TimeProvider.System;
             _sendsCounter = sendsCounter;
+            _recapDelayHistogram = recapDelayHistogram;
             _maxAttempts = maxAttempts;
             _leaseTimeout = leaseTimeout ?? DefaultLeaseTimeout;
         }
@@ -128,8 +131,14 @@ namespace ValorantApp.DiscordBot
             try
             {
                 await _notifier.SendEmbedAsync(row.Target_channel_id, payload.Text, payload.ToEmbedBuilder());
-                OutboxExtension.MarkSent(row.Id, row.Attempts, NowUtc);
+                DateTimeOffset sentAt = _timeProvider.GetUtcNow();
+                OutboxExtension.MarkSent(row.Id, row.Attempts, sentAt.UtcDateTime);
                 RecordOutcome("sent");
+                if (row.Kind == Outbox.KindMatchRecap && payload.MatchEndUnix is long matchEndUnix)
+                {
+                    double delaySeconds = (sentAt - DateTimeOffset.FromUnixTimeSeconds(matchEndUnix)).TotalSeconds;
+                    _recapDelayHistogram?.Record(Math.Max(0, delaySeconds));
+                }
             }
             catch (Exception ex)
             {
