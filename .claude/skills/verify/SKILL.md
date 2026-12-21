@@ -13,7 +13,7 @@ python -I tools/agent/verify.py --tier quick         # build + every test (~35 s
 ```
 
 ## Prerequisites
-- .NET 8 SDK, Python 3.10+ (stdlib only), git.
+- .NET 10 SDK, Python 3.10+ (stdlib only), git.
 - The replay needs both the base and head to build. If the base predates manual test mode it reports SKIPPED.
 
 ## Tiers: what each proves

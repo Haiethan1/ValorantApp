@@ -14,7 +14,7 @@ on a Raspberry Pi and now in Docker on a home NAS.
 - (WIP) `/heatmap`: per-round kill positions
 
 ## Quick start (development)
-Requirements: .NET 8 SDK, a Discord bot token (separate **dev** bot recommended), a
+Requirements: .NET 10 SDK, a Discord bot token (separate **dev** bot recommended), a
 [HenrikDev API key](https://docs.henrikdev.xyz).
 
 ```bash
@@ -31,7 +31,7 @@ The SQLite database (`myDatabase.db`) is created automatically in the working di
 
 ## How it works
 ```
-Discord ◄──► ValorantApp (.NET 8 in Docker on a NAS) ──► HenrikDev Valorant API
+Discord ◄──► ValorantApp (.NET 10 in Docker on a NAS) ──► HenrikDev Valorant API
                  └─► SQLite
 ```
 Every 30 s the poller checks 15 tracked players (round-robin) for new matches. That keeps it
@@ -45,7 +45,7 @@ More detail:
 - [docs/backlog.md](docs/backlog.md): known issues and tech debt
 
 ## Tech stack
-C# / .NET 8 · Discord.Net · Microsoft.Data.Sqlite · Serilog ·
+C# / .NET 10 · Discord.Net · Microsoft.Data.Sqlite · Serilog ·
 OpenTelemetry · MSTest + Moq · deployed as a `linux-x64` Docker image to a home NAS.
 
 ## Working on this repo with AI

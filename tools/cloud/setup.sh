@@ -10,9 +10,9 @@ export DOTNET_NOLOGO=1
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 
 # Ubuntu's own package, so this works with "Limited" network access (no download from dot.net).
-if ! command -v dotnet >/dev/null 2>&1 || ! dotnet --list-sdks | grep -q '^8\.'; then
+if ! command -v dotnet >/dev/null 2>&1 || ! dotnet --list-sdks | grep -q '^10\.'; then
   apt-get update -y
-  apt-get install -y --no-install-recommends dotnet-sdk-8.0
+  apt-get install -y --no-install-recommends dotnet-sdk-10.0
 fi
 
 # tools/agent/verify.py and the guard are Python 3 stdlib only.
