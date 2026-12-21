@@ -37,11 +37,7 @@ namespace ValorantApp.Valorant
         internal Meter Meter { get; } = new("ValorantApp");
         private readonly Histogram<double> _tickDuration, _recapDelay;
         private readonly Counter<long> _matchesFound, _pollFailures, _sendFailures, _outboxSends;
-
-        static BaseValorantProgram()
-        {
-            global::ValorantApp.ValorantApp.ConfigureMeterAdapter();
-        }
+        private Action? _touchExternalCounters;
 
         [ActivatorUtilitiesConstructor]
         public BaseValorantProgram(IDiscordNotifier notifier, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider = null)
@@ -64,18 +60,6 @@ namespace ValorantApp.Valorant
             _sendFailures = Meter.CreateCounter<long>("discord.send.failures");
             _outboxSends = Meter.CreateCounter<long>("outbox.sends");
             _outboxDispatcher = new OutboxDispatcher(_notifier, Logger, _timeProvider, _outboxSends, recapDelayHistogram: _recapDelay);
-
-            // Seed low-volume counter series at 0 so Prometheus increase() doesn't drop the first event after a restart.
-            _matchesFound.Add(0);
-            _pollFailures.Add(0);
-            _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "recap"));
-            _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "daily"));
-            if (_outboxEnabled)
-            {
-                _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "sent"));
-                _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "retry"));
-                _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "dead"));
-            }
 
             // Read on the scrape thread, so it keeps rising while the poller is hung.
             Meter.CreateObservableGauge("poll.seconds.since.last.tick", () =>
@@ -374,6 +358,30 @@ namespace ValorantApp.Valorant
         /// </summary>
         internal Task RunPollTickAsync() => SendScheduledMessage();
 
+        internal void SetCounterTouchCallback(Action callback) => _touchExternalCounters = callback;
+
+        internal void TouchCounters()
+        {
+            _matchesFound.Add(0);
+            _pollFailures.Add(0);
+            TouchPeriodicCounters();
+        }
+
+        private void TouchPeriodicCounters()
+        {
+            // Zero, so the series exists before the first failure, and stays alive past MetricsExpireAfter (1 day).
+            _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "recap"));
+            _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "daily"));
+            if (_outboxEnabled)
+            {
+                _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "sent"));
+                _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "retry"));
+                _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "dead"));
+            }
+
+            _touchExternalCounters?.Invoke();
+        }
+
         private async Task SendScheduledMessage()
         {
             long started = Stopwatch.GetTimestamp();
@@ -393,15 +401,7 @@ namespace ValorantApp.Valorant
                 _tickDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds);
                 _matchesFound.Add(_tickMatches);
                 _pollFailures.Add(_tickFailed);
-                // Zero, so the series exists before the first failure.
-                _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "recap"));
-                _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "daily"));
-                if (_outboxEnabled)
-                {
-                    _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "sent"));
-                    _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "retry"));
-                    _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "dead"));
-                }
+                TouchPeriodicCounters();
                 // The digest counts ticks by this line (tools/digest/digest.py).
                 Logger.LogInformation($"Poll tick finished in {Stopwatch.GetElapsedTime(started).TotalSeconds:0.0}s: {_tickPolled} players polled, {_tickMatches} new matches, {_tickFailed} failed.{(aborted ? " Aborted." : "")}");
             }
@@ -421,7 +421,23 @@ namespace ValorantApp.Valorant
             List<BaseValorantMatch> found = usersMatchStats.Values.OrderBy(x => x.Matches.Game_Start).ToList();
             List<string> matchIds = found.Select(x => x.Matches.Match_Id).Distinct().ToList();
             _tickMatches = matchIds.Count;
-            Interlocked.Exchange(ref _lastMatchFoundUnix, _timeProvider.GetUtcNow().ToUnixTimeSeconds());
+            long? maxFoundEndUnix = found
+                .Where(m => m.Matches.Game_Start.HasValue)
+                .Select(m => (long?)(m.Matches.Game_Start!.Value + m.Matches.Game_Length))
+                .Max();
+            if (maxFoundEndUnix is long endUnix)
+            {
+                long current;
+                do
+                {
+                    current = Interlocked.Read(ref _lastMatchFoundUnix);
+                    if (endUnix <= current)
+                    {
+                        break;
+                    }
+                }
+                while (Interlocked.CompareExchange(ref _lastMatchFoundUnix, endUnix, current) != current);
+            }
 
             foreach (string matchid in matchIds)
             {

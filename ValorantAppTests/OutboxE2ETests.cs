@@ -550,10 +550,17 @@ namespace ValorantAppTests
                 listener.Start();
 
                 using var program = new BaseValorantProgram(new RecordingNotifier(), factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
+                global::ValorantApp.ValorantApp.InitializeMetrics(program);
 
                 CollectionAssert.IsSubsetOf(
                     new[] { ("sent", 0L), ("retry", 0L), ("dead", 0L) },
                     initializedOutcomes);
+
+                using var stream = new MemoryStream();
+                await Prometheus.Metrics.DefaultRegistry.CollectAndExportAsTextAsync(stream);
+                string scrape = System.Text.Encoding.UTF8.GetString(stream.ToArray());
+                StringAssert.Contains(scrape, "valorantapp_outbox_sends{outcome=\"retry\"} 0");
+                StringAssert.Contains(scrape, "valorantapp_outbox_sends{outcome=\"dead\"} 0");
 
                 await program.RunPollTickAsync();
                 Assert.AreEqual(0, recapDelays.Count, "Delay must be recorded when posted to Discord, not when enqueued");

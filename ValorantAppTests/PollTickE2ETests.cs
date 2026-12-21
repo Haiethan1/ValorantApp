@@ -423,17 +423,22 @@ namespace ValorantAppTests
         [TestMethod]
         public async Task PollTick_RecordsLastMatchDbSizeAndRecapDelayMetrics()
         {
+            global::ValorantApp.ValorantApp.ConfigureMeterAdapter();
             var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
             // Fixture game_length is 676s, so match starts 676 + 45s before clock -> match ends 45s before recap send.
             DateTime matchTime = clock.GetUtcNow().UtcDateTime.AddSeconds(-676 - 45);
             var (fixtureJson, matchId, _) = LoadRewrittenFixture(matchTime);
+            var (olderFixture, _, _) = LoadRewrittenFixture(clock.GetUtcNow().UtcDateTime.AddHours(-2));
+            string olderMatchId = "bbbbbbbb-0000-4000-8000-000000000321";
+            string olderJson = olderFixture.Replace(matchId, olderMatchId);
 
             try
             {
                 SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
-                var (program, _, _) = CreateProgram(fixtureJson, clock);
+                var (program, _, handler) = CreateProgram(fixtureJson, clock);
+                int touchCallbackCount = 0;
+                program.SetCounterTouchCallback(() => touchCallbackCount++);
 
-                long? lastMatchBefore = null;
                 long? lastMatchAfter = null;
                 long? dbSize = null;
                 var recapDelays = new List<double>();
@@ -455,24 +460,31 @@ namespace ValorantAppTests
                 await ExportAsync();
 
                 listener.RecordObservableInstruments();
-                lastMatchBefore = lastMatchAfter;
-                Assert.IsNull(lastMatchBefore, "No match timestamp should be emitted when the DB has no matches");
+                Assert.IsNull(lastMatchAfter, "No match timestamp should be emitted when the DB has no matches");
                 Assert.IsNotNull(dbSize);
                 Assert.IsTrue(dbSize > 0, "SQLite DB size should be positive");
 
                 await program.RunPollTickAsync();
                 listener.RecordObservableInstruments();
 
-                Assert.AreEqual(clock.GetUtcNow().ToUnixTimeSeconds(), lastMatchAfter);
+                long expectedEndUnix = clock.GetUtcNow().ToUnixTimeSeconds() - 45;
+                Assert.AreEqual(expectedEndUnix, lastMatchAfter);
+                Assert.AreEqual(1, touchCallbackCount, "Poll tick must re-touch external counters to prevent 1-day expiration");
                 Assert.AreEqual(1, recapDelays.Count);
                 Assert.AreEqual(45.0, recapDelays[0], 0.001);
+
+                // Finding an older match later must never move match.last.found.timestamp backwards.
+                handler.MatchesByPuuid[EthanPuuid] = olderJson;
+                await program.RunPollTickAsync();
+                listener.RecordObservableInstruments();
+                Assert.AreEqual(expectedEndUnix, lastMatchAfter);
 
                 string scrape = await ExportAsync();
                 StringAssert.Contains(scrape, "valorantapp_db_size_bytes ");
                 StringAssert.Contains(scrape, "valorantapp_match_last_found_timestamp ");
                 StringAssert.Contains(scrape, "valorantapp_match_recap_delay_bucket{le=\"60\"}");
 
-                // Restarting a program against the populated DB initializes match.last.found.timestamp from stored matches.
+                // Restarting a program against the populated DB initializes match.last.found.timestamp to the same value.
                 using var restarted = new BaseValorantProgram(new RecordingNotifier(), Mock.Of<IHttpClientFactory>(), NullLogger<BaseValorantProgram>.Instance, clock);
                 long? restartedLastMatch = null;
                 using var restartedListener = new MeterListener();
@@ -480,11 +492,12 @@ namespace ValorantAppTests
                 restartedListener.SetMeasurementEventCallback<long>((_, v, _, _) => restartedLastMatch = v);
                 restartedListener.Start();
                 restartedListener.RecordObservableInstruments();
-                Assert.AreEqual(clock.GetUtcNow().ToUnixTimeSeconds() - 45, restartedLastMatch);
+                Assert.AreEqual(expectedEndUnix, restartedLastMatch);
             }
             finally
             {
                 DevToolsExtension.DeleteMatchEverywhere(matchId);
+                DevToolsExtension.DeleteMatchEverywhere(olderMatchId);
                 CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
             }
         }

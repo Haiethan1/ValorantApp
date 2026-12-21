@@ -256,12 +256,32 @@ namespace ValorantAppTests
             listener.Start();
 
             provider.GetRequiredService<global::ValorantApp.ValorantApp>();
+            program.TouchCounters();
             listener.RecordObservableInstruments();
 
             Assert.AreEqual(1, buildInfoValue);
             Assert.IsFalse(string.IsNullOrWhiteSpace(buildInfoCommit));
             Assert.IsTrue(commandsInitialized.Contains(("mmr", "ok", 0L)));
             Assert.IsTrue(commandsInitialized.Contains(("mmr", "error", 0L)));
+        }
+
+        [TestMethod]
+        public async Task MetricsDefaultRegistry_FirstCollect_ContainsSeededCounters()
+        {
+            using ServiceProvider provider = global::ValorantApp.ValorantApp.BuildServices(new AppOptions());
+            var program = provider.GetRequiredService<BaseValorantProgram>();
+            provider.GetRequiredService<global::ValorantApp.ValorantApp>();
+
+            global::ValorantApp.ValorantApp.InitializeMetrics(program);
+
+            using var stream = new MemoryStream();
+            await Prometheus.Metrics.DefaultRegistry.CollectAndExportAsTextAsync(stream);
+            string scrape = System.Text.Encoding.UTF8.GetString(stream.ToArray());
+
+            StringAssert.Contains(scrape, "valorantapp_discord_commands{command=\"mmr\",outcome=\"ok\"} 0");
+            StringAssert.Contains(scrape, "valorantapp_discord_send_failures{kind=\"recap\"} 0");
+            StringAssert.Contains(scrape, "valorantapp_matches_found ");
+            StringAssert.Contains(scrape, "valorantapp_poll_player_failures ");
         }
 
         [TestMethod]

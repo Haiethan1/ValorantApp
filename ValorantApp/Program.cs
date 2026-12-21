@@ -69,7 +69,7 @@ namespace ValorantApp
             }
 
             ValorantApp program = serviceProvider.GetRequiredService<ValorantApp>();
-            StartMetricsServer(AppConfig.Current.MetricsPort, serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
+            StartMetricsServer(AppConfig.Current.MetricsPort, serviceProvider.GetRequiredService<BaseValorantProgram>(), serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
             StartHealthServer(AppConfig.Current.HealthPort, serviceProvider.GetRequiredService<BaseValorantProgram>(), serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
 
             program.RunBotAsync().GetAwaiter().GetResult();
@@ -111,7 +111,15 @@ namespace ValorantApp
             });
         }
 
-        private static void StartMetricsServer(int? port, ILogger<ValorantApp> logger)
+        internal static void InitializeMetrics(BaseValorantProgram program)
+        {
+            ConfigureMeterAdapter();
+            // prometheus-net starts its MeterListener on the first DefaultRegistry collect, so collect once before seeding.
+            Metrics.DefaultRegistry.CollectAndExportAsTextAsync(Stream.Null).GetAwaiter().GetResult();
+            program.TouchCounters();
+        }
+
+        private static void StartMetricsServer(int? port, BaseValorantProgram program, ILogger<ValorantApp> logger)
         {
             if (port == null)
             {
@@ -120,7 +128,7 @@ namespace ValorantApp
 
             try
             {
-                ConfigureMeterAdapter();
+                InitializeMetrics(program);
                 new MetricServer(port.Value).Start();
             }
             catch (Exception ex)
@@ -314,14 +322,19 @@ namespace ValorantApp
             string version = typeof(ValorantApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
             string commit = ExtractCommit(version);
             _program.Meter.CreateObservableGauge("build.info", () => new Measurement<int>(1, new KeyValuePair<string, object?>("commit", commit)));
+            _program.SetCounterTouchCallback(TouchCommandCounters);
+
+            _logger.LogInformation("Starting ValorantApp");
+            _logger.LogInformation($"ValorantApp version {version}, {(AppConfig.Current.IsProduction ? "prod" : "dev")} on {Environment.MachineName}, pid {Environment.ProcessId}");
+        }
+
+        private void TouchCommandCounters()
+        {
             foreach (string command in new[] { "mmr", "addme", "addchannel", "deletechannel", "deleteuser", "heatmap" })
             {
                 _commandCount.Add(0, new KeyValuePair<string, object?>("command", command), new KeyValuePair<string, object?>("outcome", "ok"));
                 _commandCount.Add(0, new KeyValuePair<string, object?>("command", command), new KeyValuePair<string, object?>("outcome", "error"));
             }
-
-            _logger.LogInformation("Starting ValorantApp");
-            _logger.LogInformation($"ValorantApp version {version}, {(AppConfig.Current.IsProduction ? "prod" : "dev")} on {Environment.MachineName}, pid {Environment.ProcessId}");
         }
 
         internal static string ExtractCommit(string informationalVersion)

@@ -988,7 +988,7 @@ data:
           "id": 28,
           "type": "timeseries",
           "title": "Match-to-Discord recap delay",
-          "description": "Elapsed time from match end (game_start + game_length) to recap posted in Discord (1h window).",
+          "description": "Elapsed time from match end (game_start + game_length) to recap posted in Discord (1h window). Note: the first recap after a restart is not counted by increase().",
           "gridPos": {
             "x": 12,
             "y": 82,
@@ -1041,17 +1041,17 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "sum(prometheus_tsdb_storage_blocks_bytes)",
+              "expr": "sum(prometheus_tsdb_storage_blocks_bytes) or vector(0)",
               "legendFormat": "blocks"
             },
             {
               "refId": "B",
-              "expr": "sum(prometheus_tsdb_wal_storage_size_bytes)",
+              "expr": "sum(prometheus_tsdb_wal_storage_size_bytes) or vector(0)",
               "legendFormat": "WAL"
             },
             {
               "refId": "C",
-              "expr": "sum(prometheus_tsdb_storage_blocks_bytes) + (sum(prometheus_tsdb_wal_storage_size_bytes) or vector(0))",
+              "expr": "(sum(prometheus_tsdb_storage_blocks_bytes) or vector(0)) + (sum(prometheus_tsdb_wal_storage_size_bytes) or vector(0))",
               "legendFormat": "total"
             }
           ],
