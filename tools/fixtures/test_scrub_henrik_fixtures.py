@@ -476,6 +476,276 @@ class ScrubHenrikFixturesTests(unittest.TestCase):
             self.assertNotIn(OWNER_PUUID.lower(), text)
             self.assertNotIn("ownersecretname", text)
 
+    def test_dict_keys_collected_scrubbed_and_leak_scanned(self):
+        unseen_puuid = "11111111-2222-4333-8444-555555555599"
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_dir = os.path.join(tmp, "raw")
+            out_dir = os.path.join(tmp, "out")
+            os.makedirs(raw_dir)
+            fixtures = build_v4_fixtures()
+            fixtures["keyed.json"] = {
+                "teams": {unseen_puuid: {"won": True}},
+                "stats_by_player": {"KeyOnlySecret#KEY1": {"kills": 5}},
+            }
+            for name, payload in fixtures.items():
+                with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+
+            res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+            self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
+            with open(os.path.join(out_dir, "keyed.json"), encoding="utf-8") as f:
+                keyed = json.load(f)
+            team_keys = list(keyed["teams"].keys())
+            self.assertTrue(team_keys[0].startswith("aaaaaaaa-"))
+            stat_keys = list(keyed["stats_by_player"].keys())
+            self.assertRegex(stat_keys[0], r"^Player\d+#TAG\d+$")
+
+            # A dict key that still contains a secret substring must fail closed.
+            raw_leak = os.path.join(tmp, "raw_leak")
+            out_leak = os.path.join(tmp, "out_leak")
+            os.makedirs(raw_leak)
+            fixtures["keyed.json"] = {"prefix_OwnerSecretName": {"ok": 1}}
+            for name, payload in fixtures.items():
+                with open(os.path.join(raw_leak, name), "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+            res_leak = run_scrubber(raw_leak, out_leak, OWNER_PUUID)
+            self.assertEqual(res_leak.returncode, 1)
+            self.assertFalse(os.path.exists(out_leak))
+
+    def test_name_tag_without_puuid_allocated_and_scrubbed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_dir = os.path.join(tmp, "raw")
+            out_dir = os.path.join(tmp, "out")
+            os.makedirs(raw_dir)
+            fixtures = build_v4_fixtures()
+            fixtures["mmr_history_renamed.json"] = {
+                "status": 200,
+                "name": "RenamedSecret",
+                "tag": "REN1",
+                "data": [],
+            }
+            fixtures["matches_v4_premier.json"]["data"][0]["metadata"]["mvp"] = {
+                "name": "MvpNoPuuid",
+                "tag": "MVP1",
+            }
+            for name, payload in fixtures.items():
+                with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+
+            res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+            self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
+            combined = ""
+            for name in fixtures:
+                with open(os.path.join(out_dir, name), encoding="utf-8") as f:
+                    combined += f.read().lower()
+            for secret in ("renamedsecret", "ren1", "mvpnopuuid", "mvp1"):
+                self.assertNotIn(secret, combined)
+
+    def test_alternate_identity_keys_and_fail_closed_uuids(self):
+        unseen_dm_puuid = "11111111-2222-4333-8444-555555555577"
+        unseen_subj = "11111111-2222-4333-8444-555555555578"
+        alt_match = "99999999-8888-4777-8666-555555555579"
+        alt_party = "88888888-7777-4666-8555-444444444479"
+        prem_id = "77777777-6666-4555-8444-333333333379"
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_dir = os.path.join(tmp, "raw")
+            out_dir = os.path.join(tmp, "out")
+            os.makedirs(raw_dir)
+            fixtures = build_v4_fixtures()
+            fixtures["alt_shapes.json"] = {
+                "subject": unseen_subj,
+                "player_id": ALLY_PUUID,
+                "matchId": alt_match,
+                "partyId": alt_party,
+                "player_name": "AltPlayerName",
+                "game_name": "AltGameName",
+                "tag_line": "ALT1",
+                "riot_id": "AltRiotName#ALT2",
+                "match": {"id": alt_match},
+                "party": {"id": alt_party},
+                "player": {"id": unseen_subj},
+                "metadata": {
+                    "premier": {"id": prem_id, "name": "PremSecret", "tag": "PRM", "members": [unseen_subj]}
+                },
+                "dm": {
+                    "player_team": unseen_dm_puuid,
+                    "killer_team": unseen_dm_puuid,
+                    "victim_team": unseen_dm_puuid,
+                    "assistant_team": unseen_dm_puuid,
+                    "receiver_team": unseen_dm_puuid,
+                },
+            }
+            for name, payload in fixtures.items():
+                with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+
+            res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+            self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
+            with open(os.path.join(out_dir, "alt_shapes.json"), encoding="utf-8") as f:
+                text = f.read().lower()
+            for secret in (
+                unseen_dm_puuid, unseen_subj, alt_match, alt_party, prem_id,
+                "altplayername", "altgamename", "alt1", "altriotname", "alt2", "premsecret", "prm",
+            ):
+                self.assertNotIn(secret.lower(), text)
+
+            # A UUID outside the asset allowlist must fail closed.
+            raw_bad = os.path.join(tmp, "raw_bad")
+            out_bad = os.path.join(tmp, "out_bad")
+            os.makedirs(raw_bad)
+            fixtures["alt_shapes.json"]["unexpected_field"] = "https://example.com/12345678-1234-4123-8123-1234567890ab"
+            for name, payload in fixtures.items():
+                with open(os.path.join(raw_bad, name), "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+            res_bad = run_scrubber(raw_bad, out_bad, OWNER_PUUID)
+            self.assertEqual(res_bad.returncode, 1)
+            self.assertFalse(os.path.exists(out_bad))
+
+    def test_short_and_substring_leaks_caught(self):
+        for leak_note in ("Al", "NA", "ZR", "team_Alice", "Ace#NA1"):
+            with self.subTest(leak_note=leak_note), tempfile.TemporaryDirectory() as tmp:
+                raw_dir = os.path.join(tmp, "raw")
+                out_dir = os.path.join(tmp, "out")
+                os.makedirs(raw_dir)
+                fixtures = build_v4_fixtures()
+                fixtures["matches_v4_premier.json"]["data"][0]["players"].append(
+                    {
+                        "puuid": "11111111-2222-4333-8444-555555555588",
+                        "name": "Alice",
+                        "tag": "NA1",
+                        "team_id": "Blue",
+                    }
+                )
+                fixtures["matches_v4_premier.json"]["data"][0]["players"].append(
+                    {
+                        "puuid": "11111111-2222-4333-8444-555555555589",
+                        "name": "Al",
+                        "tag": "NA",
+                        "team_id": "Blue",
+                    }
+                )
+                fixtures["matches_v4_premier.json"]["data"][0]["teams"][0]["premier_roster"]["tag"] = "ZR"
+                fixtures["extra.json"] = {"note": leak_note}
+                for name, payload in fixtures.items():
+                    with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                        json.dump(payload, f)
+                res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+                self.assertEqual(res.returncode, 1, msg=f"expected fail for {leak_note}")
+                self.assertFalse(os.path.exists(out_dir))
+
+    def test_nested_match_list_without_players_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_dir = os.path.join(tmp, "raw")
+            out_dir = os.path.join(tmp, "out")
+            os.makedirs(raw_dir)
+            with open(os.path.join(raw_dir, "account.json"), "w", encoding="utf-8") as f:
+                json.dump(build_v4_fixtures()["account_v2.json"], f)
+            with open(os.path.join(raw_dir, "mmr_history_v2.json"), "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "status": 200,
+                        "data": {
+                            "history": [
+                                {"metadata": {"match_id": MATCH_UUID}, "unknown_players": []}
+                            ]
+                        },
+                    },
+                    f,
+                )
+            res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+            self.assertEqual(res.returncode, 1)
+            self.assertFalse(os.path.exists(out_dir))
+
+    def test_out_dir_guards_and_id_base_offsets_names(self):
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(SCRUBBER), "..", ".."))
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_dir = os.path.join(tmp, "raw")
+            out_dir = os.path.join(tmp, "out")
+            os.makedirs(raw_dir)
+            for name, payload in build_v4_fixtures().items():
+                with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+
+            # In-repo out_dir refused
+            in_repo_out = os.path.join(repo_root, "tmp_scrub_out_test")
+            res_repo = run_scrubber(raw_dir, in_repo_out, OWNER_PUUID)
+            self.assertNotEqual(res_repo.returncode, 0)
+            self.assertFalse(os.path.exists(in_repo_out))
+
+            # Non-empty out_dir refused
+            os.makedirs(out_dir)
+            with open(os.path.join(out_dir, "stale.json"), "w", encoding="utf-8") as f:
+                f.write("{}")
+            res_nonempty = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+            self.assertNotEqual(res_nonempty.returncode, 0)
+
+            # --id-base offsets PlayerNN, TAGNN, TeamNN, TMNN, allowing re-scrub of scrubbed output
+            out_first = os.path.join(tmp, "out_first")
+            res_first = run_scrubber(raw_dir, out_first, OWNER_PUUID)
+            self.assertEqual(res_first.returncode, 0, msg=res_first.stderr)
+
+            out_second = os.path.join(tmp, "out_second")
+            res_second = run_scrubber(
+                out_first, out_second, "aaaaaaaa-0000-4000-8000-000000000001", ("--id-base", "200")
+            )
+            self.assertEqual(res_second.returncode, 0, msg=res_second.stderr + res_second.stdout)
+            with open(os.path.join(out_second, "account_v2.json"), encoding="utf-8") as f:
+                acc2 = json.load(f)["data"]
+            self.assertEqual(acc2["name"], "Player201")
+            self.assertEqual(acc2["tag"], "TAG201")
+
+    def test_fetch_script_encodes_name_tag_uses_curl_config_and_refuses_nonempty_dir(self):
+        script = os.path.join(os.path.dirname(SCRUBBER), "fetch_henrik_fixtures.sh")
+        syntax = subprocess.run(["bash", "-n", script], capture_output=True, text=True)
+        self.assertEqual(syntax.returncode, 0, msg=syntax.stderr)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = os.path.join(tmp, "home")
+            raw_dir = os.path.join(fake_home, "henrik-fixtures-raw")
+            os.makedirs(raw_dir)
+            with open(os.path.join(raw_dir, "old.json"), "w", encoding="utf-8") as f:
+                f.write("{}")
+            env = {**os.environ, "HOME": fake_home}
+            res = subprocess.run(["bash", script, "A B#?", "T 1", OWNER_PUUID], env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("not empty", res.stdout + res.stderr)
+
+            # Clean raw_dir + stub curl & sleep to verify URL encoding and -K - Authorization header
+            os.remove(os.path.join(raw_dir, "old.json"))
+            os.rmdir(raw_dir)
+            bin_dir = os.path.join(tmp, "bin")
+            os.makedirs(bin_dir)
+            log_path = os.path.join(tmp, "curl.log")
+            curl_stub = os.path.join(bin_dir, "curl")
+            with open(curl_stub, "w", encoding="utf-8") as f:
+                f.write(
+                    f"#!/usr/bin/env bash\n"
+                    f"cfg=$(cat)\n"
+                    f"printf '%s | %s\\n' \"$*\" \"$cfg\" >> {json.dumps(log_path)}\n"
+                    f"printf '200'\n"
+                )
+            sleep_stub = os.path.join(bin_dir, "sleep")
+            with open(sleep_stub, "w", encoding="utf-8") as f:
+                f.write("#!/usr/bin/env bash\nexit 0\n")
+            os.chmod(curl_stub, 0o755)
+            os.chmod(sleep_stub, 0o755)
+
+            env["PATH"] = f"{bin_dir}:{os.environ.get('PATH', '')}"
+            res2 = subprocess.run(
+                ["bash", script, "My Name#1?", "N A", OWNER_PUUID],
+                input="secret-key-123\n",
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res2.returncode, 0, msg=res2.stderr + res2.stdout)
+            with open(log_path, encoding="utf-8") as f:
+                calls = f.read()
+            self.assertIn("v1/account/My%20Name%231%3F/N%20A", calls)
+            self.assertIn("v2/account/My%20Name%231%3F/N%20A", calls)
+            self.assertIn('header = "Authorization: secret-key-123"', calls)
+            self.assertNotIn(" -H ", calls)
+
 
 if __name__ == "__main__":
     unittest.main()
