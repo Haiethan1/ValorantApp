@@ -36,6 +36,7 @@ class Faker:
         self.tags = {}        # real (name, tag) -> fake tag
         self.tags_ci = {}     # real (name.lower(), tag.lower()) -> fake tag
         self.roster_names = {}
+        self.roster_names_ci = {}
 
     def fake_id(self, kind, real):
         m = self.maps[kind]
@@ -56,6 +57,13 @@ class Faker:
                     self.tags_ci[(low_name, low_tag)] = f"TAG{len(self.tags_ci) + 1:02d}"
                 self.tags[(name, tag)] = self.tags_ci[(low_name, low_tag)]
 
+    def add_roster_name(self, name):
+        if isinstance(name, str) and name:
+            low = name.lower()
+            if low not in self.roster_names_ci:
+                self.roster_names_ci[low] = f"Team{len(self.roster_names_ci) + 1:02d}"
+            self.roster_names[name] = self.roster_names_ci[low]
+
     def all_ids(self):
         for kind, m in self.maps.items():
             for real, fake in m.items():
@@ -68,29 +76,66 @@ def load(path):
 
 
 def players_of(match):
-    p = (match or {}).get("players") or {}
-    return p.get("all_players") or []
+    p = (match or {}).get("players")
+    if isinstance(p, list):
+        return [x for x in p if isinstance(x, dict)]
+    if isinstance(p, dict):
+        return p.get("all_players") or []
+    return []
+
+
+def iter_identities(o):
+    """Yield (puuid, name, tag) from any dict carrying puuid plus name/tag anywhere in the tree."""
+    if isinstance(o, dict):
+        puuid = o.get("puuid")
+        if isinstance(puuid, str) and puuid and ("name" in o or "tag" in o):
+            name = o.get("name")
+            tag = o.get("tag")
+            yield puuid, (name if isinstance(name, str) else None), (tag if isinstance(tag, str) else None)
+        for v in o.values():
+            yield from iter_identities(v)
+    elif isinstance(o, list):
+        for v in o:
+            yield from iter_identities(v)
+
+
+def is_unavailable_match(m):
+    if m.get("is_available") is False:
+        return True
+    return "metadata" in m and m["metadata"] is None and "players" in m and m["players"] is None
+
+
+def match_entries(filename, doc):
+    d = doc.get("data") if isinstance(doc, dict) else None
+    if isinstance(d, list):
+        if filename.startswith("matches"):
+            return [m for m in d if isinstance(m, dict)]
+        return [m for m in d if isinstance(m, dict) and ("players" in m or "metadata" in m)]
+    if isinstance(d, dict) and ("players" in d or "metadata" in d):
+        return [d]
+    return []
 
 
 def collect_ids(o, faker, parent_key=None):
-    """Walk an arbitrary JSON tree and register every player/party/match/roster UUID."""
+    """Walk an arbitrary JSON tree and register every player/party/match/roster id."""
     if isinstance(o, dict):
-        if parent_key == "roster":
-            if o.get("name") and o["name"] not in faker.roster_names:
-                faker.roster_names[o["name"]] = f"Team{len(faker.roster_names) + 1:02d}"
+        if parent_key in ROSTER_KEYS:
+            faker.add_roster_name(o.get("name"))
         for k, v in o.items():
-            if isinstance(v, str) and UUID_RE.match(v):
-                if k.endswith("puuid"):
+            if isinstance(v, str) and v:
+                if k == "puuid" or k.endswith("puuid"):
                     faker.fake_id("puuid", v.lower())
                 elif k == "party_id":
                     faker.fake_id("party", v.lower())
                 elif k in ("matchid", "match_id"):
                     faker.fake_id("match", v.lower())
-                elif k == "id" and parent_key in ROSTER_PARENT_KEYS:
+                elif k == "id" and (parent_key in ROSTER_KEYS or (parent_key in ROSTER_PARENT_KEYS and UUID_RE.match(v))):
                     faker.fake_id("roster", v.lower())
+                elif k in UUID_IDENTITY_KEYS and UUID_RE.match(v):
+                    faker.fake_id("puuid", v.lower())
             elif k == "members" and isinstance(v, list):
                 for member in v:
-                    if isinstance(member, str) and UUID_RE.match(member):
+                    if isinstance(member, str) and member:
                         faker.fake_id("puuid", member.lower())
             collect_ids(v, faker, k)
     elif isinstance(o, list):
@@ -102,40 +147,43 @@ def collect(docs, faker, owner_puuid, tracked=()):
     """First pass: learn every identity, owner first so they get index 01."""
     owner_name = owner_tag = None
     for doc in docs.values():
-        for m in data_list(doc):
-            for p in players_of(m):
-                if (p.get("puuid") or "").lower() == owner_puuid:
-                    owner_name, owner_tag = p.get("name"), p.get("tag")
-    acc = (docs.get("account.json") or {}).get("data") or {}
-    if (acc.get("puuid") or "").lower() == owner_puuid:
-        owner_name, owner_tag = acc.get("name"), acc.get("tag")
+        for puuid, name, tag in iter_identities(doc):
+            if puuid.lower() == owner_puuid and name is not None:
+                if owner_name is None or (name and not owner_name):
+                    owner_name, owner_tag = name, tag
     if owner_name is None:
         sys.exit(f"Owner puuid {owner_puuid} not found in any match or account file")
     faker.add_player(owner_puuid, owner_name, owner_tag)
 
     # Extra tracked players get the next fixed indexes (Player02, Player03, ...) so tests can name them.
     for extra in tracked:
-        for doc in docs.values():
-            hit = next((p for m in data_list(doc) for p in players_of(m) if (p.get("puuid") or "").lower() == extra), None)
-            if hit:
-                faker.add_player(extra, hit.get("name"), hit.get("tag"))
+        hit = None
+        for filename, doc in docs.items():
+            for m in match_entries(filename, doc):
+                hit = next(
+                    ((name, tag) for puuid, name, tag in iter_identities(m) if puuid.lower() == extra),
+                    None,
+                )
+                if hit is not None:
+                    break
+            if hit is not None:
                 break
-        else:
+        if hit is None:
             sys.exit(f"Tracked puuid {extra} not found in any match file")
+        faker.add_player(extra, hit[0], hit[1])
 
-    for doc in docs.values():
-        for m in data_list(doc):
-            for p in players_of(m):
+    for filename, doc in docs.items():
+        for m in match_entries(filename, doc):
+            m_players = players_of(m)
+            m_identities = list(iter_identities(m))
+            if not is_unavailable_match(m) and not m_players and not m_identities:
+                sys.exit(f"{filename}: match yielded no players; refusing to write.")
+            for p in m_players:
                 if p.get("puuid"):
                     faker.add_player(p["puuid"].lower(), p.get("name"), p.get("tag"))
+        for puuid, name, tag in iter_identities(doc):
+            faker.add_player(puuid.lower(), name, tag)
         collect_ids(doc, faker)
-
-
-def data_list(doc):
-    d = doc.get("data") if isinstance(doc, dict) else None
-    if isinstance(d, list):
-        return [m for m in d if isinstance(m, dict) and "players" in m]
-    return []
 
 
 def scrub_value(v, faker, id_lookup, display_lookup):
@@ -162,13 +210,16 @@ def scrub(o, faker, id_lookup, display_lookup):
                 out[k] = faker.names_ci.get(v.lower(), "PlayerX")
             elif identity and k == "tag" and isinstance(v, str):
                 out[k] = faker.tags_ci.get((name_key, v.lower()), "TAGX") if name_key else "TAGX"
-            elif k == "roster" and isinstance(v, dict):
+            elif k in ROSTER_KEYS and isinstance(v, dict):
                 r = dict(v)
                 if isinstance(r.get("name"), str):
-                    r["name"] = faker.roster_names.get(r["name"], "TeamX")
+                    r["name"] = faker.roster_names_ci.get(r["name"].lower(), "TeamX")
                 if isinstance(r.get("tag"), str):
                     r["tag"] = "TM"
-                out[k] = scrub(r, faker, id_lookup, display_lookup)
+                out[k] = {
+                    rk: rv if rk in ("name", "tag") else scrub(rv, faker, id_lookup, display_lookup)
+                    for rk, rv in r.items()
+                }
             elif k.endswith("display_name") and isinstance(v, str):
                 out[k] = display_lookup.get(v.lower(), "PlayerX#TAGX")
             else:
@@ -179,31 +230,39 @@ def scrub(o, faker, id_lookup, display_lookup):
     return scrub_value(o, faker, id_lookup, display_lookup)
 
 
-IDENTITY_KEYS = {"puuid", "members", "party_id", "matchid", "match_id"}
-ROSTER_PARENT_KEYS = {"roster", "team", "teams"}
+STRICT_IDENTITY_KEYS = {"puuid", "members", "party_id", "matchid", "match_id"}
+UUID_IDENTITY_KEYS = {"team_id", "team", "winning_team"}
+ROSTER_KEYS = {"roster", "premier_roster"}
+ROSTER_PARENT_KEYS = {"roster", "premier_roster", "team", "teams"}
 FAKE_ID_RE = re.compile(r"^(aaaaaaaa|bbbbbbbb|cccccccc|dddddddd)-0000-4000-8000-[0-9]{12}$")
 
 
-def is_identity_key(key, parent_key=None):
+def is_strict_identity_key(key, parent_key=None):
     if not key:
         return False
     return (
-        key in IDENTITY_KEYS
+        key in STRICT_IDENTITY_KEYS
         or key.endswith("puuid")
-        or (key == "id" and parent_key in ROSTER_PARENT_KEYS)
+        or (key == "id" and parent_key in ROSTER_KEYS)
     )
 
 
+def is_uuid_identity_key(key, parent_key=None):
+    if not key:
+        return False
+    return key in UUID_IDENTITY_KEYS or (key == "id" and parent_key in ROSTER_PARENT_KEYS)
+
+
 def identity_values(o, key=None, parent_key=None):
-    """(key, value) for every string under a key that holds a player, party, roster or match id."""
+    """(key, parent_key, value) for every string under a key that holds a player, party, roster or match id."""
     if isinstance(o, dict):
         for k, v in o.items():
             yield from identity_values(v, k, key)
     elif isinstance(o, list):
         for v in o:
             yield from identity_values(v, key, parent_key)
-    elif isinstance(o, str) and is_identity_key(key, parent_key):
-        yield key, o
+    elif isinstance(o, str) and (is_strict_identity_key(key, parent_key) or is_uuid_identity_key(key, parent_key)):
+        yield key, parent_key, o
 
 
 def strings(o):
@@ -247,10 +306,11 @@ def main():
     # Leak scan: no original identifier may survive as a value or inside a string.
     real_names = {n for n in faker.names if n and len(n) >= 3}
     real_tags = {t for (_, t) in faker.tags if t and len(t) >= 3}
+    real_roster_names = {r for r in faker.roster_names if r and len(r) >= 3}
     base_secrets = set(id_lookup) | set(display_lookup) | real_names | set(faker.roster_names)
     exact_secrets = {s.lower() for s in base_secrets | real_tags}
     long_secrets = [s.lower() for s in base_secrets if len(s) >= 8]
-    name_patterns = [(n, re.compile(r"(?<!\w)" + re.escape(n) + r"(?!\w)", re.I)) for n in real_names]
+    name_patterns = [(n, re.compile(r"(?<!\w)" + re.escape(n) + r"(?!\w)", re.I)) for n in (real_names | real_roster_names)]
 
     leaks = []
     for f, doc in scrubbed.items():
@@ -268,9 +328,13 @@ def main():
                 leaks.append((f, hit_name[:3] + "..."))
     # Structural check: identity fields must hold fakes, even for ids the scan above never learned.
     for f, doc in scrubbed.items():
-        for key, value in identity_values(doc):
-            if UUID_RE.match(value) and not FAKE_ID_RE.match(value):
-                leaks.append((f, f"{key}={value[:3]}..."))
+        for key, parent_key, value in identity_values(doc):
+            if is_strict_identity_key(key, parent_key):
+                if value and not FAKE_ID_RE.match(value):
+                    leaks.append((f, f"{key}={value[:3]}..."))
+            elif is_uuid_identity_key(key, parent_key):
+                if UUID_RE.match(value) and not FAKE_ID_RE.match(value):
+                    leaks.append((f, f"{key}={value[:3]}..."))
     if leaks:
         print(f"LEAK SCAN FAILED: {len(leaks)} values still contain original identifiers, nothing written.", file=sys.stderr)
         for f, hint in leaks[:20]:
