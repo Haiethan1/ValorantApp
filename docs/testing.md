@@ -125,10 +125,19 @@ triggered by a bot, so their logic is tested through `LinkCommandService` instea
 
 ## Recorded API fixtures (contract tests)
 `ValorantAppTests/MockJsonResponse/Recorded/` holds real HenrikDev responses (2026-11) with every identity replaced by
-consistent fakes. See its README for the file list and the refresh steps (`tools/fixtures/fetch_henrik_fixtures.sh`,
-then `tools/fixtures/scrub_henrik_fixtures.py`, which refuses to write if any real identifier survives). Raw files never
-go in the repo. `RecordedFixtureContractTests` runs the real parsing and processing over them, so a HenrikDev format
-change fails a test. Refresh roughly monthly, or when the API announces changes.
+consistent fakes. See its README for the file list. Raw files never go in the repo. `RecordedFixtureContractTests` runs
+the real parsing and processing over them, so a HenrikDev format change fails a test. Refresh roughly monthly, or when
+the API announces changes.
+
+Owner refresh commands (macOS, start from empty `~/henrik-fixtures-raw` and `~/henrik-fixtures-scrubbed` folders):
+```bash
+rm -rf ~/henrik-fixtures-raw ~/henrik-fixtures-scrubbed
+bash tools/fixtures/fetch_henrik_fixtures.sh <name> <tag> <puuid> [affinity] [platform]   # defaults: na pc
+python3 -I tools/fixtures/scrub_henrik_fixtures.py ~/henrik-fixtures-raw ~/henrik-fixtures-scrubbed --owner-puuid <puuid>
+# Copy only the needed scrubbed files into ValorantAppTests/MockJsonResponse/Recorded/, then verify:
+python3 -I -m unittest discover -s tools/fixtures -p "test_*.py" -v
+dotnet test --filter RecordedFixtureContractTests
+```
 
 ## Old-vs-new replay (does this change alter any post?)
 ```bash

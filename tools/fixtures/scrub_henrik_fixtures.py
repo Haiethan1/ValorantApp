@@ -23,6 +23,7 @@ import sys
 import tempfile
 
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+UUID_SEARCH_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 NAME_KEYS = {"name", "tag"}  # only replaced inside player / account / roster objects (see collect_*)
 
 
@@ -36,6 +37,12 @@ class Faker:
         self.tags = {}        # real (name, tag) -> fake tag
         self.tags_ci = {}     # real (name.lower(), tag.lower()) -> fake tag
         self.roster_names = {}
+        self.roster_names_ci = {}
+        self.roster_tags = {}
+        self.roster_tags_ci = {}
+
+    def has_id(self, real):
+        return any(real in m for m in self.maps.values())
 
     def fake_id(self, kind, real):
         m = self.maps[kind]
@@ -44,17 +51,33 @@ class Faker:
         return m[real]
 
     def add_player(self, puuid, name, tag):
-        self.fake_id("puuid", puuid.lower())
-        if name is not None:
-            low_name = name.lower()
+        if puuid:
+            self.fake_id("puuid", puuid.lower())
+        low_name = name.lower() if isinstance(name, str) and name else None
+        if low_name is not None:
             if low_name not in self.names_ci:
-                self.names_ci[low_name] = f"Player{len(self.names_ci) + 1:02d}"
+                self.names_ci[low_name] = f"Player{self.id_base + len(self.names_ci) + 1:02d}"
             self.names[name] = self.names_ci[low_name]
-            if tag is not None:
-                low_tag = tag.lower()
-                if (low_name, low_tag) not in self.tags_ci:
-                    self.tags_ci[(low_name, low_tag)] = f"TAG{len(self.tags_ci) + 1:02d}"
-                self.tags[(name, tag)] = self.tags_ci[(low_name, low_tag)]
+        if isinstance(tag, str) and tag:
+            low_tag = tag.lower()
+            key_ci = (low_name or "", low_tag)
+            if key_ci not in self.tags_ci:
+                self.tags_ci[key_ci] = f"TAG{self.id_base + len(self.tags_ci) + 1:02d}"
+            self.tags[(name or "", tag)] = self.tags_ci[key_ci]
+
+    def add_roster_name(self, name):
+        if isinstance(name, str) and name:
+            low = name.lower()
+            if low not in self.roster_names_ci:
+                self.roster_names_ci[low] = f"Team{self.id_base + len(self.roster_names_ci) + 1:02d}"
+            self.roster_names[name] = self.roster_names_ci[low]
+
+    def add_roster_tag(self, tag):
+        if isinstance(tag, str) and tag:
+            low = tag.lower()
+            if low not in self.roster_tags_ci:
+                self.roster_tags_ci[low] = "TM" if self.id_base == 0 else f"TM{self.id_base + len(self.roster_tags_ci) + 1:02d}"
+            self.roster_tags[tag] = self.roster_tags_ci[low]
 
     def all_ids(self):
         for kind, m in self.maps.items():
@@ -68,29 +91,143 @@ def load(path):
 
 
 def players_of(match):
-    p = (match or {}).get("players") or {}
-    return p.get("all_players") or []
+    p = (match or {}).get("players")
+    if isinstance(p, list):
+        return [x for x in p if isinstance(x, dict)]
+    if isinstance(p, dict):
+        return p.get("all_players") or []
+    return []
+
+
+def _player_id_of(o, parent_key=None):
+    for pk in ("puuid", "subject", "player_id", "playerId"):
+        v = o.get(pk)
+        if isinstance(v, str) and v:
+            return v
+    if parent_key and parent_key.lower() in PLAYER_PARENT_KEYS:
+        v = o.get("id")
+        if isinstance(v, str) and v:
+            return v
+    return None
+
+
+def _player_name_of(o):
+    for k in ("name", "game_name"):
+        v = o.get(k)
+        if isinstance(v, str):
+            return v
+    v = o.get("player_name")
+    if isinstance(v, str) and "#" not in v:
+        return v
+    return None
+
+
+def _player_tag_of(o):
+    for k in ("tag", "tag_line"):
+        v = o.get(k)
+        if isinstance(v, str):
+            return v
+    return None
+
+
+def iter_identities(o, parent_key=None):
+    """Yield (puuid, name, tag) from any player identity dict anywhere in the tree."""
+    if isinstance(o, dict):
+        pkl = parent_key.lower() if parent_key else None
+        if pkl not in ROSTER_KEYS:
+            puuid = _player_id_of(o, parent_key)
+            has_name_key = any(k in o for k in ("name", "game_name", "player_name"))
+            has_tag_key = any(k in o for k in ("tag", "tag_line"))
+            has_any_id_field = has_name_key or has_tag_key or any(k in o for k in ("riot_id", "display_name"))
+            if (puuid and has_any_id_field) or (has_name_key and has_tag_key) or ("game_name" in o or "player_name" in o):
+                name = _player_name_of(o)
+                tag = _player_tag_of(o)
+                yield puuid, name, tag
+        for k, v in o.items():
+            yield from iter_identities(v, k)
+    elif isinstance(o, list):
+        for v in o:
+            yield from iter_identities(v, parent_key)
+
+
+def is_unavailable_match(m):
+    if m.get("is_available") is False:
+        return True
+    return "metadata" in m and m["metadata"] is None and "players" in m and m["players"] is None
+
+
+def match_entries(filename, doc):
+    d = doc.get("data") if isinstance(doc, dict) else None
+    if isinstance(d, list):
+        if filename.startswith("matches"):
+            return [m for m in d if isinstance(m, dict)]
+        return [m for m in d if isinstance(m, dict) and ("players" in m or "metadata" in m)]
+    if isinstance(d, dict):
+        for key in ("matches", "history"):
+            nested = d.get(key)
+            if isinstance(nested, list):
+                if key == "matches" and filename.startswith("matches"):
+                    return [m for m in nested if isinstance(m, dict)]
+                hits = [m for m in nested if isinstance(m, dict) and ("players" in m or "metadata" in m)]
+                if hits:
+                    return hits
+        if "players" in d or "metadata" in d:
+            return [d]
+    return []
 
 
 def collect_ids(o, faker, parent_key=None):
-    """Walk an arbitrary JSON tree and register every player/party/match/roster UUID."""
+    """Walk an arbitrary JSON tree and register every player/party/match/roster id from values."""
     if isinstance(o, dict):
-        if parent_key == "roster":
-            if o.get("name") and o["name"] not in faker.roster_names:
-                faker.roster_names[o["name"]] = f"Team{len(faker.roster_names) + 1:02d}"
+        pkl = parent_key.lower() if parent_key else None
+        if pkl in ROSTER_KEYS:
+            faker.add_roster_name(o.get("name"))
+            faker.add_roster_tag(o.get("tag"))
         for k, v in o.items():
-            if isinstance(v, str) and UUID_RE.match(v):
-                if k.endswith("puuid"):
+            kl = k.lower()
+            if isinstance(v, str) and v:
+                if kl in ("puuid", "subject", "player_id", "playerid") or kl.endswith("puuid"):
                     faker.fake_id("puuid", v.lower())
-                elif k == "party_id":
+                elif kl in ("party_id", "partyid"):
                     faker.fake_id("party", v.lower())
-                elif k in ("matchid", "match_id"):
+                elif kl in ("matchid", "match_id", "matchup_id", "tournament_id"):
                     faker.fake_id("match", v.lower())
-                elif k == "id" and parent_key in ROSTER_PARENT_KEYS:
+                elif kl == "roster_id":
                     faker.fake_id("roster", v.lower())
-            elif k == "members" and isinstance(v, list):
+                elif kl == "id":
+                    if pkl in ROSTER_KEYS or (pkl in ROSTER_PARENT_KEYS and UUID_RE.match(v)):
+                        faker.fake_id("roster", v.lower())
+                    elif pkl in MATCH_PARENT_KEYS:
+                        faker.fake_id("match", v.lower())
+                    elif pkl in PARTY_PARENT_KEYS:
+                        faker.fake_id("party", v.lower())
+                    elif pkl in PLAYER_PARENT_KEYS:
+                        faker.fake_id("puuid", v.lower())
+                elif kl in UUID_IDENTITY_KEYS and UUID_RE.match(v):
+                    faker.fake_id("puuid", v.lower())
+                elif kl == "riot_id":
+                    if "#" in v:
+                        n, t = v.rsplit("#", 1)
+                        if n and t:
+                            faker.add_player(None, n, t)
+                    elif UUID_RE.match(v):
+                        faker.fake_id("puuid", v.lower())
+                    else:
+                        faker.add_player(None, v, None)
+                elif kl == "player_name":
+                    if "#" in v:
+                        n, t = v.rsplit("#", 1)
+                        if n and t:
+                            faker.add_player(None, n, t)
+                    else:
+                        faker.add_player(None, v, None)
+                elif (kl == "display_name" or kl.endswith("display_name")) and "#" in v:
+                    n, t = v.rsplit("#", 1)
+                    if n and t:
+                        faker.add_player(None, n, t)
+            elif kl == "members" and isinstance(v, list):
                 for member in v:
-                    if isinstance(member, str) and UUID_RE.match(member):
+                    if isinstance(member, str) and member:
                         faker.fake_id("puuid", member.lower())
             collect_ids(v, faker, k)
     elif isinstance(o, list):
@@ -98,44 +235,75 @@ def collect_ids(o, faker, parent_key=None):
             collect_ids(v, faker, parent_key)
 
 
+def collect_key_ids(o, faker, parent_key=None):
+    """Second-pass key scan so UUID keys inherit known types first, defaulting to puuid."""
+    if isinstance(o, dict):
+        pkl = parent_key.lower() if parent_key else None
+        for k, v in o.items():
+            if isinstance(k, str) and k:
+                if UUID_RE.match(k) and not faker.has_id(k.lower()):
+                    if pkl in MATCH_PARENT_KEYS:
+                        faker.fake_id("match", k.lower())
+                    elif pkl in PARTY_PARENT_KEYS:
+                        faker.fake_id("party", k.lower())
+                    elif pkl in ROSTER_KEYS:
+                        faker.fake_id("roster", k.lower())
+                    else:
+                        faker.fake_id("puuid", k.lower())
+                elif "#" in k and not k.startswith("http"):
+                    n, t = k.rsplit("#", 1)
+                    if n and t:
+                        faker.add_player(None, n, t)
+            collect_key_ids(v, faker, k)
+    elif isinstance(o, list):
+        for v in o:
+            collect_key_ids(v, faker, parent_key)
+
+
 def collect(docs, faker, owner_puuid, tracked=()):
     """First pass: learn every identity, owner first so they get index 01."""
     owner_name = owner_tag = None
     for doc in docs.values():
-        for m in data_list(doc):
-            for p in players_of(m):
-                if (p.get("puuid") or "").lower() == owner_puuid:
-                    owner_name, owner_tag = p.get("name"), p.get("tag")
-    acc = (docs.get("account.json") or {}).get("data") or {}
-    if (acc.get("puuid") or "").lower() == owner_puuid:
-        owner_name, owner_tag = acc.get("name"), acc.get("tag")
+        for puuid, name, tag in iter_identities(doc):
+            if puuid and puuid.lower() == owner_puuid and name is not None:
+                if owner_name is None or (name and not owner_name):
+                    owner_name, owner_tag = name, tag
     if owner_name is None:
         sys.exit(f"Owner puuid {owner_puuid} not found in any match or account file")
     faker.add_player(owner_puuid, owner_name, owner_tag)
 
     # Extra tracked players get the next fixed indexes (Player02, Player03, ...) so tests can name them.
     for extra in tracked:
-        for doc in docs.values():
-            hit = next((p for m in data_list(doc) for p in players_of(m) if (p.get("puuid") or "").lower() == extra), None)
-            if hit:
-                faker.add_player(extra, hit.get("name"), hit.get("tag"))
+        hit = None
+        for filename, doc in docs.items():
+            for m in match_entries(filename, doc):
+                hit = next(
+                    ((name, tag) for puuid, name, tag in iter_identities(m) if puuid and puuid.lower() == extra),
+                    None,
+                )
+                if hit is not None:
+                    break
+            if hit is not None:
                 break
-        else:
+        if hit is None:
             sys.exit(f"Tracked puuid {extra} not found in any match file")
+        faker.add_player(extra, hit[0], hit[1])
 
-    for doc in docs.values():
-        for m in data_list(doc):
-            for p in players_of(m):
-                if p.get("puuid"):
-                    faker.add_player(p["puuid"].lower(), p.get("name"), p.get("tag"))
+    for filename, doc in docs.items():
+        for m in match_entries(filename, doc):
+            m_players = players_of(m)
+            m_identities = list(iter_identities(m))
+            if not is_unavailable_match(m) and not m_players and not m_identities:
+                sys.exit(f"{filename}: match yielded no players; refusing to write.")
+            for p in m_players:
+                pid = _player_id_of(p, "players")
+                if pid:
+                    faker.add_player(pid.lower(), _player_name_of(p), _player_tag_of(p))
+        for puuid, name, tag in iter_identities(doc):
+            faker.add_player(puuid.lower() if puuid else None, name, tag)
         collect_ids(doc, faker)
-
-
-def data_list(doc):
-    d = doc.get("data") if isinstance(doc, dict) else None
-    if isinstance(d, list):
-        return [m for m in d if isinstance(m, dict) and "players" in m]
-    return []
+    for doc in docs.values():
+        collect_key_ids(doc, faker)
 
 
 def scrub_value(v, faker, id_lookup, display_lookup):
@@ -148,73 +316,229 @@ def scrub_value(v, faker, id_lookup, display_lookup):
     return v
 
 
-def scrub(o, faker, id_lookup, display_lookup):
+def scrub(o, faker, id_lookup, display_lookup, parent_key=None):
     if isinstance(o, dict):
-        # Objects that carry a player identity (player rows, account) get name/tag replaced.
-        # (mmr-history puts name/tag at the top level without a puuid, so a known player name also counts.)
-        raw_name = o.get("name")
-        identity = ("puuid" in o and ("name" in o or "tag" in o)) or (
-            "tag" in o and isinstance(raw_name, str) and raw_name.lower() in faker.names_ci)
-        name_key = raw_name.lower() if (identity and isinstance(raw_name, str)) else None
+        pkl = parent_key.lower() if parent_key else None
+        is_roster = pkl in ROSTER_KEYS
+        has_pid = _player_id_of(o, parent_key) is not None
+        has_name_key = any(k in o for k in ("name", "game_name", "player_name"))
+        has_tag_key = any(k in o for k in ("tag", "tag_line"))
+        identity = (not is_roster) and (
+            (has_pid and (has_name_key or has_tag_key or any(k in o for k in ("riot_id", "display_name"))))
+            or (has_name_key and has_tag_key)
+            or ("game_name" in o or "player_name" in o)
+        )
+        raw_name = _player_name_of(o) if identity else None
+        name_key = raw_name.lower() if (isinstance(raw_name, str) and raw_name) else None
         out = {}
         for k, v in o.items():
-            if identity and k == "name" and isinstance(v, str):
-                out[k] = faker.names_ci.get(v.lower(), "PlayerX")
-            elif identity and k == "tag" and isinstance(v, str):
-                out[k] = faker.tags_ci.get((name_key, v.lower()), "TAGX") if name_key else "TAGX"
-            elif k == "roster" and isinstance(v, dict):
+            nk = scrub_value(k, faker, id_lookup, display_lookup) if isinstance(k, str) else k
+            kl = k.lower() if isinstance(k, str) else ""
+            if kl in ROSTER_KEYS and isinstance(v, dict):
                 r = dict(v)
-                if isinstance(r.get("name"), str):
-                    r["name"] = faker.roster_names.get(r["name"], "TeamX")
-                if isinstance(r.get("tag"), str):
-                    r["tag"] = "TM"
-                out[k] = scrub(r, faker, id_lookup, display_lookup)
-            elif k.endswith("display_name") and isinstance(v, str):
-                out[k] = display_lookup.get(v.lower(), "PlayerX#TAGX")
+                if isinstance(r.get("name"), str) and r["name"]:
+                    r["name"] = faker.roster_names_ci.get(r["name"].lower(), "TeamX")
+                if isinstance(r.get("tag"), str) and r["tag"]:
+                    default_tm = "TM" if faker.id_base == 0 else f"TM{faker.id_base}"
+                    r["tag"] = faker.roster_tags_ci.get(r["tag"].lower(), default_tm)
+                out[nk] = {
+                    (scrub_value(rk, faker, id_lookup, display_lookup) if isinstance(rk, str) else rk): (
+                        rv if (isinstance(rk, str) and rk.lower() in ("name", "tag"))
+                        else scrub(rv, faker, id_lookup, display_lookup, k)
+                    )
+                    for rk, rv in r.items()
+                }
+            elif identity and kl in ("name", "game_name") and isinstance(v, str):
+                out[nk] = faker.names_ci.get(v.lower(), "PlayerX") if v else ""
+            elif identity and kl in ("tag", "tag_line") and isinstance(v, str):
+                out[nk] = faker.tags_ci.get((name_key or "", v.lower()), "TAGX") if v else ""
+            elif kl == "player_name" and isinstance(v, str):
+                if not v:
+                    out[nk] = ""
+                elif "#" in v or v.lower() in display_lookup:
+                    out[nk] = display_lookup.get(v.lower(), "PlayerX#TAGX")
+                else:
+                    out[nk] = faker.names_ci.get(v.lower(), "PlayerX")
+            elif kl == "riot_id" and isinstance(v, str):
+                if not v:
+                    out[nk] = ""
+                elif v.lower() in id_lookup:
+                    out[nk] = id_lookup[v.lower()]
+                elif "#" in v or v.lower() in display_lookup:
+                    out[nk] = display_lookup.get(v.lower(), "PlayerX#TAGX")
+                else:
+                    out[nk] = faker.names_ci.get(v.lower(), "PlayerX")
+            elif (kl == "display_name" or kl.endswith("display_name")) and isinstance(v, str):
+                out[nk] = display_lookup.get(v.lower(), "PlayerX#TAGX") if v else ""
             else:
-                out[k] = scrub(v, faker, id_lookup, display_lookup)
+                out[nk] = scrub(v, faker, id_lookup, display_lookup, k)
         return out
     if isinstance(o, list):
-        return [scrub(v, faker, id_lookup, display_lookup) for v in o]
+        return [scrub(v, faker, id_lookup, display_lookup, parent_key) for v in o]
     return scrub_value(o, faker, id_lookup, display_lookup)
 
 
-IDENTITY_KEYS = {"puuid", "members", "party_id", "matchid", "match_id"}
-ROSTER_PARENT_KEYS = {"roster", "team", "teams"}
+STRICT_IDENTITY_KEYS = {
+    "puuid", "subject", "player_id", "playerid", "members",
+    "party_id", "partyid", "matchid", "match_id", "matchup_id", "tournament_id", "roster_id",
+}
+UUID_IDENTITY_KEYS = {
+    "team_id", "team", "winning_team",
+    "player_team", "killer_team", "victim_team", "assistant_team", "receiver_team",
+    "riot_id",
+}
+ROSTER_KEYS = {"roster", "premier_roster", "premier"}
+ROSTER_PARENT_KEYS = ROSTER_KEYS | {"premier_info", "team", "teams"}
+MATCH_PARENT_KEYS = {"match", "matches"}
+PARTY_PARENT_KEYS = {"party", "parties"}
+PLAYER_PARENT_KEYS = {
+    "player", "players", "observer", "observers", "coach", "coaches",
+    "mvp", "killer", "victim", "first_blood", "ceremony_player",
+}
+ASSET_ID_PARENTS = {"map", "agent", "weapon", "armor", "season", "card", "title", "tier"}
+ASSET_FIELD_KEYS = {
+    "season_id", "map_id", "agent_id", "weapon_id", "armor_id", "tier_id",
+    "damage_weapon_id", "player_card", "player_title", "card_id", "title_id",
+    "card", "title", "preferred_level_border",
+}
+ASSET_MEDIA_PARENTS = {
+    "card", "agent", "images", "assets", "damage_weapon_assets",
+    "customization", "tier", "weapon", "armor", "map", "season",
+}
+ASSET_MEDIA_KEYS = {
+    "small", "large", "wide", "full", "bust", "killfeed",
+    "triangle_up", "triangle_down", "display_icon", "killfeed_icon", "icon", "image",
+}
 FAKE_ID_RE = re.compile(r"^(aaaaaaaa|bbbbbbbb|cccccccc|dddddddd)-0000-4000-8000-[0-9]{12}$")
 
 
-def is_identity_key(key, parent_key=None):
+# Text the scrubber writes itself, and team colours: a stranger's short name or tag can match these.
+OWN_TEXT_RE = re.compile(
+    r"00000000-0000-0000-0000-000000000000"
+    r"|(aaaaaaaa|bbbbbbbb|cccccccc|dddddddd)-0000-4000-8000-[0-9]{12}"
+    r"|(?<![A-Za-z0-9])(PlayerX|TAGX|TeamX|TM|(Player|TAG|Team|TM)[0-9]{2,})(?![A-Za-z0-9])"
+)
+TEAM_COLOURS = {"red", "blue"}
+# HenrikDev field names a stranger's name can equal. Listed one by one: any other key is scanned.
+FIELD_NAMES = frozenset("""
+ability_casts account account_level act_rank act_rank_wins act_wins adjusted_deaths adjusted_kills
+afk_penalty afk_rounds agent all_players armor assets assistant_display_name assistant_puuid
+assistant_team assistants assists average behavior bloomline blue bodyshots bomb_defused
+bomb_planted breakdown bust by_season c_cast c_casts card ceremony ceremony_player ceremony_team
+character clip_id cluster coaches code combat competitive_movement count current current_data
+currenttier currenttier_patched currenttierpatched customization damage damage_events damage_made
+damage_received damage_weapon_assets damage_weapon_id damage_weapon_name data date date_raw dealt
+death_impact deaths defuse defuse_events defuse_location defuse_time_in_round defused_by defuses
+delta details display_icon display_name drafted_ability_casts e_cast e_casts economy elo end_rr
+end_tier end_type error errors final_rank final_rank_patched first_blood friendly_fire full
+game_length game_length_in_ms game_start game_start_patched game_version games
+games_needed_for_leaderboard games_needed_for_rating grade grenade has_won headshots health
+highest_rank history hype_id icon id image images incoming is_act_rank_badge_hidden
+is_at_rank_protected_tier is_available is_completed is_leaderboard_anonymized is_placement_match
+kill_events kill_impact kill_time_in_match kill_time_in_round killer killer_display_name
+killer_puuid killer_team killfeed killfeed_icon kills large last_change last_update last_update_raw
+latest_update leaderboard_placement legshots level lifetime_prestige loadout_value location lost map
+match_id match_length matchid matchup_id members message metadata milliseconds minutes
+mmr_change_to_last_game mode mode_id mode_type mvp name new_map_incentive_rr_forgiven
+number_of_games observers old os outgoing overall party_id party_rr_penaltys patched_tier peak
+penalty performance placement plank_background_id plant plant_events plant_location plant_site
+plant_time_in_round planted_by plants platform platforms player player_card player_display_name
+player_locations player_locations_on_defuse player_locations_on_kill player_locations_on_plant
+player_puuid player_stats player_team player_title players preferred_level_border premier
+premier_info premier_roster prestige primary_color puuid q_cast q_casts queue queue_id
+rank_protection_shields rank_protection_status ranked_state ranking_in_tier ranking_schema ratings
+received received_penalty receiver_display_name receiver_puuid receiver_team red refunded_rr region
+remaining result roster round round_time_in_ms rounds rounds_in_spawn rounds_lost rounds_played
+rounds_won rr rr_before_update rr_penalty rr_performance_bonus score season season_id seasonal
+secondary_color secondary_fire_mode seconds session_playtime session_playtime_in_ms short site small
+spent started_at stats status stayed_in_spawn tag team team_id team_number teams tertiary_color tier
+tier_before_update time_in_match_in_ms time_in_round_in_ms title total tournament_id trades
+triangle_down triangle_up type ultimate updated_at utility utility_usage version victim
+victim_death_location victim_display_name victim_puuid victim_team view_radians was_afk
+was_derank_protected was_derank_protection_replenished was_penalized weapon wide winning_team
+winning_team_role wins wins_with_placements won x x_cast x_casts y
+""".split())
+TEAM_KEYS = {"team", "team_id", "winning_team"}
+
+
+def is_strict_identity_key(key, parent_key=None):
     if not key:
         return False
+    kl = key.lower()
+    pkl = parent_key.lower() if parent_key else None
     return (
-        key in IDENTITY_KEYS
-        or key.endswith("puuid")
-        or (key == "id" and parent_key in ROSTER_PARENT_KEYS)
+        kl in STRICT_IDENTITY_KEYS
+        or kl.endswith("puuid")
+        or (kl == "id" and pkl in (ROSTER_KEYS | MATCH_PARENT_KEYS | PARTY_PARENT_KEYS | PLAYER_PARENT_KEYS))
     )
 
 
+def is_uuid_identity_key(key, parent_key=None):
+    if not key:
+        return False
+    kl = key.lower()
+    pkl = parent_key.lower() if parent_key else None
+    return kl in UUID_IDENTITY_KEYS or (kl == "id" and pkl in ROSTER_PARENT_KEYS)
+
+
+def is_allowed_asset_uuid(key, parent_key=None):
+    if not key:
+        return False
+    kl = key.lower()
+    pkl = parent_key.lower() if parent_key else None
+    if pkl == "bloomline" and kl in ("hype_id", "plank_background_id", "clip_id"):
+        return True
+    if kl in ASSET_FIELD_KEYS:
+        return True
+    if kl == "id" and pkl in ASSET_ID_PARENTS:
+        return True
+    if kl in ASSET_MEDIA_KEYS and pkl in ASSET_MEDIA_PARENTS:
+        return True
+    return False
+
+
 def identity_values(o, key=None, parent_key=None):
-    """(key, value) for every string under a key that holds a player, party, roster or match id."""
+    """(key, parent_key, value) for every string under a key that holds a player, party, roster or match id."""
     if isinstance(o, dict):
         for k, v in o.items():
             yield from identity_values(v, k, key)
     elif isinstance(o, list):
         for v in o:
             yield from identity_values(v, key, parent_key)
-    elif isinstance(o, str) and is_identity_key(key, parent_key):
-        yield key, o
+    elif isinstance(o, str) and (is_strict_identity_key(key, parent_key) or is_uuid_identity_key(key, parent_key)):
+        yield key, parent_key, o
 
 
-def strings(o):
+def walk_uuids(o, key=None, parent_key=None):
+    """Yield (kind, key, parent_key, uuid) for any non-fake UUID outside the asset allowlist."""
     if isinstance(o, dict):
         for k, v in o.items():
-            yield from strings(v)
+            if isinstance(k, str):
+                for m in UUID_SEARCH_RE.findall(k):
+                    if not FAKE_ID_RE.match(m):
+                        yield "key", k, parent_key, m
+            yield from walk_uuids(v, k, key)
     elif isinstance(o, list):
         for v in o:
-            yield from strings(v)
+            yield from walk_uuids(v, key, parent_key)
     elif isinstance(o, str):
-        yield o
+        for m in UUID_SEARCH_RE.findall(o):
+            if m.strip("0-") and not FAKE_ID_RE.match(m) and not is_allowed_asset_uuid(key, parent_key):
+                yield "val", key, parent_key, m
+
+
+def strings(o, key=None):
+    """(key it sits under, string) for every value, plus (None, k) for dict keys that are not known field names."""
+    if isinstance(o, dict):
+        for k, v in o.items():
+            if isinstance(k, str) and k not in FIELD_NAMES:
+                yield None, k
+            yield from strings(v, k)
+    elif isinstance(o, list):
+        for v in o:
+            yield from strings(v, key)
+    elif isinstance(o, str):
+        yield key, o
 
 
 def main():
@@ -230,6 +554,14 @@ def main():
     raw_dir = os.path.normcase(os.path.realpath(args.raw_dir))
     if raw_dir == repo or raw_dir.startswith(repo.rstrip(os.sep) + os.sep):
         sys.exit("Raw files must live outside the repository.")
+    out_dir = os.path.normcase(os.path.realpath(args.out_dir))
+    if out_dir == repo or out_dir.startswith(repo.rstrip(os.sep) + os.sep):
+        sys.exit("Output directory must live outside the repository.")
+    if os.path.exists(args.out_dir):
+        if not os.path.isdir(args.out_dir):
+            sys.exit(f"Output path exists and is not a directory: {args.out_dir}")
+        if os.listdir(args.out_dir):
+            sys.exit(f"Output directory must be empty: {args.out_dir}")
 
     docs = {f: load(os.path.join(args.raw_dir, f)) for f in sorted(os.listdir(args.raw_dir)) if f.endswith(".json")}
     faker = Faker(args.id_base)
@@ -244,18 +576,29 @@ def main():
 
     scrubbed = {f: scrub(doc, faker, id_lookup, display_lookup) for f, doc in docs.items()}
 
-    # Leak scan: no original identifier may survive as a value or inside a string.
-    real_names = {n for n in faker.names if n and len(n) >= 3}
-    real_tags = {t for (_, t) in faker.tags if t and len(t) >= 3}
-    base_secrets = set(id_lookup) | set(display_lookup) | real_names | set(faker.roster_names)
-    exact_secrets = {s.lower() for s in base_secrets | real_tags}
+    # Leak scan: no original identifier may survive as a value, dict key, or inside a string.
+    real_names = {n for n in faker.names if n}
+    real_tags = {t for (_, t) in faker.tags if t}
+    real_roster_names = {r for r in faker.roster_names if r}
+    real_roster_tags = {t for t in faker.roster_tags if t}
+    word_secrets = real_names | real_tags | real_roster_names | real_roster_tags | set(display_lookup)
+    base_secrets = set(id_lookup) | word_secrets
+    exact_secrets = {s.lower() for s in base_secrets}
     long_secrets = [s.lower() for s in base_secrets if len(s) >= 8]
-    name_patterns = [(n, re.compile(r"(?<!\w)" + re.escape(n) + r"(?!\w)", re.I)) for n in real_names]
+    word_patterns = [
+        (s, re.compile(r"(?<![A-Za-z0-9])" + re.escape(s) + r"(?![A-Za-z0-9])", re.I))
+        for s in word_secrets
+    ]
 
     leaks = []
     for f, doc in scrubbed.items():
-        for s in strings(doc):
+        for key, s in strings(doc):
+            # Skip only a string that is wholly ours; cutting our text out of a longer one could split a real name.
+            if s and not OWN_TEXT_RE.sub("", s).strip("#"):
+                continue
             low = s.lower()
+            if low in TEAM_COLOURS and key and (key in TEAM_KEYS or key.endswith("_team")):
+                continue
             if low in exact_secrets:
                 leaks.append((f, s[:3] + "..."))
                 continue
@@ -263,14 +606,21 @@ def main():
             if hit:
                 leaks.append((f, hit[:3] + "..."))
                 continue
-            hit_name = next((n for n, pat in name_patterns if pat.search(s)), None)
-            if hit_name:
-                leaks.append((f, hit_name[:3] + "..."))
-    # Structural check: identity fields must hold fakes, even for ids the scan above never learned.
+            hit_word = next((w for w, pat in word_patterns if pat.search(s)), None)
+            if hit_word:
+                leaks.append((f, hit_word[:3] + "..."))
+                continue
+    # Structural check: identity fields must hold fakes, and no non-fake UUID may sit outside asset keys.
     for f, doc in scrubbed.items():
-        for key, value in identity_values(doc):
-            if UUID_RE.match(value) and not FAKE_ID_RE.match(value):
-                leaks.append((f, f"{key}={value[:3]}..."))
+        for key, parent_key, value in identity_values(doc):
+            if is_strict_identity_key(key, parent_key):
+                if value and not FAKE_ID_RE.match(value):
+                    leaks.append((f, f"{key}={value[:3]}..."))
+            elif is_uuid_identity_key(key, parent_key):
+                if UUID_RE.match(value) and not FAKE_ID_RE.match(value):
+                    leaks.append((f, f"{key}={value[:3]}..."))
+        for kind, key, parent_key, value in walk_uuids(doc):
+            leaks.append((f, f"{kind}:{key or parent_key}={value[:8]}..."))
     if leaks:
         print(f"LEAK SCAN FAILED: {len(leaks)} values still contain original identifiers, nothing written.", file=sys.stderr)
         for f, hint in leaks[:20]:
@@ -288,7 +638,7 @@ def main():
 
     print(f"Scrubbed {len(scrubbed)} files: {len(faker.maps['puuid'])} players, {len(faker.maps['match'])} matches, "
           f"{len(faker.maps['party'])} parties, {len(faker.maps['roster'])} rosters. Leak scan passed.")
-    print(f"Owner -> Player01#TAG01, puuid {faker.fake_id('puuid', owner)}")
+    print(f"Owner -> Player{faker.id_base + 1:02d}#TAG{faker.id_base + 1:02d}, puuid {faker.fake_id('puuid', owner)}")
 
 
 if __name__ == "__main__":
