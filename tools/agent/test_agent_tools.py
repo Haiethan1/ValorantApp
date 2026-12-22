@@ -466,7 +466,7 @@ class HookTests(unittest.TestCase):
 
     def test_no_dotnet_allows_with_warning(self):
         self.repo.write("ValorantApp/New.cs", "class New {}")
-        self.v.check = lambda *a: self.v.Result("ERROR", [], ["Install the .NET 8 SDK."], [])
+        self.v.check = lambda *a: self.v.Result("ERROR", [], ["Install the .NET 10 SDK."], [])
         self.assertEqual(self.stop(), 0)
         self.assertIn("NOT verified", self.out)
 

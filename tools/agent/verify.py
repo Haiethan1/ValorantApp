@@ -10,7 +10,7 @@ Verdicts / exit codes: 0 PASS, 1 FAIL, 2 harness error (e.g. no dotnet), 3 INCOM
 guard error, --no-replay). Guard findings and a replay DIFFERENT don't fail the verdict:
 they must be explained in the PR (AGENTS.md "Agent loop rules"). What no machine checks is listed at the end.
 
-Prerequisites: .NET 8 SDK, Python 3.10+ (stdlib only), git.
+Prerequisites: .NET 10 SDK, Python 3.10+ (stdlib only), git.
 
 Usage:
   python -I tools/agent/verify.py                     # full tier vs origin/develop
@@ -160,7 +160,7 @@ def check(tier, base, do_replay, timeouts):
     rows, notes, findings = [], [], []
     fail = incomplete = False
     if not shutil.which("dotnet"):
-        return Result("ERROR", [("dotnet", "not installed")], ["Install the .NET 8 SDK."], [])
+        return Result("ERROR", [("dotnet", "not installed")], ["Install the .NET 10 SDK."], [])
     ok, errs = build(timeouts["build"])
     rows.append(("Build", "PASS" if ok else "FAIL"))
     if not ok:

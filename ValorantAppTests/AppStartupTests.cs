@@ -55,8 +55,8 @@ namespace ValorantAppTests
         [DataRow(AppOptions.PollInitialDelayMsVar, "0")]
         public void TestOnlyVariableWithoutTestMode_Throws(string name, string value)
         {
-            Assert.ThrowsException<InvalidOperationException>(() => Parse((name, value)));
-            Assert.ThrowsException<InvalidOperationException>(() => Parse((AppOptions.TestModeVar, "0"), (name, value)));
+            Assert.ThrowsExactly<InvalidOperationException>(() => Parse((name, value)));
+            Assert.ThrowsExactly<InvalidOperationException>(() => Parse((AppOptions.TestModeVar, "0"), (name, value)));
         }
 
         [DataTestMethod]
@@ -70,8 +70,8 @@ namespace ValorantAppTests
             // Even a fully valid test-mode setup must not start when the environment says Production.
             var vars = ValidTestMode().Append((AppConfig.EnvVar, "Production")).ToArray();
 
-            Assert.ThrowsException<InvalidOperationException>(() => Parse(vars));
-            Assert.ThrowsException<InvalidOperationException>(() => Parse((AppConfig.EnvVar, "Production"), (name, value)));
+            Assert.ThrowsExactly<InvalidOperationException>(() => Parse(vars));
+            Assert.ThrowsExactly<InvalidOperationException>(() => Parse((AppConfig.EnvVar, "Production"), (name, value)));
         }
 
         [TestMethod]
@@ -111,10 +111,10 @@ namespace ValorantAppTests
         [DataRow("tru")]
         public void TestMode_InvalidValue_Throws(string value)
         {
-            Assert.ThrowsException<InvalidOperationException>(() => Parse((AppOptions.TestModeVar, value)));
+            Assert.ThrowsExactly<InvalidOperationException>(() => Parse((AppOptions.TestModeVar, value)));
 
             var vars = ValidTestMode().Where(v => v.Item1 != AppOptions.TestModeVar).Append((AppOptions.TestModeVar, value)).ToArray();
-            Assert.ThrowsException<InvalidOperationException>(() => Parse(vars));
+            Assert.ThrowsExactly<InvalidOperationException>(() => Parse(vars));
         }
 
         [DataTestMethod]
@@ -125,7 +125,7 @@ namespace ValorantAppTests
         {
             var vars = ValidTestMode().Where(v => v.Item1 != missing).ToArray();
 
-            Assert.ThrowsException<InvalidOperationException>(() => Parse(vars));
+            Assert.ThrowsExactly<InvalidOperationException>(() => Parse(vars));
         }
 
         [DataTestMethod]
@@ -138,7 +138,7 @@ namespace ValorantAppTests
         {
             var vars = ValidTestMode().Where(v => v.Item1 != AppOptions.HenrikUrlVar).Append((AppOptions.HenrikUrlVar, url)).ToArray();
 
-            Assert.ThrowsException<InvalidOperationException>(() => Parse(vars));
+            Assert.ThrowsExactly<InvalidOperationException>(() => Parse(vars));
         }
 
         [DataTestMethod]
@@ -171,7 +171,7 @@ namespace ValorantAppTests
         [DataRow(AppOptions.PollInitialDelayMsVar, "-1")]
         public void TestMode_InvalidPollTiming_Throws(string name, string value)
         {
-            Assert.ThrowsException<InvalidOperationException>(() => Parse(ValidTestMode().Append((name, value)).ToArray()));
+            Assert.ThrowsExactly<InvalidOperationException>(() => Parse(ValidTestMode().Append((name, value)).ToArray()));
         }
 
         #endregion

@@ -4,7 +4,7 @@ Instructions for AI coding agents (Claude Code, Antigravity/Gemini, etc.). `CLAU
 Read the linked docs before non-trivial changes. They hold the context that isn't obvious from the code.
 
 ## What this is
-A 24/7 .NET 8 console app that polls the HenrikDev Valorant API for tracked players, stores match
+A 24/7 .NET 10 console app that polls the HenrikDev Valorant API for tracked players, stores match
 stats, and posts match recaps and daily reports to Discord channels. It's a personal project for a
 small friend group (~30 tracked players). It runs in **production in Docker on a home NAS** and is live,
 so treat prod data and deploys with care.

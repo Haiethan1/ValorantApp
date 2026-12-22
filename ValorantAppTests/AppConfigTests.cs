@@ -50,7 +50,7 @@ namespace ValorantAppTests
         [TestMethod]
         public void Environment_UnknownValueThrows()
         {
-            Assert.ThrowsException<InvalidOperationException>(() => AppConfig.IsProductionEnv("Staging"));
+            Assert.ThrowsExactly<InvalidOperationException>(() => AppConfig.IsProductionEnv("Staging"));
         }
 
         [TestMethod]
@@ -88,7 +88,7 @@ namespace ValorantAppTests
         [DataRow("   ")]
         public void From_MissingOrBlankKey_ThrowsNamingKeysButNoValues(string? blank)
         {
-            InvalidOperationException ex = Assert.ThrowsException<InvalidOperationException>(() =>
+            InvalidOperationException ex = Assert.ThrowsExactly<InvalidOperationException>(() =>
                 AppConfig.From(Config((AppConfig.BotTokenKey, "super-secret-value"), (AppConfig.HenrikKeyKey, blank)), production: true, testMode: false));
 
             StringAssert.Contains(ex.Message, AppConfig.HenrikKeyKey);

@@ -191,7 +191,7 @@ In `Production`, setting any `VALORANTAPP_TESTMODE`-family variable also refuses
    (Optional: `ConnectionStrings:Sqlite`.)
 2. Run with `dotnet run --project ValorantApp` or under a debugger (`Development` is the default; attaching
    a debugger also disables the poll watchdog timeout so breakpoints don't trigger a restart).
-3. The SQLite DB is created in the working directory (`bin/Debug/net8.0/`) if missing. Add yourself
+3. The SQLite DB is created in the working directory (`bin/Debug/net10.0/`) if missing. Add yourself
    with `/addme` and map a channel with `/addchannel` in the dev server.
 4. To reproduce prod behavior, use a copy of a prod DB backup in the output folder.
 
