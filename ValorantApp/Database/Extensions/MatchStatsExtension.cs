@@ -193,6 +193,26 @@ namespace ValorantApp.Database.Extensions
             }
         }
 
+        public static bool UpdateRrAndTier(string matchId, string puuid, int rrChange, byte newTier)
+        {
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+
+            const string sql =
+                @"UPDATE MatchStats
+                SET rr_change = @rrChange,
+                    new_tier = @newTier
+                WHERE match_id = @matchId
+                  AND val_puuid = @puuid;";
+
+            using SqliteCommand command = new(sql, connection);
+            command.Parameters.AddWithValue("@rrChange", rrChange);
+            command.Parameters.AddWithValue("@newTier", newTier);
+            command.Parameters.AddWithValue("@matchId", matchId);
+            command.Parameters.AddWithValue("@puuid", puuid);
+            return command.ExecuteNonQuery() > 0;
+        }
+
         public static MatchStats? GetRow(string matchId, string puuid)
         {
             using SqliteConnection connection = new(connectionString);

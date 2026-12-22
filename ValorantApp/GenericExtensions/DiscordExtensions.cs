@@ -1,4 +1,5 @@
 ﻿using Discord;
+using Discord.Net;
 using Discord.WebSocket;
 using Microsoft.Extensions.Logging;
 using ValorantApp.GenericUtils;
@@ -7,21 +8,43 @@ namespace ValorantApp.GenericExtensions
 {
     public static class DiscordExtensions
     {
-        public static async Task SendMessageAsyncWrapper(this ISocketMessageChannel channel, string? text = null, Embed? embed = null)
+        public static async Task<ulong> SendMessageAsyncWrapper(this ISocketMessageChannel channel, string? text = null, Embed? embed = null)
         {
-            await channel.SendMessageAsync(text: text, embed: embed);
+            var sent = await channel.SendMessageAsync(text: text, embed: embed);
             await Task.Delay(TimerUtils.QUARTER_SECOND_MS);
+            return sent.Id;
         }
 
-        public static async Task CheckChannelAndSendMessageAsync<T>(this DiscordSocketClient client, ulong channelId, string? message, EmbedBuilder embed, ILogger<T> logger)
+        public static async Task<ulong?> CheckChannelAndSendMessageAsync<T>(this DiscordSocketClient client, ulong channelId, string? message, EmbedBuilder embed, ILogger<T> logger)
         {
             IChannel? channel = await client.GetChannelAsync(channelId);
             if (channel is null || channel is not ISocketMessageChannel socketMessageChannel)
             {
                 logger.LogWarning($"{nameof(CheckChannelAndSendMessageAsync)}: Could not find channel {channelId}");
-                return;
+                return null;
             }
-            await socketMessageChannel.SendMessageAsyncWrapper(message, embed: embed.Build());
+            return await socketMessageChannel.SendMessageAsyncWrapper(message, embed: embed.Build());
+        }
+
+        public static async Task<bool> CheckChannelAndEditEmbedAsync<T>(this DiscordSocketClient client, ulong channelId, ulong messageId, EmbedBuilder embed, ILogger<T> logger)
+        {
+            IChannel? channel = await client.GetChannelAsync(channelId);
+            // Not ISocketMessageChannel: on a cache miss the lookup returns a REST channel, which can be edited too.
+            if (channel is not IMessageChannel messageChannel)
+            {
+                logger.LogWarning($"{nameof(CheckChannelAndEditEmbedAsync)}: Could not find channel {channelId}");
+                return false;
+            }
+
+            try
+            {
+                await messageChannel.ModifyMessageAsync(messageId, props => props.Embed = embed.Build());
+                return true;
+            }
+            catch (HttpException ex) when (ex.DiscordCode is DiscordErrorCode.UnknownMessage or DiscordErrorCode.UnknownChannel)
+            {
+                return false;
+            }
         }
     }
 }

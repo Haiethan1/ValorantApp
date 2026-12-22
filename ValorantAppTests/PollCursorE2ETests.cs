@@ -74,12 +74,11 @@ namespace ValorantAppTests
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
-            var factoryMock = new Mock<IHttpClientFactory>();
-            factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+            var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
             var program = new BaseValorantProgram(
                 new RecordingNotifier(),
-                factoryMock.Object,
+                henrikApi,
                 NullLogger<BaseValorantProgram>.Instance,
                 timeProvider);
             return (program, handler);
@@ -243,7 +242,7 @@ namespace ValorantAppTests
                     // Runtime addition (/addme): next_poll_at is NULL, so due immediately on next tick
                     clock.Set(clock.GetUtcNow().AddSeconds(30));
                     ValorantUsersExtension.InsertRow(runtimeUser);
-                    program.ReloadFromDB();
+                    await program.ReloadFromDB();
 
                     Assert.AreEqual("cursor-runtime-puuid-01", ValorantUsersExtension.GetNextUsersToPoll(15)[0].Val_puuid);
                     await program.RunPollTickAsync();
@@ -451,12 +450,11 @@ namespace ValorantAppTests
             {
                 var handler = new MatchesStubHandler(fixtureJson);
                 var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
-                var factoryMock = new Mock<IHttpClientFactory>();
-                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+                var logger = new ListLogger<BaseValorantProgram>();
+                var henrikApi = new ValorantApp.HenrikApi(httpClient, logger);
 
                 var notifier = new RecordingNotifier();
-                var logger = new ListLogger<BaseValorantProgram>();
-                using var program = new BaseValorantProgram(notifier, factoryMock.Object, logger, clock);
+                using var program = new BaseValorantProgram(notifier, henrikApi, logger, clock);
                 program.PersistPollCursor = (_, _, _) => throw new SqliteException("database is locked", 5);
 
                 await program.RunPollTickAsync();

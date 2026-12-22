@@ -9,27 +9,49 @@ namespace ValorantApp.Valorant
 {
     public class BaseValorantUser
     {
-        public BaseValorantUser(string username, string tagName, string affinity, ulong discId, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger, string? puuid = null)
+        public BaseValorantUser(string username, string tagName, string affinity, ulong discId, IHenrikApi henrikApi, ILogger<BaseValorantProgram> logger, string puuid)
         {
-            HenrikApi = new HenrikApi(username, tagName, affinity, puuid, httpClientFactory, logger);
-            this.puuid = HenrikApi.puuid;
+            HenrikApi = henrikApi;
+            this.affinity = affinity;
+            this.puuid = puuid;
             Logger = logger;
             userInfo = new ValorantUsers(username, tagName, affinity, Puuid, discId);
         }
 
-        public BaseValorantUser(ValorantUsers valorantUser, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger)
+        public BaseValorantUser(ValorantUsers valorantUser, IHenrikApi henrikApi, ILogger<BaseValorantProgram> logger)
         {
-            HenrikApi = new HenrikApi(valorantUser.Val_username, valorantUser.Val_tagname, valorantUser.Val_affinity, valorantUser.Val_puuid, httpClientFactory, logger);
-            puuid = HenrikApi.puuid;
+            HenrikApi = henrikApi;
+            affinity = valorantUser.Val_affinity;
+            puuid = valorantUser.Val_puuid;
             Logger = logger;
             userInfo = valorantUser;
+        }
+
+        public static async Task<BaseValorantUser?> CreateFromAccountLookupAsync(
+            string username,
+            string tagName,
+            string affinity,
+            ulong discId,
+            IHenrikApi henrikApi,
+            ILogger<BaseValorantProgram> logger,
+            CancellationToken cancellationToken = default)
+        {
+            AccountJson? account = (await henrikApi.AccountQuery(username, tagName, cancellationToken))?.Data;
+            if (account?.Puuid == null)
+            {
+                return null;
+            }
+
+            return new BaseValorantUser(username, tagName, affinity, discId, henrikApi, logger, account.Puuid);
         }
 
         #region Globals
 
         private ILogger<BaseValorantProgram> Logger { get; set; }
 
-        private HenrikApi HenrikApi { get; set; }
+        private IHenrikApi HenrikApi { get; set; }
+
+        private readonly string affinity;
 
         private string puuid;
 
@@ -68,19 +90,24 @@ namespace ValorantApp.Valorant
             }
         }
 
-        private HashSet<ulong>? channelIds { get; set; }
+        private readonly object _channelIdsLock = new();
+        // Never changed in place, only replaced, so readers can enumerate it without the lock. Not an ImmutableHashSet: that reorders the channels.
+        private HashSet<ulong>? _channelIds;
 
-        public HashSet<ulong> ChannelIds
+        public IReadOnlySet<ulong> ChannelIds
         {
             get
             {
-                if (channelIds == null)
+                lock (_channelIdsLock)
                 {
-                    channelIds = ValorantChannelMappingsExtension.GetRowDiscordId(Puuid).ToHashSet();
+                    return _channelIds ??= LoadChannelIds();
                 }
-
-                return channelIds;
             }
+        }
+
+        private HashSet<ulong> LoadChannelIds()
+        {
+            return ValorantChannelMappingsExtension.GetRowDiscordId(Puuid).ToHashSet();
         }
 
         #endregion Globals
@@ -132,22 +159,34 @@ namespace ValorantApp.Valorant
 
         public bool AddChannelId(ulong channelId)
         {
-            if (!ChannelIds.Add(channelId))
+            lock (_channelIdsLock)
             {
-                return false;
-            }
+                HashSet<ulong> next = new(ChannelIds);
+                if (!next.Add(channelId))
+                {
+                    return false;
+                }
 
-            return ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(Puuid, channelId));
+                bool inserted = ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(Puuid, channelId));
+                _channelIds = next;
+                return inserted;
+            }
         }
 
         public bool RemoveChannelId(ulong channelId)
         {
-            if (!ChannelIds.Remove(channelId))
+            lock (_channelIdsLock)
             {
-                return false;
-            }
+                HashSet<ulong> next = new(ChannelIds);
+                if (!next.Remove(channelId))
+                {
+                    return false;
+                }
 
-            return ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(Puuid, channelId));
+                bool removed = ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(Puuid, channelId));
+                _channelIds = next;
+                return removed;
+            }
         }
 
         #endregion Database - Channel Mappings
@@ -207,24 +246,24 @@ namespace ValorantApp.Valorant
 
         #region Henrik API
 
-        public MmrV2Json? GetMMR()
+        public async Task<MmrV2Json?> GetMMR(CancellationToken cancellationToken = default)
         {
-            return HenrikApi.Mmr()?.Result?.Data;
+            return (await HenrikApi.Mmr(affinity, puuid, cancellationToken))?.Data;
         }
 
-        private List<MmrHistoryJson>? GetMMRHistory()
+        private async Task<List<MmrHistoryJson>?> GetMMRHistory(CancellationToken cancellationToken = default)
         {
-            return HenrikApi.MmrHistory()?.Result?.Data;
+            return (await HenrikApi.MmrHistory(affinity, puuid, cancellationToken))?.Data;
         }
 
-        public MmrHistoryJson? GetMatchMMR(string? matchId)
+        public async Task<MmrHistoryJson?> GetMatchMMR(string? matchId, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrEmpty(matchId))
             {
                 return null;
             }
 
-            List<MmrHistoryJson>? mmrHistoryJsons = GetMMRHistory();
+            List<MmrHistoryJson>? mmrHistoryJsons = await GetMMRHistory(cancellationToken);
 
             if (mmrHistoryJsons == null || mmrHistoryJsons.Count == 0)
             {
@@ -234,26 +273,14 @@ namespace ValorantApp.Valorant
             return mmrHistoryJsons.FirstOrDefault(mmrHistory => mmrHistory.Match_id == matchId);
         }
 
-        public MmrHistoryJson? GetLastMatchMMR()
+        private async Task<List<MatchJson>?> GetMatch(Modes mode = Modes.Unknown, Maps map = Maps.Unknown, int size = 1, CancellationToken cancellationToken = default)
         {
-            List<MmrHistoryJson>? mmrHistoryJsons = GetMMRHistory();
-
-            if (mmrHistoryJsons == null || mmrHistoryJsons.Count == 0)
-            {
-                return null;
-            }
-
-            return mmrHistoryJsons.MaxBy(mmrHistory => mmrHistory.Date_raw);
+            return (await HenrikApi.Match(affinity, puuid, mode, map, size, cancellationToken))?.Data;
         }
 
-        private List<MatchJson>? GetMatch(Modes mode = Modes.Unknown, Maps map = Maps.Unknown, int size = 1)
+        public async Task<MatchJson?> GetLastMatch(CancellationToken cancellationToken = default)
         {
-            return HenrikApi.Match(mode, map, size)?.Result?.Data;
-        }
-
-        public MatchJson? GetLastMatch()
-        {
-            List<MatchJson>? matchJsons = GetMatch(Modes.Unknown, Maps.Unknown, 1);
+            List<MatchJson>? matchJsons = await GetMatch(Modes.Unknown, Maps.Unknown, 1, cancellationToken);
 
             if (matchJsons == null || matchJsons.Count == 0)
             {

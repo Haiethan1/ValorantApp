@@ -39,6 +39,37 @@ namespace ValorantApp.GenericExtensions
             return default;
         }
 
+        public static T? TryParse<T>(this Stream? input, out string errormsg)
+        {
+            errormsg = "";
+            try
+            {
+                if (input == null)
+                {
+                    errormsg = "TryParse json input is null or empty";
+                    return default;
+                }
+
+                using StreamReader streamReader = new StreamReader(input, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 1024, leaveOpen: true);
+                if (streamReader.EndOfStream)
+                {
+                    errormsg = "TryParse json input is null or empty";
+                    return default;
+                }
+
+                JsonSerializer serializer = JsonSerializer.CreateDefault();
+                serializer.CheckAdditionalContent = true;
+                using JsonTextReader jsonReader = new JsonTextReader(streamReader);
+                return serializer.Deserialize<T>(jsonReader);
+            }
+            catch (Exception ex)
+            {
+                errormsg = ex.Message;
+            }
+
+            return default;
+        }
+
         public static string Repeat(this string s, int n)
         {
             if (string.IsNullOrEmpty(s) || n <= 0)

@@ -12,7 +12,7 @@ using ValorantApp.Valorant.Enums;
 
 namespace ValorantApp.DiscordBot
 {
-    public class DiscordBotSlashCommands : InteractionModuleBase<SocketInteractionContext>
+    public class DiscordBotSlashCommands : InteractionModuleBase<IInteractionContext>
     {
         private DiscordSocketClient _client;
         private IServiceProvider _servicesProvider;
@@ -34,9 +34,9 @@ namespace ValorantApp.DiscordBot
         public async Task SlashGetMMROfDiscordUser()
         {
             await DeferAsync(); // calls HenrikDev, can take longer than Discord's 3 second limit (#198)
-            SocketUser user = ((SocketSlashCommand)Context.Interaction).Data.Options.FirstOrDefault()?.Value as SocketUser ?? Context.User;
+            IUser user = ((ISlashCommandInteraction)Context.Interaction).Data.Options.FirstOrDefault()?.Value as IUser ?? Context.User;
 
-            MmrCommandResult result = _mmrCommands.GetMmr(user.Id, user.Username, Context.Channel.Id);
+            MmrCommandResult result = await _mmrCommands.GetMmr(user.Id, user.Username, Context.Channel.Id);
             if (!result.Success)
             {
                 await RespondErrorAsync(result.ErrorMessage!);
@@ -68,18 +68,18 @@ namespace ValorantApp.DiscordBot
         public async Task AddUser()
         {
             await DeferAsync(); // calls HenrikDev and may wait for a poll tick (#198)
-            IReadOnlyCollection<SocketSlashCommandDataOption> slashCommandOptions = ((SocketSlashCommand)Context.Interaction).Data.Options;
-            string username = (string)slashCommandOptions.FirstOrDefault();
-            string tagname = (string)slashCommandOptions.ElementAtOrDefault(1);
+            IReadOnlyCollection<IApplicationCommandInteractionDataOption> slashCommandOptions = ((ISlashCommandInteraction)Context.Interaction).Data.Options;
+            string username = slashCommandOptions.FirstOrDefault()!.Value.ToString()!;
+            string tagname = slashCommandOptions.ElementAtOrDefault(1)!.Value.ToString()!;
 
-            await RespondAsync(_linkCommands.AddUser(Context.User.Id, username, tagname, Context.Channel.Id));
+            await RespondAsync(await _linkCommands.AddUser(Context.User.Id, username, tagname, Context.Channel.Id));
         }
 
         [SlashCommand("addchannel", "Add this channel to shamebot's send messages for you")]
         public async Task AddChannel()
         {
             await DeferAsync();
-            SocketUser user = Context.User;
+            IUser user = Context.User;
 
             await RespondAsync(_linkCommands.AddChannel(user.Id, user.Username, Context.Channel.Id));
         }
@@ -88,23 +88,23 @@ namespace ValorantApp.DiscordBot
         public async Task DeleteChannel()
         {
             await DeferAsync();
-            SocketUser user = Context.User;
+            IUser user = Context.User;
 
-            await RespondAsync(_linkCommands.RemoveChannel(user.Id, user.Username, Context.Channel.Id));
+            await RespondAsync(await _linkCommands.RemoveChannel(user.Id, user.Username, Context.Channel.Id));
         }
 
         [SlashCommand("deleteuser", "Delete a discord user from shamebot (Admins only)")]
         public async Task DeleteUser()
         {
             await DeferAsync();
-            SocketUser? user = ((SocketSlashCommand)Context.Interaction).Data.Options.FirstOrDefault()?.Value as SocketUser;
+            IUser? user = ((ISlashCommandInteraction)Context.Interaction).Data.Options.FirstOrDefault()?.Value as IUser;
             if (user == null)
             {
                 await RespondErrorAsync($"Invalid Discord User");
                 return;
             }
 
-            await RespondAsync(_linkCommands.RemoveChannel(user.Id, user.Username, Context.Channel.Id));
+            await RespondAsync(await _linkCommands.RemoveChannel(user.Id, user.Username, Context.Channel.Id));
         }
 
         /// <summary>
@@ -178,7 +178,7 @@ namespace ValorantApp.DiscordBot
         [SlashCommand("heatmap", "Generate a heatmap of the selected game")]
         public async Task HeatMap()
         {
-            SocketUser user = Context.User;
+            IUser user = Context.User;
             if (user.Id != 158031143231422466)
             {
                 await RespondErrorAsync($"This feature is under construction!");
@@ -240,7 +240,7 @@ namespace ValorantApp.DiscordBot
         [ComponentInteraction("match_selection")]
         public async Task MatchSelection(string[] selectedMatches)
         {
-            SocketUser user = Context.User;
+            IUser user = Context.User;
             if (user.Id != 158031143231422466 || selectedMatches.IsNullOrEmpty())
             {
                 await RespondErrorAsync($"This feature is under construction!");
@@ -293,7 +293,7 @@ namespace ValorantApp.DiscordBot
         [ComponentInteraction("round_selection")]
         public async Task RoundSelection(string[] selectedRounds)
         {
-            SocketUser user = Context.User;
+            IUser user = Context.User;
             if (user.Id != 158031143231422466 || selectedRounds.IsNullOrEmpty())
             {
                 await RespondErrorAsync($"This feature is under construction!");
@@ -317,7 +317,7 @@ namespace ValorantApp.DiscordBot
                 .WithMaxValues(1)
                 .AddOption("Neon -> Raze", "1", "Neon name -> Raze name")
                 .AddOption("Raze -> Neon", "2", "Raze name -> Neon name");
-            var temp1 = originalMessage.Components.First(x => x is ActionRowComponent actionRow && actionRow.Components.First().CustomId == "round_selection");
+            var temp1 = originalMessage.Components.First(x => x is ActionRowComponent actionRow && actionRow.Components.FirstOrDefault() is IInteractableComponent interactable && interactable.CustomId == "round_selection");
             List<IMessageComponent> components = new();
             components.Add(temp1);
             components.Add(killEventMenu.Build());
@@ -330,7 +330,7 @@ namespace ValorantApp.DiscordBot
         [ComponentInteraction("kill_event_selection")]
         public async Task KillEventSelection(string[] selectedKillEvents)
         {
-            SocketUser user = Context.User;
+            IUser user = Context.User;
             if (user.Id != 158031143231422466)
             {
                 await RespondErrorAsync($"This feature is under construction!");
@@ -391,7 +391,7 @@ namespace ValorantApp.DiscordBot
             return true;
         }
 
-        private bool GetUserAndProgram(SocketUser userInfo, out BaseValorantProgram? program, out BaseValorantUser? valorantUser)
+        private bool GetUserAndProgram(IUser userInfo, out BaseValorantProgram? program, out BaseValorantUser? valorantUser)
         {
             program = null;
             valorantUser = null;
@@ -413,7 +413,7 @@ namespace ValorantApp.DiscordBot
         }
 
         // Commands that deferred must reply with a follow-up, so every reply in this module goes through here.
-        protected override Task RespondAsync(string? text = null, Embed[]? embeds = null, bool isTTS = false, bool ephemeral = false, AllowedMentions? allowedMentions = null, RequestOptions? options = null, MessageComponent? components = null, Embed? embed = null, PollProperties? poll = null) =>
+        protected override Task RespondAsync(string? text = null, Embed[]? embeds = null, bool isTTS = false, bool ephemeral = false, AllowedMentions? allowedMentions = null, RequestOptions? options = null, MessageComponent? components = null, Embed? embed = null, PollProperties? poll = null, MessageFlags flags = MessageFlags.None) =>
             InteractionReplies.SendAsync(Context.Interaction, text, embed, components);
 
         private async Task RespondErrorAsync(string message)

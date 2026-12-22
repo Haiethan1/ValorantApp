@@ -19,7 +19,7 @@ namespace ValorantAppTests
             await WithServer(HeadersAndFirstChunk, TimeSpan.FromSeconds(1), async request =>
             {
                 Assert.AreSame(request, await Task.WhenAny(request, Task.Delay(TimeSpan.FromSeconds(15))), "Request hung past HttpClient.Timeout");
-                await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => request);
+                await Assert.ThrowsExactlyAsync<TaskCanceledException>(() => request);
             });
         }
 

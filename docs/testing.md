@@ -3,7 +3,7 @@
 How to prove a change works in this repo. Design and rationale: [plans/e2e-validation.md](plans/e2e-validation.md).
 
 ## Prerequisites
-.NET 8 SDK, Python 3.10+ (stdlib only, for `tools/`), git.
+.NET 10 SDK, Python 3.10+ (stdlib only, for `tools/`), git.
 
 ## One command: verify
 ```bash
@@ -61,7 +61,7 @@ Never read `dotnet user-secrets` or `<env-file>` from a test. (SQL Server code a
 | Characterization | `MatchCreateFromJsonTests` | Golden values for `MatchesExtension`/`MatchStatsExtension.CreateFromJson`. Some pin suspected bugs (marked `NOTE: possible bug`, tracked in issue #140). When you fix one, update the pinned value. |
 | API client | `HenrikApiTests` | Mocked HTTP + JSON fixtures in `MockJsonResponse/`. Old and due for a refactor. |
 | Component | `DbSettingsTests`, `DevToolsTests`, `BaseValorantProgramTests`, `LinkCommandServiceTests`, `AppStartupTests` (DI composition) | Real DAOs against the temp SQLite DB, `RecordingNotifier` for Discord. `LinkCommandServiceTests` pins every message of `/addme`, `/addchannel`, `/deletechannel`, `/deleteuser`. |
-| End-to-end (in-process) | `PollTickE2ETests`, `DailyReportE2ETests` | Real engine, stubbed `HenrikApiClient` HTTP client, temp SQLite, `RecordingNotifier`, and an injected clock. Poll tick: new match stored and posted once, same match polled twice posts once, two tracked players post one combined recap, the 3-day cutoff on both sides. Daily job: the exact report window boundaries and the act-end report. |
+| End-to-end (in-process) | `PollTickE2ETests`, `DailyReportE2ETests`, `ShutdownE2ETests`, `OutboxE2ETests`, `RrUpdateE2ETests` | Real engine, stubbed `HenrikApiClient` HTTP client, temp SQLite, `RecordingNotifier`, and an injected clock. Poll tick: new match stored and posted once, same match polled twice posts once, two tracked players post one combined recap, the 3-day cutoff on both sides. Daily job: the exact report window boundaries and the act-end report. Shutdown: non-blocking ticks, `StopAsync` cancellation and in-flight recap draining, and poll-interval spacing. Outbox/RR update: durable enqueue/dispatch, partial insert failures, pending RR placeholders, `unavailable` at 32 min, 24 h give-up, edit retries, late rank notices, unlinked players, and shutdown mid-match. |
 | End-to-end (out-of-process) | `OutOfProcessE2ETests` | Starts the real `ValorantApp.dll` as a child process in test mode, with a fake HenrikDev server on loopback (`HttpListener`) and a seeded temp SQLite file. Asserts what lands in the recorder file and the DB, that a re-polled match is not posted twice, and that test mode refuses a non-loopback URL. This is the "build it, run it, prove it works" check for agents. The helper always sets `VALORANTAPP_TESTMODE=1`; never add a test that launches the executable without it. |
 | Snapshot | `EmbedSnapshotTests` | Approval-style snapshot tests of full Discord embeds (single/combined non-comp recaps, competitive recaps, tier changes, daily and act reports). |
 | Real Discord (local only) | `RealDiscordSmokeTests` | Opt-in, see below. Skipped by default and in CI. |
@@ -72,9 +72,10 @@ Shared helpers: `RecordingNotifier` (fake `IDiscordNotifier`: records sent embed
 ## Seams (how production code is made testable)
 - `DbSettings` (`Sqlite`): swap the database path.
 - `IDiscordNotifier` / `DiscordNotifier`: all outbound Discord posts and the bot status go through it.
-- `BaseValorantProgram.Start()` starts the timers (called from `RunBotAsync`); the constructor does not.
+- `BaseValorantProgram.Start()` starts the poll, daily, and outbox loops (called from `RunBotAsync`); the constructor does not.
+  `StopAsync(TimeSpan)` cancels pending HenrikDev calls and waits for running work to finish.
   `internal RunPollTickAsync()` and `RunDailyCheckAsync()` run one tick/daily job on demand
-  (`InternalsVisibleTo ValorantAppTests`). Exceptions propagate, unlike the timer wrappers.
+  (`InternalsVisibleTo ValorantAppTests`). Exceptions propagate, unlike the loop wrappers.
 - `TimeProvider` (optional constructor argument, system clock by default): the 3-day cutoff, the daily report window,
   the act-end check, the tier-change season lookup and the daily timer start all read it. Slash-command time reads
   (`DiscordBotSlashCommands`) and `EpisodeActInfos.cs:83` still use the system clock.
@@ -125,10 +126,19 @@ triggered by a bot, so their logic is tested through `LinkCommandService` instea
 
 ## Recorded API fixtures (contract tests)
 `ValorantAppTests/MockJsonResponse/Recorded/` holds real HenrikDev responses (2026-11) with every identity replaced by
-consistent fakes. See its README for the file list and the refresh steps (`tools/fixtures/fetch_henrik_fixtures.sh`,
-then `tools/fixtures/scrub_henrik_fixtures.py`, which refuses to write if any real identifier survives). Raw files never
-go in the repo. `RecordedFixtureContractTests` runs the real parsing and processing over them, so a HenrikDev format
-change fails a test. Refresh roughly monthly, or when the API announces changes.
+consistent fakes. See its README for the file list. Raw files never go in the repo. `RecordedFixtureContractTests` runs
+the real parsing and processing over them, so a HenrikDev format change fails a test. Refresh roughly monthly, or when
+the API announces changes.
+
+Owner refresh commands (macOS, start from empty `~/henrik-fixtures-raw` and `~/henrik-fixtures-scrubbed` folders):
+```bash
+rm -rf ~/henrik-fixtures-raw ~/henrik-fixtures-scrubbed
+bash tools/fixtures/fetch_henrik_fixtures.sh <name> <tag> <puuid> [affinity] [platform]   # defaults: na pc
+python3 -I tools/fixtures/scrub_henrik_fixtures.py ~/henrik-fixtures-raw ~/henrik-fixtures-scrubbed --owner-puuid <puuid>
+# Copy only the needed scrubbed files into ValorantAppTests/MockJsonResponse/Recorded/, then verify:
+python3 -I -m unittest discover -s tools/fixtures -p "test_*.py" -v
+dotnet test --filter RecordedFixtureContractTests
+```
 
 ## Old-vs-new replay (does this change alter any post?)
 ```bash
@@ -169,7 +179,7 @@ heuristic, so it can't see a weakened fixture or a widened tolerance in a helper
   daily report only counts **competitive** matches, so its tests use the competitive fixture seeded straight into SQLite.
 - **Time:** inject a `FixedTimeProvider` instead of relying on the real date.
 - **E2E recipe** (copy `PollTickE2ETests`): seed via DAOs, build the program with `RecordingNotifier` and a
-  `Mock<IHttpClientFactory>` returning an `HttpClient` over a stub handler (route by path; unknown endpoints return
+  `new HenrikApi(httpClient, logger)` whose `HttpClient` sits over a stub handler (route by path; unknown endpoints return
   404, which `HenrikApi` tolerates), call `RunPollTickAsync()`, assert, then clean up in `finally`
   (`DevToolsExtension.DeleteMatchEverywhere` + remove the seeded user/channel).
 - A "does not happen" assertion (e.g. no duplicate post) must also prove the action was attempted (e.g. the second
@@ -186,9 +196,8 @@ attach a debugger if pausing at breakpoints). Never run with `VALORANTAPP_ENV=Pr
    poller re-posts it on the next tick if it is still your latest match and under 3 days old.
 
 ## Not covered yet
-- `/heatmap` and the other heatmap commands (unfinished, owner-only, still inside `DiscordBotSlashCommands`).
-- Slash-command wiring itself (option parsing, embed building in `DiscordBotSlashCommands`): bots can't trigger slash
-  commands, so only the logic behind them is tested (`LinkCommandService`, `MmrCommandService`). Check on the dev bot.
+- `/heatmap` and the other heatmap commands' owner path (unfinished, owner-only, still inside `DiscordBotSlashCommands`); non-owner refusal is covered by `SlashCommandHandlerTests`.
+- Live Discord slash-command execution end-to-end: bots can't trigger slash commands, so handler wiring (option parsing, embed building, gating, defer/follow-up) is tested against mocked `IInteractionContext` in `SlashCommandHandlerTests` and service logic in `LinkCommandServiceTests`/`MmrCommandServiceTests`.
 - Two tracked players in the same match in the replay: `fake_henrik.py` gives each user their own match, so combined
   recaps are only covered in-process (`RoutingE2ETests`, `EmbedSnapshotTests`).
 - Whatever the `[Ignore]`d tests pin (see Commands above).

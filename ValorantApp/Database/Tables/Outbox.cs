@@ -7,6 +7,7 @@ namespace ValorantApp.Database.Tables
         public const string KindMatchRecap = "match_recap";
         public const string KindRankChange = "rank_change";
         public const string KindDailyReport = "daily_report";
+        public const string KindRrUpdate = "rr_update";
 
         public const string StatusPending = "pending";
         public const string StatusSending = "sending";
@@ -24,6 +25,7 @@ namespace ValorantApp.Database.Tables
         public string? Last_error { get; set; }
         public string Created_at { get; set; }
         public string? Sent_at { get; set; }
+        public ulong? Message_id { get; set; }
 
         public Outbox(
             string kind,
@@ -36,7 +38,8 @@ namespace ValorantApp.Database.Tables
             string? last_error,
             string created_at,
             string? sent_at,
-            long id = 0)
+            long id = 0,
+            ulong? message_id = null)
         {
             Id = id;
             Kind = kind;
@@ -49,12 +52,14 @@ namespace ValorantApp.Database.Tables
             Last_error = last_error;
             Created_at = created_at;
             Sent_at = sent_at;
+            Message_id = message_id;
         }
 
         public static Outbox CreateFromRow(SqliteDataReader reader)
         {
             int lastErrorOrd = reader.GetOrdinal("last_error");
             int sentAtOrd = reader.GetOrdinal("sent_at");
+            int messageIdOrd = reader.GetOrdinal("message_id");
 
             return new Outbox(
                 id: reader.GetInt64(reader.GetOrdinal("id")),
@@ -67,7 +72,8 @@ namespace ValorantApp.Database.Tables
                 next_attempt_at: reader.GetString(reader.GetOrdinal("next_attempt_at")),
                 last_error: reader.IsDBNull(lastErrorOrd) ? null : reader.GetString(lastErrorOrd),
                 created_at: reader.GetString(reader.GetOrdinal("created_at")),
-                sent_at: reader.IsDBNull(sentAtOrd) ? null : reader.GetString(sentAtOrd)
+                sent_at: reader.IsDBNull(sentAtOrd) ? null : reader.GetString(sentAtOrd),
+                message_id: reader.IsDBNull(messageIdOrd) ? null : (ulong)reader.GetInt64(messageIdOrd)
             );
         }
 

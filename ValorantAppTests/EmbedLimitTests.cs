@@ -229,7 +229,7 @@ namespace ValorantAppTests
         private static (BaseValorantProgram Program, RecordingNotifier Notifier) CreateProgram(TimeProvider timeProvider, StubHttpMessageHandler? handler = null)
         {
             var notifier = new RecordingNotifier();
-            var factoryMock = new Mock<IHttpClientFactory>();
+            ValorantApp.IHenrikApi henrikApi;
 
             if (handler != null)
             {
@@ -237,10 +237,14 @@ namespace ValorantAppTests
                 {
                     BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
                 };
-                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+                henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
+            }
+            else
+            {
+                henrikApi = Mock.Of<ValorantApp.IHenrikApi>();
             }
 
-            var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, timeProvider);
+            var program = new BaseValorantProgram(notifier, henrikApi, NullLogger<BaseValorantProgram>.Instance, timeProvider);
             return (program, notifier);
         }
 

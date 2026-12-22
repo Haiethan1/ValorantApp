@@ -39,7 +39,7 @@ namespace ValorantAppTests
                 {
                     release.TrySetResult();
                     // Waits for the tick to let go of the static queue lock before other tests run.
-                    program.UpdateMatchQueueUsers(out _);
+                    await program.UpdateMatchQueueUsers();
                 }
             }
             finally
@@ -100,9 +100,8 @@ namespace ValorantAppTests
         private static BaseValorantProgram CreateProgram(Func<Task> beforeResponse)
         {
             var client = new HttpClient(new Handler(beforeResponse)) { BaseAddress = new Uri("http://localhost/") };
-            var factory = new Mock<IHttpClientFactory>();
-            factory.Setup(x => x.CreateClient("HenrikApiClient")).Returns(client);
-            return new BaseValorantProgram(new RecordingNotifier(), factory.Object, NullLogger<BaseValorantProgram>.Instance);
+            var henrikApi = new ValorantApp.HenrikApi(client, NullLogger<BaseValorantProgram>.Instance);
+            return new BaseValorantProgram(new RecordingNotifier(), henrikApi, NullLogger<BaseValorantProgram>.Instance);
         }
 
         private sealed class Handler(Func<Task> beforeResponse) : HttpMessageHandler

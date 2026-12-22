@@ -19,7 +19,7 @@ namespace ValorantApp.DiscordBot
 
         public int GuildCount => 1;
 
-        public Task SendEmbedAsync(ulong channelId, string? text, EmbedBuilder embed)
+        public Task<ulong?> SendEmbedAsync(ulong channelId, string? text, EmbedBuilder embed)
         {
             Embed built = embed.Build();
             Append(new
@@ -47,8 +47,10 @@ namespace ValorantApp.DiscordBot
                 timestampPresence = built.Timestamp.HasValue,
                 fields = built.Fields.Select(f => new { name = f.Name, value = f.Value, inline = f.Inline }).ToArray(),
             });
-            return Task.CompletedTask;
+            return Task.FromResult<ulong?>(null);
         }
+
+        public Task<bool> EditEmbedAsync(ulong channelId, ulong messageId, EmbedBuilder embed) => Task.FromResult(false);
 
         public Task SetStatusAsync(string text)
         {

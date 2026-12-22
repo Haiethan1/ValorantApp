@@ -82,8 +82,7 @@ namespace ValorantAppTests
         private static (BaseValorantProgram Program, RecordingNotifier Notifier) CreateProgram(TimeProvider timeProvider, bool outboxEnabled = false)
         {
             var notifier = new RecordingNotifier();
-            var factoryMock = new Mock<IHttpClientFactory>();
-            var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, timeProvider, outboxEnabled);
+            var program = new BaseValorantProgram(notifier, Mock.Of<ValorantApp.IHenrikApi>(), NullLogger<BaseValorantProgram>.Instance, timeProvider, outboxEnabled);
             return (program, notifier);
         }
 

@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "path": ".claude/skills",
+      "exclude": [
+        "deploy-nas"
+      ]
+    }
+  ]
+}

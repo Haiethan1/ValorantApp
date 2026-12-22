@@ -1,5 +1,4 @@
 ﻿using Discord;
-using Discord.Commands;
 using Discord.Interactions;
 using Discord.Net;
 using Discord.WebSocket;
@@ -12,7 +11,9 @@ using Serilog;
 using Serilog.Extensions.Logging;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Net;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using ValorantApp.Database.Extensions;
 using ValorantApp.DiscordBot;
 using ValorantApp.Valorant;
@@ -22,7 +23,6 @@ namespace ValorantApp
     public class ValorantApp
     {
         private DiscordSocketClient _client;
-        private CommandService _commands;
         private InteractionService _interactions;
         private IServiceProvider _servicesProvider;
         private readonly BaseValorantProgram _program;
@@ -69,10 +69,21 @@ namespace ValorantApp
             }
 
             ValorantApp program = serviceProvider.GetRequiredService<ValorantApp>();
-            StartMetricsServer(AppConfig.Current.MetricsPort, serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
+            StartMetricsServer(AppConfig.Current.MetricsPort, serviceProvider.GetRequiredService<BaseValorantProgram>(), serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
             StartHealthServer(AppConfig.Current.HealthPort, serviceProvider.GetRequiredService<BaseValorantProgram>(), serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
 
-            program.RunBotAsync().GetAwaiter().GetResult();
+            // docker stop and Ctrl+C: finish running work instead of dying in the middle of it.
+            using CancellationTokenSource shutdown = new();
+            void OnSignal(PosixSignalContext context)
+            {
+                context.Cancel = true;
+                shutdown.Cancel();
+            }
+            using PosixSignalRegistration sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, OnSignal);
+            using PosixSignalRegistration sigint = PosixSignalRegistration.Create(PosixSignal.SIGINT, OnSignal);
+
+            program.RunBotAsync(shutdown.Token).GetAwaiter().GetResult();
+            Log.CloseAndFlush();
         }
 
         /// <summary>Runs the daily report once and exits: no Discord login, timers, metrics or health server (#274).</summary>
@@ -91,7 +102,35 @@ namespace ValorantApp
         internal static bool DatabaseExists(string connectionString) =>
             File.Exists(new SqliteConnectionStringBuilder(connectionString).DataSource);
 
-        private static void StartMetricsServer(int? port, ILogger<ValorantApp> logger)
+        private static int _meterAdapterConfigured;
+        private static readonly double[] RecapDelayBuckets = [5, 10, 15, 30, 45, 60, 90, 120, 180, 300, 600, 900, 1800, 3600];
+
+        internal static void ConfigureMeterAdapter()
+        {
+            if (Interlocked.Exchange(ref _meterAdapterConfigured, 1) != 0)
+            {
+                return;
+            }
+
+            Metrics.ConfigureMeterAdapter(options =>
+            {
+                // Keep low-volume bounded counters alive as long as prometheus-net allows (max 1 day) so increase() doesn't drop the first event.
+                options.MetricsExpireAfter = TimeSpan.FromDays(1);
+                Func<Instrument, double[]> defaultBuckets = options.ResolveHistogramBuckets;
+                options.ResolveHistogramBuckets = instrument =>
+                    instrument.Name == "match.recap.delay" ? RecapDelayBuckets : defaultBuckets(instrument);
+            });
+        }
+
+        internal static void InitializeMetrics(BaseValorantProgram program)
+        {
+            ConfigureMeterAdapter();
+            // prometheus-net starts its MeterListener on the first DefaultRegistry collect, so collect once before seeding.
+            Metrics.DefaultRegistry.CollectAndExportAsTextAsync(Stream.Null).GetAwaiter().GetResult();
+            program.TouchCounters();
+        }
+
+        private static void StartMetricsServer(int? port, BaseValorantProgram program, ILogger<ValorantApp> logger)
         {
             if (port == null)
             {
@@ -100,6 +139,7 @@ namespace ValorantApp
 
             try
             {
+                InitializeMetrics(program);
                 new MetricServer(port.Value).Start();
             }
             catch (Exception ex)
@@ -186,11 +226,21 @@ namespace ValorantApp
             //};
 
             ServiceCollection services = new ServiceCollection();
-            services.AddHttpClient("HenrikApiClient", client =>
+            services.AddHttpClient<IHenrikApi, HenrikApi>("HenrikApiClient", client =>
             {
                 client.BaseAddress = new Uri(options.HenrikBaseUrl);
                 // Test mode never reads real credentials.
-                client.DefaultRequestHeaders.Add("Authorization", options.TestMode ? "test-mode-token" : AppConfig.Current.HenrikApiKey);
+                string? apiKey = options.TestMode ? "test-mode-token" : AppConfig.Current.HenrikApiKey;
+                if (apiKey != null)
+                {
+                    client.DefaultRequestHeaders.Add("Authorization", apiKey);
+                }
+                client.Timeout = TimeSpan.FromSeconds(100);
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AutomaticDecompression = DecompressionMethods.All,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             });
             services.AddLogging(loggingBuilder => loggingBuilder.AddSerilog(dispose: true));
             services.UseMinimalHttpLogger();
@@ -206,7 +256,6 @@ namespace ValorantApp
             services.AddSingleton<BaseValorantProgram>();
             services.AddSingleton(new DiscordSocketClient(discordSocketConfig));
             //services.AddSingleton(new DiscordRestClient(discordRestConfig));
-            services.AddSingleton<CommandService>();
             services.AddSingleton(x => new InteractionService(x.GetRequiredService<DiscordSocketClient>()));
             //services.AddSingleton<InteractionHandler>();
             services.AddSingleton<ValorantApp>();
@@ -276,11 +325,10 @@ namespace ValorantApp
             public override DateTimeOffset GetUtcNow() => now;
         }
 
-        public ValorantApp(BaseValorantProgram program, DiscordSocketClient client, CommandService commands, InteractionService interaction, IServiceProvider servicesProvider, ILogger<ValorantApp> logger)
+        public ValorantApp(BaseValorantProgram program, DiscordSocketClient client, InteractionService interaction, IServiceProvider servicesProvider, ILogger<ValorantApp> logger)
         {
             _program = program;
             _servicesProvider = servicesProvider;
-            _commands = commands;
             _interactions = interaction;
             _client = client;
             _logger = logger;
@@ -291,11 +339,47 @@ namespace ValorantApp
             _interactionDelay = _program.Meter.CreateHistogram<double>("discord.interaction.handler.delay", "s");
 
             string version = typeof(ValorantApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+            string commit = ExtractCommit(version);
+            _program.Meter.CreateObservableGauge("build.info", () => new Measurement<int>(1, new KeyValuePair<string, object?>("commit", commit)));
+            _program.SetCounterTouchCallback(TouchCommandCounters);
+
             _logger.LogInformation("Starting ValorantApp");
             _logger.LogInformation($"ValorantApp version {version}, {(AppConfig.Current.IsProduction ? "prod" : "dev")} on {Environment.MachineName}, pid {Environment.ProcessId}");
         }
 
-        public async Task RunBotAsync()
+        private void TouchCommandCounters()
+        {
+            foreach (string command in new[] { "mmr", "addme", "addchannel", "deletechannel", "deleteuser", "heatmap" })
+            {
+                _commandCount.Add(0, new KeyValuePair<string, object?>("command", command), new KeyValuePair<string, object?>("outcome", "ok"));
+                _commandCount.Add(0, new KeyValuePair<string, object?>("command", command), new KeyValuePair<string, object?>("outcome", "error"));
+            }
+        }
+
+        internal static string ExtractCommit(string informationalVersion)
+        {
+            int plus = informationalVersion.IndexOf('+');
+            if (plus < 0 || plus + 1 >= informationalVersion.Length)
+            {
+                return "unknown";
+            }
+
+            string rev = informationalVersion[(plus + 1)..];
+            int dot = rev.IndexOf('.');
+            if (dot > 0)
+            {
+                rev = rev[..dot];
+            }
+
+            return rev.Length > 7 && !string.Equals(rev, "unknown", StringComparison.OrdinalIgnoreCase)
+                ? rev[..7]
+                : rev;
+        }
+
+        // Docker kills the container 10 s after SIGTERM.
+        private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(8);
+
+        public async Task RunBotAsync(CancellationToken shutdown)
         {
             string? token = AppConfig.Current.BotToken;
 
@@ -306,13 +390,23 @@ namespace ValorantApp
 
             await RegisterCommandsAsync();
 
-            await _client.LoginAsync(TokenType.Bot, token);
-            await _client.StartAsync();
+            try
+            {
+                await _client.LoginAsync(TokenType.Bot, token).WaitAsync(shutdown);
+                await _client.StartAsync().WaitAsync(shutdown);
 
-            _client.Ready += ReadyAsync;
+                _client.Ready += ReadyAsync;
 
-            // Block the program until it is closed
-            await Task.Delay(-1);
+                // Block the program until it is closed
+                await Task.Delay(Timeout.Infinite, shutdown);
+            }
+            catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
+            {
+                // Shutting down, possibly during a slow login.
+            }
+
+            // Discord stays connected until here, so a running tick can still post.
+            await _program.StopAsync(ShutdownTimeout);
         }
 
         private Task LogAsync(LogMessage log)
@@ -434,7 +528,6 @@ namespace ValorantApp
 
         public async Task RegisterCommandsAsync()
         {
-            //_client.MessageReceived += HandleCommandAsync;
             _client.SlashCommandExecuted += HandleInteractionAsync;
             _client.SelectMenuExecuted += HandleInteractionAsync;
 
@@ -442,7 +535,6 @@ namespace ValorantApp
             _interactions.Log += LogAsync;
             _interactions.InteractionExecuted += LogFailedCommand;
 
-            //await _commands.AddModulesAsync(Assembly.GetEntryAssembly(), _servicesProvider);
             await _interactions.AddModulesAsync(Assembly.GetEntryAssembly(), _servicesProvider);
         }
 
@@ -468,30 +560,6 @@ namespace ValorantApp
                 _logger.LogWarning(ex, $"Command {command?.Name ?? "unknown"}: could not tell the user it failed");
             }
         }
-
-        /// <summary>
-        /// Handles the commands asynchronously
-        /// </summary>
-        /// <param name="arg"></param>
-        /// <returns></returns>
-        //private async Task HandleCommandAsync(SocketMessage messageParam)
-        //{
-        //    if (!(messageParam is SocketUserMessage message)) return;
-        //    if (message.Author.IsBot) return;
-
-        //    int argPos = 0;
-        //    if (message.HasStringPrefix("!", ref argPos))
-        //    {
-        //        _logger.LogInformation($"Starting discord command async. Command {message.Content}");
-        //        var context = new SocketCommandContext(_client, message);
-
-        //        var result = await _commands.ExecuteAsync(context, argPos, _servicesProvider);
-        //        if (!result.IsSuccess)
-        //        {
-        //            await context.Channel.SendMessageAsync($"Error: {result.ErrorReason}");
-        //        }
-        //    }
-        //}
 
         private async Task HandleInteractionAsync(SocketInteraction arg)
         {

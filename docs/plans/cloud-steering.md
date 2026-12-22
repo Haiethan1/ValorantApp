@@ -31,7 +31,7 @@ before approving. `/install-github-app` is **not** confirmed to exist in your bu
 - **No secrets.** The suite is hermetic (tests mock HTTP, SQL Server tests excluded), so the environment needs none.
   Env vars in an environment are readable by anyone who uses it, so we don't put anything there anyway.
 - **Setup script** (Claude writes it, runs as root on Ubuntu 24.04, must finish in about 5 min and exit 0 so it is cached):
-  `apt-get install dotnet-sdk-8.0` (Ubuntu's own package, so it works under Limited network; Microsoft's install script may be blocked), confirm `python3`, `dotnet restore`. Kept in the repo as `tools/cloud/setup.sh` so it's reviewed like code.
+  `apt-get install dotnet-sdk-10.0` (Ubuntu's own package, so it works under Limited network; Microsoft's install script may be blocked), confirm `python3`, `dotnet restore`. Kept in the repo as `tools/cloud/setup.sh` so it's reviewed like code.
 - **What the session runs:** `python -I tools/agent/verify.py` in the quick tier. The Stop hook already does this when code changes.
   The dev-bot step is skipped (no Discord). The PR description says so, per the existing INCOMPLETE-verdict rule.
 - **Never in the cloud:** the real `App.config`, tokens, deploys, anything touching the Pi/NAS. `deploy-pi` stays user-triggered and local.

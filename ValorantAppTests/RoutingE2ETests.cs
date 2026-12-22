@@ -128,11 +128,10 @@ namespace ValorantAppTests
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
 
-            var factoryMock = new Mock<IHttpClientFactory>();
-            factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+            var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
             var notifier = new RecordingNotifier();
-            var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, timeProvider ?? Clock);
+            var program = new BaseValorantProgram(notifier, henrikApi, NullLogger<BaseValorantProgram>.Instance, timeProvider ?? Clock);
             return (program, notifier, handler);
         }
 
@@ -468,7 +467,7 @@ namespace ValorantAppTests
                 DevToolsExtension.DeleteMatchEverywhere(matchId);
 
                 // Delete Ethan between ticks
-                bool deleted = program.DeleteUser(EthanPuuid);
+                bool deleted = await program.DeleteUser(EthanPuuid);
                 Assert.IsTrue(deleted, "DeleteUser should succeed");
 
                 // Tick 2: Ethan deleted, OreoZ remains
@@ -542,14 +541,10 @@ namespace ValorantAppTests
                         }
 
                         // Simulate /unlink arriving from the Discord gateway thread while the tick is fetching matches.
-                        // It must run on its own thread: DeleteUser -> ReloadFromDB waits for
-                        // QueueUsersLock, which the tick holds while it blocks on these HTTP calls. Calling it inline here
-                        // deadlocks the test (not possible in prod, where the command thread just waits for the tick).
+                        // Run on its own thread and wait until the atomic reload publishes the map without Ethan
+                        // so the rest of the tick sees the post-delete user map deterministically.
                         deleteTask = Task.Run(() => programRef!.DeleteUser(EthanPuuid));
 
-                        // ReloadUsers() runs before the lock, so wait until the user map has been rebuilt without Ethan.
-                        // This makes the interleaving deterministic: the rest of the tick sees the post-delete user map.
-                        // (Users.Clear() drops everyone first, so also wait for OreoZ to be re-created.)
                         SpinWait.SpinUntil(
                             () => programRef!.GetValorantUser(EthanPuuid) == null && programRef.GetValorantUser(OreoZPuuid) != null,
                             TimeSpan.FromSeconds(5));

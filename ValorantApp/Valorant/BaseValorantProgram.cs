@@ -1,10 +1,12 @@
 ﻿using Discord;
 using Discord.WebSocket;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using ValorantApp.Database.Extensions;
@@ -22,7 +24,7 @@ namespace ValorantApp.Valorant
     {
         private static readonly object DbLock = new object();
 
-        private readonly IHttpClientFactory _httpClientFactory;
+        private readonly IHenrikApi _henrikApi;
         private readonly IDiscordNotifier _notifier;
         private readonly TimeProvider _timeProvider;
         private readonly ILogger<BaseValorantProgram> Logger;
@@ -34,49 +36,58 @@ namespace ValorantApp.Valorant
 
         // Scraped at /metrics (#176). No names, PUUIDs or channel IDs in labels.
         internal Meter Meter { get; } = new("ValorantApp");
-        private readonly Histogram<double> _tickDuration;
+        private readonly Histogram<double> _tickDuration, _recapDelay;
         private readonly Counter<long> _matchesFound, _pollFailures, _sendFailures, _outboxSends;
+        private Action? _touchExternalCounters;
 
         [ActivatorUtilitiesConstructor]
-        public BaseValorantProgram(IDiscordNotifier notifier, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider = null)
-            : this(notifier, httpClientFactory, logger, timeProvider, AppConfig.Current.OutboxEnabled)
+        public BaseValorantProgram(IDiscordNotifier notifier, IHenrikApi henrikApi, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider = null)
+            : this(notifier, henrikApi, logger, timeProvider, AppConfig.Current.OutboxEnabled)
         {
         }
 
-        internal BaseValorantProgram(IDiscordNotifier notifier, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider, bool outboxEnabled)
+        internal BaseValorantProgram(IDiscordNotifier notifier, IHenrikApi henrikApi, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider, bool outboxEnabled)
         {
-            Users = new();
-            _httpClientFactory = httpClientFactory;
+            _henrikApi = henrikApi;
             _notifier = notifier;
             _timeProvider = timeProvider ?? TimeProvider.System;
             Logger = logger;
             _outboxEnabled = outboxEnabled;
             _tickDuration = Meter.CreateHistogram<double>("poll.tick.duration", "s");
+            _recapDelay = Meter.CreateHistogram<double>("match.recap.delay", "s");
             _matchesFound = Meter.CreateCounter<long>("matches.found");
             _pollFailures = Meter.CreateCounter<long>("poll.player.failures");
             _sendFailures = Meter.CreateCounter<long>("discord.send.failures");
             _outboxSends = Meter.CreateCounter<long>("outbox.sends");
-            _outboxDispatcher = new OutboxDispatcher(_notifier, Logger, _timeProvider, _outboxSends);
+            _outboxDispatcher = new OutboxDispatcher(_notifier, Logger, _timeProvider, _outboxSends, recapDelayHistogram: _recapDelay, rrUpdateHandler: ProcessRrUpdateAsync);
+
             // Read on the scrape thread, so it keeps rising while the poller is hung.
             Meter.CreateObservableGauge("poll.seconds.since.last.tick", () =>
             {
                 long last = Interlocked.Read(ref _lastTickFinished);
                 return last == 0 ? 0 : Stopwatch.GetElapsedTime(last).TotalSeconds;
             });
-            Meter.CreateObservableGauge("players.tracked", () => Users.Count);
+            Meter.CreateObservableGauge("players.tracked", () => _users.Count);
             _dailyLastSuccessUnix = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
             Meter.CreateObservableGauge("daily.report.last.success.timestamp", () => Interlocked.Read(ref _dailyLastSuccessUnix));
+            _lastMatchFoundUnix = MatchesExtension.GetLatestMatchEndUnix() ?? 0;
+            Meter.CreateObservableGauge("match.last.found.timestamp", () =>
+            {
+                long v = Interlocked.Read(ref _lastMatchFoundUnix);
+                return v > 0 ? new[] { new Measurement<long>(v) } : Array.Empty<Measurement<long>>();
+            });
+            Meter.CreateObservableGauge("db.size.bytes", () => GetDatabaseSizeBytes(DbSettings.Sqlite), "bytes");
             if (_outboxEnabled)
             {
                 Meter.CreateObservableGauge("outbox.pending.count", () => GetPendingStatsCached().PendingCount);
                 Meter.CreateObservableGauge("outbox.pending.oldest.age", () => GetPendingStatsCached().OldestPendingAgeSeconds, "s");
             }
-            ReloadFromDB();
+            ReloadUsers();
         }
 
         /// <summary>
-        /// Starts the poll and daily timers. Called once from <c>ValorantApp.RunBotAsync</c>; the constructor no longer
-        /// starts timers, so tests can build the program and drive ticks themselves. Safe to call more than once.
+        /// Starts the poll, daily and outbox loops. Called once from <c>ValorantApp.RunBotAsync</c>; the constructor does not
+        /// start them, so tests can build the program and drive ticks themselves. Safe to call more than once.
         /// </summary>
         public void Start(TimeSpan? pollInitialDelay = null, TimeSpan? pollInterval = null, TimeSpan? stallLimit = null, Action? onStall = null)
         {
@@ -88,11 +99,15 @@ namespace ValorantApp.Valorant
                 }
 
                 _pollInterval = pollInterval ?? DefaultPollInterval;
-                ScheduledMessageTimer = new Timer(SendScheduledMessageTimer, null, pollInitialDelay ?? DefaultPollInitialDelay, _pollInterval);
-                DailyCheckTimer = new Timer(SendDailyCheckTimer, null, TimerUtils.TimeSpanUntilUTC(11, 0, 0, NowUtc), TimeSpan.FromDays(1));
+                CancellationToken stopping = _stopping.Token;
+                DateTime now = NowUtc;
+                DateTime nextDaily = now + TimerUtils.TimeSpanUntilUTC(11, 0, 0, now);
+                // Task.Run: with a zero delay the first tick would otherwise run inside this lock.
+                ScheduledMessageTimer = Task.Run(() => PollLoopAsync(pollInitialDelay ?? DefaultPollInitialDelay, stopping));
+                DailyCheckTimer = Task.Run(() => DailyLoopAsync(nextDaily, stopping));
                 if (_outboxEnabled)
                 {
-                    OutboxDispatcherTimer = new Timer(SendOutboxTimer, null, DefaultOutboxPollInterval, DefaultOutboxPollInterval);
+                    OutboxDispatcherTimer = Task.Run(() => OutboxLoopAsync(stopping));
                 }
 
                 _lastTickFinished = Stopwatch.GetTimestamp();
@@ -102,22 +117,29 @@ namespace ValorantApp.Valorant
 
         #region Globals
 
-        private ConcurrentDictionary<string, BaseValorantUser> Users { get; set; }
+        private volatile ConcurrentDictionary<string, BaseValorantUser> _users = new();
+        private readonly object _reloadLock = new();
 
         private const int UsersPerTick = 15;
 
         internal Action<IEnumerable<string>, DateTime, DateTime> PersistPollCursor = ValorantUsersExtension.UpdatePollCursor;
 
-        private static readonly object QueueUsersLock = new();
+        private readonly SemaphoreSlim _tickGuard = new(1, 1);
+        private static readonly TimeSpan DefaultTickDeadline = TimeSpan.FromMinutes(5);
+        internal TimeSpan TickDeadline = DefaultTickDeadline;
+
+        /// <summary>Time one rr_update attempt may spend on MMR calls, for all its players together. Settable for tests.</summary>
+        internal TimeSpan RrUpdateMmrBudget { get; set; } = TimeSpan.FromSeconds(15);
 
         private static readonly TimeSpan DefaultPollInitialDelay = TimeSpan.FromMinutes(1);
         private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMinutes(0.5);
         private TimeSpan _pollInterval = DefaultPollInterval;
 
-        private Timer? ScheduledMessageTimer;
+        // Cancelled on shutdown. Never disposed: a loop may still be reading its token, and it holds no timer.
+        private readonly CancellationTokenSource _stopping = new();
+        private Task? ScheduledMessageTimer, DailyCheckTimer, OutboxDispatcherTimer;
         private readonly object SendMessageTimerLock = new();
 
-        private Timer? DailyCheckTimer;
         private sealed record PendingStatsSnapshot(long MutationVersion, DateTime NowUtc, long StopwatchTicks, long PendingCount, double OldestPendingAgeSeconds);
         private PendingStatsSnapshot? _pendingStatsCache;
         private readonly object _pendingStatsLock = new();
@@ -142,9 +164,7 @@ namespace ValorantApp.Valorant
                 return fresh;
             }
         }
-        private Timer? OutboxDispatcherTimer;
         private static readonly TimeSpan DefaultOutboxPollInterval = TimeSpan.FromSeconds(5);
-        private int _outboxDispatchRunning;
 
         private bool _disposed;
 
@@ -156,7 +176,42 @@ namespace ValorantApp.Valorant
         private long _lastTickFinished;
         // Starts at construction so an alert on its age can't fire before the first run after a restart (#235).
         private long _dailyLastSuccessUnix;
+        private long _lastMatchFoundUnix;
         private readonly ManualResetEventSlim _watchdogStop = new();
+
+        internal static long GetDatabaseSizeBytes(string connectionString)
+        {
+            try
+            {
+                string dataSource = new SqliteConnectionStringBuilder(connectionString).DataSource;
+                if (string.IsNullOrWhiteSpace(dataSource) || dataSource == ":memory:")
+                {
+                    return 0;
+                }
+
+                long total = 0;
+                foreach (string path in new[] { dataSource, dataSource + "-wal" })
+                {
+                    try
+                    {
+                        if (File.Exists(path))
+                        {
+                            total += new FileInfo(path).Length;
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore transient file access issues (e.g., WAL checkpointed mid-check).
+                    }
+                }
+
+                return total;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
 
         #endregion
 
@@ -166,7 +221,7 @@ namespace ValorantApp.Valorant
 
         public BaseValorantUser? GetValorantUser(string puuid)
         {
-            if (Users.TryGetValue(puuid, out BaseValorantUser? valorantUser))
+            if (_users.TryGetValue(puuid, out BaseValorantUser? valorantUser))
             {
                 return valorantUser;
             }
@@ -179,80 +234,14 @@ namespace ValorantApp.Valorant
 
         public bool ContainsValorantUser(string puuid)
         {
-            return Users.ContainsKey(puuid);
-        }
-
-        #endregion
-
-        #region Create users
-
-        /// <summary>
-        /// Will query the ValorantUsers DB for all users and initialize tracking for them.
-        /// Expensive!
-        /// </summary>
-        /// <returns></returns>
-        private bool CreateAllUsers()
-        {
-            if (Users == null)
-            {
-                return false;
-            }
-
-            try
-            {
-                List<ValorantUsers> allValorantUsers = ValorantUsersExtension.GetAllRows();
-
-                foreach (ValorantUsers user in allValorantUsers)
-                {
-                    if (Users.ContainsKey(user.Val_puuid))
-                    {
-                        continue;
-                    }
-
-                    Users.TryAdd(user.Val_puuid, new BaseValorantUser(user, _httpClientFactory, Logger));
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError(ex, ex.Message);
-                return false;
-            }
-        }
-
-        [Obsolete]
-        public bool CreateUser(string puuid)
-        {
-            if (Users == null)
-            {
-                return false;
-            }
-
-            try
-            {
-                ValorantUsers? valorantUser = ValorantUsersExtension.GetRow(puuid);
-                if (valorantUser == null || Users.ContainsKey(valorantUser.Val_puuid))
-                {
-                    return false;
-                }
-
-                Users.TryAdd(valorantUser.Val_puuid, new BaseValorantUser(valorantUser, _httpClientFactory, Logger));
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError(ex, ex.Message);
-                return false;
-            }
+            return _users.ContainsKey(puuid);
         }
 
         #endregion
 
         #region Delete users
 
-        public bool DeleteUser(string puuid)
+        public async Task<bool> DeleteUser(string puuid)
         {
             BaseValorantUser? valorantUser = GetValorantUser(puuid);
             if (valorantUser == null)
@@ -261,7 +250,7 @@ namespace ValorantApp.Valorant
             }
 
             valorantUser.DeleteUser();
-            ReloadFromDB();
+            await ReloadFromDB();
             return true;
         }
 
@@ -269,31 +258,60 @@ namespace ValorantApp.Valorant
 
         #region Reloads
 
-        public void ReloadFromDB()
+        public Task ReloadFromDB()
         {
             ReloadUsers();
-            lock (QueueUsersLock)
-            {
-                // Keep lock ordering with ReloadUsers() so callers wait for an in-flight tick to finish.
-            }
+            return Task.CompletedTask;
         }
 
         private void ReloadUsers()
         {
-            Users.Clear();
-            CreateAllUsers();
+            lock (_reloadLock)
+            {
+                try
+                {
+                    List<ValorantUsers> allValorantUsers = ValorantUsersExtension.GetAllRows();
+                    ConcurrentDictionary<string, BaseValorantUser> next = new();
+                    foreach (ValorantUsers user in allValorantUsers)
+                    {
+                        next.TryAdd(user.Val_puuid, new BaseValorantUser(user, _henrikApi, Logger));
+                    }
+                    _users = next;
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogError(ex, ex.Message);
+                }
+            }
         }
 
         #endregion
 
         #region Check matches
 
-        public async void SendScheduledMessageTimer(object? state)
+        private async Task PollLoopAsync(TimeSpan initialDelay, CancellationToken cancellationToken)
         {
-            StopScheduledMessageTimer();
             try
             {
-                await SendScheduledMessage();
+                await Task.Delay(initialDelay, cancellationToken);
+                while (true)
+                {
+                    await SendScheduledMessageTimer(cancellationToken);
+                    // Not a PeriodicTimer: the interval runs from the end of a tick, so a slow tick doesn't bunch up HenrikDev calls.
+                    await Task.Delay(_pollInterval, cancellationToken);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Shutting down.
+            }
+        }
+
+        private async Task SendScheduledMessageTimer(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await SendScheduledMessage(cancellationToken);
             }
             catch (Exception ex)
             {
@@ -302,7 +320,6 @@ namespace ValorantApp.Valorant
             finally
             {
                 Interlocked.Exchange(ref _lastTickFinished, Stopwatch.GetTimestamp());
-                StartScheduledMessageTimer();
             }
         }
 
@@ -310,41 +327,76 @@ namespace ValorantApp.Valorant
         /// Runs one poll tick on demand (no timer involved). Exceptions propagate, unlike the timer wrapper.
         /// Used by tests.
         /// </summary>
-        internal Task RunPollTickAsync() => SendScheduledMessage();
+        internal Task RunPollTickAsync(CancellationToken cancellationToken = default) => SendScheduledMessage(cancellationToken);
 
-        private async Task SendScheduledMessage()
+        internal void SetCounterTouchCallback(Action callback) => _touchExternalCounters = callback;
+
+        internal void TouchCounters()
         {
-            long started = Stopwatch.GetTimestamp();
-            _tickPolled = _tickMatches = _tickFailed = 0;
-            bool aborted = false;
+            _matchesFound.Add(0);
+            _pollFailures.Add(0);
+            TouchPeriodicCounters();
+        }
+
+        private void TouchPeriodicCounters()
+        {
+            // Zero, so the series exists before the first failure, and stays alive past MetricsExpireAfter (1 day).
+            _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "recap"));
+            _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "daily"));
+            if (_outboxEnabled)
+            {
+                _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "sent"));
+                _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "retry"));
+                _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "dead"));
+            }
+
+            _touchExternalCounters?.Invoke();
+        }
+
+        private async Task SendScheduledMessage(CancellationToken cancellationToken)
+        {
+            if (!await _tickGuard.WaitAsync(0))
+            {
+                Logger.LogWarning("Poll tick skipped: previous tick is still running.");
+                return;
+            }
+
             try
             {
-                await SendNewMatches();
-            }
-            catch
-            {
-                aborted = true;
-                throw;
+                long started = Stopwatch.GetTimestamp();
+                _tickPolled = _tickMatches = _tickFailed = 0;
+                bool aborted = false;
+                try
+                {
+                    await SendNewMatches(cancellationToken);
+                }
+                catch
+                {
+                    aborted = true;
+                    throw;
+                }
+                finally
+                {
+                    _tickDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds);
+                    _matchesFound.Add(_tickMatches);
+                    _pollFailures.Add(_tickFailed);
+                    TouchPeriodicCounters();
+                    // The digest counts ticks by this line (tools/digest/digest.py).
+                    Logger.LogInformation($"Poll tick finished in {Stopwatch.GetElapsedTime(started).TotalSeconds:0.0}s: {_tickPolled} players polled, {_tickMatches} new matches, {_tickFailed} failed.{(aborted ? " Aborted." : "")}");
+                }
             }
             finally
             {
-                _tickDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds);
-                _matchesFound.Add(_tickMatches);
-                _pollFailures.Add(_tickFailed);
-                // Zero, so the series exists before the first failure.
-                _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "recap"));
-                _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "daily"));
-                // The digest counts ticks by this line (tools/digest/digest.py).
-                Logger.LogInformation($"Poll tick finished in {Stopwatch.GetElapsedTime(started).TotalSeconds:0.0}s: {_tickPolled} players polled, {_tickMatches} new matches, {_tickFailed} failed.{(aborted ? " Aborted." : "")}");
+                _tickGuard.Release();
             }
         }
 
-        private async Task SendNewMatches()
+        private async Task SendNewMatches(CancellationToken cancellationToken)
         {
-            ConcurrentDictionary<string, BaseValorantMatch> usersMatchStats;
-            UpdateMatchQueueUsers(out usersMatchStats);
+            // The token stops here: these matches are already stored, so a recap not posted now would never be.
+            ConcurrentDictionary<string, BaseValorantMatch> usersMatchStats = await UpdateMatchQueueUsers(cancellationToken);
 
-            if (usersMatchStats == null || usersMatchStats.IsEmpty)
+            if (usersMatchStats.IsEmpty)
             {
                 return;
             }
@@ -353,13 +405,33 @@ namespace ValorantApp.Valorant
             List<BaseValorantMatch> found = usersMatchStats.Values.OrderBy(x => x.Matches.Game_Start).ToList();
             List<string> matchIds = found.Select(x => x.Matches.Match_Id).Distinct().ToList();
             _tickMatches = matchIds.Count;
+            long? maxFoundEndUnix = found
+                .Where(m => m.Matches.Game_Start.HasValue)
+                .Select(m => (long?)(m.Matches.Game_Start!.Value + m.Matches.Game_Length))
+                .Max();
+            if (maxFoundEndUnix is long endUnix)
+            {
+                long current;
+                do
+                {
+                    current = Interlocked.Read(ref _lastMatchFoundUnix);
+                    if (endUnix <= current)
+                    {
+                        break;
+                    }
+                }
+                while (Interlocked.CompareExchange(ref _lastMatchFoundUnix, endUnix, current) != current);
+            }
 
             foreach (string matchid in matchIds)
             {
                 List<BaseValorantMatch> sortedByMatch = usersMatchStats.Values.Where(x => x.Matches.Match_Id == matchid).ToList();
 
                 HashSet<ulong> channelsToSend = [];
-                sortedByMatch.ForEach(x => channelsToSend.UnionWith(GetValorantUser(x.UserInfo.Val_puuid)?.ChannelIds ?? []));
+                sortedByMatch.ForEach(x => channelsToSend.UnionWith(GetValorantUser(x.UserInfo.Val_puuid)?.ChannelIds ?? new HashSet<ulong>()));
+
+                List<Outbox> recapRows = [];
+                List<RrUpdateRecapTarget> recapTargets = [];
 
                 foreach (ulong channelId in channelsToSend)
                 {
@@ -374,13 +446,18 @@ namespace ValorantApp.Valorant
 
                     try
                     {
-                        if (_outboxEnabled)
-                        {
-                            EnqueueMatchRecap(sortedByMatchAndChannel, channelId);
-                        }
-                        else
+                        if (!_outboxEnabled)
                         {
                             await SendMatchRecap(sortedByMatchAndChannel, channelId);
+                        }
+                        else if (BuildMatchRecapOutboxRow(sortedByMatchAndChannel, channelId) is Outbox recapRow)
+                        {
+                            recapRows.Add(recapRow);
+                            recapTargets.Add(new RrUpdateRecapTarget
+                            {
+                                DedupeKey = recapRow.Dedupe_key,
+                                Players = sortedByMatchAndChannel.Select(m => m.UserInfo.Val_puuid).ToList(),
+                            });
                         }
                     }
                     catch (Exception ex)
@@ -390,6 +467,11 @@ namespace ValorantApp.Valorant
                         Logger.LogError(ex, $"{nameof(SendMatchRecap)}: Failed to send recap for match id {matchid} to channel {channelId} (Discord code {(ex as Discord.Net.HttpException)?.DiscordCode}). {ex.Message}");
                     }
                 }
+
+                if (_outboxEnabled)
+                {
+                    QueueRecaps(matchid, sortedByMatch, recapRows, recapTargets);
+                }
             }
 
             await UpdateCurrentTierAllUsers(found);
@@ -397,109 +479,149 @@ namespace ValorantApp.Valorant
             return;
         }
 
-        public bool UpdateMatchQueueUsers(out ConcurrentDictionary<string, BaseValorantMatch> userMatchStats)
+        /// <summary>
+        /// Polls the next batch and stores its new matches. Returns the stored matches, also when cancelled part way.
+        /// </summary>
+        public async Task<ConcurrentDictionary<string, BaseValorantMatch>> UpdateMatchQueueUsers(CancellationToken cancellationToken = default)
         {
-            lock (QueueUsersLock)
+            ConcurrentDictionary<string, BaseValorantMatch> userMatchStats = new();
+            if (_users.IsEmpty)
             {
-                userMatchStats = new ConcurrentDictionary<string, BaseValorantMatch>();
-                if (Users.IsNullOrEmpty())
+                return userMatchStats;
+            }
+
+            List<string> queueUsers = ValorantUsersExtension.GetNextUsersToPoll(UsersPerTick)
+                .Select(u => u.Val_puuid)
+                .ToList();
+            if (queueUsers.IsNullOrEmpty())
+            {
+                return userMatchStats;
+            }
+
+            _tickPolled = queueUsers.Count;
+            using CancellationTokenSource tickCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            tickCts.CancelAfter(TickDeadline);
+            CancellationToken tickToken = tickCts.Token;
+
+            int currentIndex = 0;
+            try
+            {
+                Dictionary<string, Task<MatchJson?>> matchTasks = await GetQueueUsersMatchStats(queueUsers, tickToken);
+                // TODO: this will skip a users match if they have multiple entries
+                // an example of multiple entries - restarts app, 3 games have passed with different users.
+
+                for (; currentIndex < queueUsers.Count; currentIndex++)
                 {
-                    return false;
-                }
-
-                List<string> queueUsers = ValorantUsersExtension.GetNextUsersToPoll(UsersPerTick)
-                    .Select(u => u.Val_puuid)
-                    .ToList();
-                if (queueUsers.IsNullOrEmpty())
-                {
-                    return false;
-                }
-
-                _tickPolled = queueUsers.Count;
-
-                try
-                {
-                    (Dictionary<string, Task<MatchJson?>>, Dictionary<string, MmrHistoryJson>) MatchStatsAndMMRHistories = GetQueueUsersMatchStats(queueUsers).Result;
-                    // TODO: this will skip a users match if they have multiple entries
-                    // an example of multiple entries - restarts app, 3 games have passed with different users.
-                    Dictionary<string, Task<MatchJson?>> matchTasks = MatchStatsAndMMRHistories.Item1;
-                    Dictionary<string, MmrHistoryJson> matchHistories = MatchStatsAndMMRHistories.Item2;
-
-                    foreach (string userId in queueUsers)
+                    BaseValorantUser? user = GetValorantUser(queueUsers[currentIndex]);
+                    if (user == null)
                     {
-                        BaseValorantUser? user = GetValorantUser(userId);
-                        if (user == null)
+                        continue;
+                    }
+                    try
+                    {
+                        if (!matchTasks.ContainsKey(user.Puuid))
+                        {
+                            Logger.LogWarning($"MatchTasks not found for PUUID: {user.Puuid}");
+                            continue;
+                        }
+                        MatchJson? match = await matchTasks[user.Puuid];
+
+                        if (match == null
+                            || match.Metadata?.MatchId == null)
+                        {
+                            Logger.LogWarning($"MatchJson is null or incorrect. PUUID: {user.Puuid}");
+                            _tickFailed++;
+                            continue;
+                        }
+
+                        // Skip sending a match if it's too old. If we miss a few matches and the user hasn't played in a while,
+                        // other user's mmr history might not have this match anymore.
+                        // Not a system error, as there will be many users who haven't played in 3 days.
+                        if (DateTime.TryParse(match.Metadata.Game_Start_Patched, out DateTime gameStartPatched)
+                            && gameStartPatched < NowUtc.AddDays(-3))
                         {
                             continue;
                         }
-                        try
+
+                        IEnumerable<BaseValorantUser> usersInMatch = CheckValorantUsersInMatch(match, null);
+                        bool isComp = ModesExtension.ModeFromString(match.Metadata?.Mode ?? "") == Modes.Competitive;
+
+                        foreach (BaseValorantUser userInMatch in usersInMatch)
                         {
-                            if (!matchTasks.ContainsKey(user.Puuid))
-                            {
-                                Logger.LogWarning($"MatchTasks not found for PUUID: {user.Puuid}");
-                                continue;
-                            }
-                            MatchJson? match = matchTasks[user.Puuid].Result;
-
-                            if (match == null
-                                || match.Metadata?.MatchId == null)
-                            {
-                                Logger.LogWarning($"MatchJson is null or incorrect. PUUID: {user.Puuid}");
-                                _tickFailed++;
-                                continue;
-                            }
-
-                            // Skip sending a match if it's too old. If we miss a few matches and the user hasn't played in a while,
-                            // other user's mmr history might not have this match anymore.
-                            // Not a system error, as there will be many users who haven't played in 3 days.
-                            if (DateTime.TryParse(match.Metadata.Game_Start_Patched, out DateTime gameStartPatched)
-                                && gameStartPatched < NowUtc.AddDays(-3))
+                            if (user == null
+                                || match == null
+                                || MatchStatsExtension.MatchIdExistsForUser(match.Metadata.MatchId, userInMatch.UserInfo.Val_puuid)
+                                )
                             {
                                 continue;
                             }
 
-                            IEnumerable<BaseValorantUser> usersInMatch = CheckValorantUsersInMatch(match, null);
-
-                            foreach (BaseValorantUser userInMatch in usersInMatch)
+                            MmrHistoryJson? mmrHistory = null;
+                            if (isComp)
                             {
-                                if (user == null
-                                    || match == null
-                                    || MatchStatsExtension.MatchIdExistsForUser(match.Metadata.MatchId, userInMatch.UserInfo.Val_puuid)
-                                    )
+                                if (_outboxEnabled)
                                 {
-                                    continue;
-                                }
-
-                                MmrHistoryJson? mmrHistory = matchHistories.TryGetValue(userInMatch.Puuid, out MmrHistoryJson? value) ? value : userInMatch.GetMatchMMR(match.Metadata.MatchId);
-
-                                if (CheckMatch(match, mmrHistory, userInMatch.UserInfo.Val_puuid, userMatchStats, out string errorMessage))
-                                {
-                                    Logger.LogInformation($"Match stats updated for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}. Match ID: {match.Metadata.MatchId}, Match Date: {match.Metadata.Game_Start_Patched.Safe()}");
+                                    if (!tickToken.IsCancellationRequested)
+                                    {
+                                        try
+                                        {
+                                            mmrHistory = await userInMatch.GetMatchMMR(match.Metadata.MatchId, tickToken);
+                                        }
+                                        catch (Exception ex)
+                                        {
+                                            Logger.LogWarning($"MMR history unavailable for match {match.Metadata.MatchId}; saving as pending ({ex.GetType().Name}).");
+                                            mmrHistory = null;
+                                        }
+                                    }
                                 }
                                 else
                                 {
-                                    Logger.LogWarning($"Match stats did not update for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}.\n{errorMessage}");
+                                    mmrHistory = await userInMatch.GetMatchMMR(match.Metadata.MatchId, tickToken);
                                 }
                             }
+
+                            if (CheckMatch(match, mmrHistory, userInMatch.UserInfo.Val_puuid, userMatchStats, out string errorMessage))
+                            {
+                                Logger.LogInformation($"Match stats updated for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}. Match ID: {match.Metadata.MatchId}, Match Date: {match.Metadata.Game_Start_Patched.Safe()}");
+                            }
+                            else
+                            {
+                                Logger.LogWarning($"Match stats did not update for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}.\n{errorMessage}");
+                            }
                         }
-                        catch (Exception ex)
-                        {
-                            Logger.LogError(ex, $"Error: {ex.Message} - when updating user {user.UserInfo.Val_username}");
-                            _tickFailed++;
-                        }
+
+                        tickToken.ThrowIfCancellationRequested();
+                    }
+                    catch (Exception ex) when (!tickToken.IsCancellationRequested)
+                    {
+                        Logger.LogError(ex, $"Error: {ex.Message} - when updating user {user.UserInfo.Val_username}");
+                        _tickFailed++;
                     }
                 }
-                catch (Exception e)
+            }
+            catch (OperationCanceledException) when (tickToken.IsCancellationRequested)
+            {
+                if (!cancellationToken.IsCancellationRequested)
                 {
-                    // A stack trace per network error would push the log history out during an outage.
-                    Exception cause = e is AggregateException aggregate ? aggregate.Flatten().InnerExceptions[0] : e;
-                    bool network = cause is HttpRequestException or TaskCanceledException;
-                    Logger.LogError(network ? null : e, $"Error: {e.Message} - in {nameof(UpdateMatchQueueUsers)}");
-                    _tickFailed = _tickPolled;
+                    int unfinished = queueUsers.Count - currentIndex;
+                    _tickFailed += unfinished;
+                    Logger.LogError($"Poll tick exceeded {TickDeadline.TotalSeconds:0.#}s deadline: {unfinished} of {queueUsers.Count} players were not finished.");
                 }
-                finally
+                // Matches stored so far are still returned, so their recaps go out.
+            }
+            catch (Exception e)
+            {
+                // A stack trace per network error would push the log history out during an outage.
+                bool network = e is HttpRequestException or TaskCanceledException;
+                Logger.LogError(network ? null : e, $"Error: {e.Message} - in {nameof(UpdateMatchQueueUsers)}");
+                _tickFailed = _tickPolled;
+            }
+            finally
+            {
+                try
                 {
-                    try
+                    // Shutdown keeps the batch in place; a deadline still advances so a hanging batch cannot starve others.
+                    if (!cancellationToken.IsCancellationRequested)
                     {
                         DateTime now = NowUtc;
                         int activeUsers = ValorantUsersExtension.GetActiveUserCount();
@@ -507,15 +629,15 @@ namespace ValorantApp.Valorant
                         DateTime nextPollAt = now + TimeSpan.FromTicks(DefaultPollInterval.Ticks * cycles);
                         PersistPollCursor(queueUsers, now, nextPollAt);
                     }
-                    catch (Exception ex)
-                    {
-                        // Matches already saved in CheckMatch must still be posted to Discord even if cursor persistence fails.
-                        Logger.LogError(ex, $"Error: {ex.Message} - updating poll cursor in {nameof(UpdateMatchQueueUsers)}");
-                    }
+                }
+                catch (Exception ex)
+                {
+                    // Matches already saved in CheckMatch must still be posted to Discord even if cursor persistence fails.
+                    Logger.LogError(ex, $"Error: {ex.Message} - updating poll cursor in {nameof(UpdateMatchQueueUsers)}");
                 }
             }
 
-            return true;
+            return userMatchStats;
         }
 
         private bool CheckMatch(MatchJson? match, MmrHistoryJson? mmrHistory, string puuid, ConcurrentDictionary<string, BaseValorantMatch> userMatchStats, out string errorMessage)
@@ -534,7 +656,8 @@ namespace ValorantApp.Valorant
 
             MatchPlayerJson? player = match.Players?.All_Players?.FirstOrDefault(x => x.Puuid == puuid);
             bool isComp = ModesExtension.ModeFromString(match.Metadata?.Mode ?? "") == Modes.Competitive;
-            if (isComp
+            if (!_outboxEnabled
+                && isComp
                 && mmrHistory == null
                 && (player?.CurrentTier ?? 0) != 0)
             {
@@ -602,6 +725,7 @@ namespace ValorantApp.Valorant
                 return [];
             }
 
+            ConcurrentDictionary<string, BaseValorantUser> users = _users;
             List<BaseValorantUser> usersInMatch = new();
             if (updatedPuuids == null)
             {
@@ -614,14 +738,8 @@ namespace ValorantApp.Valorant
                 if (matchPlayer == null
                     || matchPlayer.Puuid == null
                     || updatedPuuids.Contains(matchPlayer.Puuid)
-                    || !ContainsValorantUser(matchPlayer.Puuid)
+                    || !users.TryGetValue(matchPlayer.Puuid, out BaseValorantUser? valorantUser)
                     )
-                {
-                    continue;
-                }
-
-                BaseValorantUser? valorantUser = GetValorantUser(matchPlayer.Puuid);
-                if (valorantUser == null)
                 {
                     continue;
                 }
@@ -632,7 +750,7 @@ namespace ValorantApp.Valorant
             return usersInMatch;
         }
 
-        private async Task<(Dictionary<string, Task<MatchJson?>>, Dictionary<string, MmrHistoryJson>)> GetQueueUsersMatchStats(IEnumerable<string> users)
+        private async Task<Dictionary<string, Task<MatchJson?>>> GetQueueUsersMatchStats(IEnumerable<string> users, CancellationToken cancellationToken)
         {
             Dictionary<string, Task<MatchJson?>> matchTasks = new();
             foreach (string userId in users)
@@ -643,26 +761,27 @@ namespace ValorantApp.Valorant
                     continue;
                 }
 
-                // One user's thrown error must not fail the whole batch (#239); the caller treats null as a failed user.
-                matchTasks.Add(user.Puuid, Task.Run(() =>
-                {
-                    try
-                    {
-                        return user.GetLastMatch();
-                    }
-                    catch (Exception ex)
-                    {
-                        // No stack trace for network errors (as in the outer catch): up to 15 per tick would flood the log during an outage.
-                        Exception cause = ex is AggregateException aggregate ? aggregate.Flatten().InnerExceptions[0] : ex;
-                        bool network = cause is HttpRequestException or TaskCanceledException;
-                        Logger.LogError(network ? null : ex, $"Failed to get the last match for PUUID: {user.Puuid}. {ex.Message}");
-                        return null;
-                    }
-                }));
+                matchTasks.Add(user.Puuid, GetLastMatchOrNull(user, cancellationToken));
             }
 
-            await Task.WhenAll(matchTasks.Values.ToArray());
-            return (matchTasks, new Dictionary<string, MmrHistoryJson>());
+            await Task.WhenAll(matchTasks.Values);
+            return matchTasks;
+        }
+
+        // One user's thrown error must not fail the whole batch (#239); the caller treats null as a failed user.
+        private async Task<MatchJson?> GetLastMatchOrNull(BaseValorantUser user, CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await user.GetLastMatch(cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                // No stack trace for network errors (as in the caller's catch): up to 15 per tick would flood the log during an outage.
+                bool network = ex is HttpRequestException or TaskCanceledException;
+                Logger.LogError(network ? null : ex, $"Failed to get the last match for PUUID: {user.Puuid}. {ex.Message}");
+                return null;
+            }
         }
 
         #region Check Matches - Helpers Discord Message
@@ -674,20 +793,103 @@ namespace ValorantApp.Valorant
             return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
         }
 
-        private void EnqueueMatchRecap(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
+        private static bool IsRrPending(MatchStats stats, string? mode) =>
+            ModesExtension.ModeFromString(mode.Safe()) == Modes.Competitive
+            && (stats.Current_Tier ?? 0) != 0
+            && (stats.New_Tier ?? 0) == 0;
+
+        private static string RrText(MatchStats stats, string? mode, bool unavailable)
         {
-            (string userUpdated, EmbedBuilder embed, string matchId)? built = BuildMatchRecapEmbed(baseValorantMatches);
+            if (!IsRrPending(stats, mode))
+            {
+                return stats.Rr_change.ToString();
+            }
+
+            return unavailable ? "unavailable" : "⏳ pending";
+        }
+
+        /// <summary>Queues a match's recaps in one transaction, with an rr_update row when a player's RR is still missing.</summary>
+        private void QueueRecaps(string matchid, List<BaseValorantMatch> sortedByMatch, List<Outbox> recapRows, List<RrUpdateRecapTarget> recapTargets)
+        {
+            DateTime now = NowUtc;
+            List<string> pendingPlayers = sortedByMatch
+                .Where(m => IsRrPending(m.MatchStats, m.Matches.Mode))
+                .Select(m => m.UserInfo.Val_puuid)
+                .Distinct()
+                .ToList();
+
+            Outbox? rrUpdateRow = null;
+            if (pendingPlayers.Count > 0)
+            {
+                string allPlayersHash = ComputePlayersHash(sortedByMatch.Select(m => m.UserInfo.Val_puuid));
+                string nextAttemptIso = OutboxExtension.FormatUtc(now.Add(OutboxDispatcher.RrUpdateFirstDelay));
+                RrUpdatePayload rrPayload = new()
+                {
+                    MatchId = matchid,
+                    PendingPlayers = pendingPlayers,
+                    Recaps = recapTargets,
+                };
+                rrUpdateRow = new Outbox(
+                    kind: Outbox.KindRrUpdate,
+                    target_channel_id: 0,
+                    payload_json: rrPayload.ToJson(),
+                    dedupe_key: $"{Outbox.KindRrUpdate}:{matchid}:{allPlayersHash}",
+                    status: Outbox.StatusPending,
+                    attempts: 0,
+                    next_attempt_at: nextAttemptIso,
+                    last_error: null,
+                    created_at: OutboxExtension.FormatUtc(now),
+                    sent_at: null);
+            }
+
+            if (recapRows.Count > 0 || rrUpdateRow != null)
+            {
+                List<(Outbox Row, Exception Error)> failures;
+                try
+                {
+                    failures = OutboxExtension.InsertRecaps(recapRows, rrUpdateRow);
+                }
+                catch (Exception ex)
+                {
+                    // The whole write failed (e.g. database busy). The other matches and the rank notices must still go out.
+                    failures = recapRows.Select(r => (r, ex)).ToList();
+                    if (rrUpdateRow != null)
+                    {
+                        failures.Add((rrUpdateRow, ex));
+                    }
+                }
+
+                foreach ((Outbox failedRow, Exception ex) in failures)
+                {
+                    if (failedRow.Kind == Outbox.KindRrUpdate)
+                    {
+                        Logger.LogError(ex, $"Failed to enqueue rr_update for match id {matchid}: {ex.Message}");
+                    }
+                    else
+                    {
+                        _sendFailures.Add(1, new KeyValuePair<string, object?>("kind", "recap"));
+                        Logger.LogError(ex, $"{nameof(SendMatchRecap)}: Failed to send recap for match id {matchid} to channel {failedRow.Target_channel_id} (Discord code {(ex as Discord.Net.HttpException)?.DiscordCode}). {ex.Message}");
+                    }
+                }
+            }
+        }
+
+        private Outbox? BuildMatchRecapOutboxRow(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
+        {
+            (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? built = BuildMatchRecapEmbed(baseValorantMatches);
             if (built == null)
             {
-                return;
+                return null;
             }
 
             string playersHash = ComputePlayersHash(baseValorantMatches.Select(m => m.UserInfo.Val_puuid));
             string nowIso = OutboxExtension.FormatUtc(NowUtc);
-            Outbox row = new(
+            OutboxEmbedPayload payload = OutboxEmbedPayload.FromEmbedBuilder(built.Value.userUpdated, built.Value.embed);
+            payload.MatchEndUnix = built.Value.matchEndUnix;
+            return new Outbox(
                 kind: Outbox.KindMatchRecap,
                 target_channel_id: channelId,
-                payload_json: OutboxEmbedPayload.FromEmbedBuilder(built.Value.userUpdated, built.Value.embed).ToJson(),
+                payload_json: payload.ToJson(),
                 dedupe_key: $"{Outbox.KindMatchRecap}:{built.Value.matchId}:{playersHash}:{channelId}",
                 status: Outbox.StatusPending,
                 attempts: 0,
@@ -695,10 +897,9 @@ namespace ValorantApp.Valorant
                 last_error: null,
                 created_at: nowIso,
                 sent_at: null);
-            OutboxExtension.InsertRow(row);
         }
 
-        private (string userUpdated, EmbedBuilder embed, string matchId)? BuildMatchRecapEmbed(List<BaseValorantMatch> baseValorantMatches)
+        private (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? BuildMatchRecapEmbed(List<BaseValorantMatch> baseValorantMatches)
         {
             if (baseValorantMatches == null || baseValorantMatches.Count == 0)
             {
@@ -730,7 +931,8 @@ namespace ValorantApp.Valorant
             }
 
             SetUpMatchInfo(embed, setupMatchStats, setupMatches);
-            return (userUpdated, embed, setupMatches.Match_Id);
+            long? matchEndUnix = setupMatches.Game_Start is long gameStart ? gameStart + setupMatches.Game_Length : null;
+            return (userUpdated, embed, setupMatches.Match_Id, matchEndUnix);
         }
 
         /// <summary>
@@ -739,13 +941,18 @@ namespace ValorantApp.Valorant
         /// </summary>
         private async Task SendMatchRecap(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
         {
-            (string userUpdated, EmbedBuilder embed, string matchId)? built = BuildMatchRecapEmbed(baseValorantMatches);
+            (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? built = BuildMatchRecapEmbed(baseValorantMatches);
             if (built == null)
             {
                 return;
             }
 
             await _notifier.SendEmbedAsync(channelId, built.Value.userUpdated, built.Value.embed);
+            if (built.Value.matchEndUnix is long matchEndUnix)
+            {
+                double delaySeconds = (_timeProvider.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(matchEndUnix)).TotalSeconds;
+                _recapDelay.Record(Math.Max(0, delaySeconds));
+            }
 
             bool isSingleUser = baseValorantMatches.Count == 1;
             Logger.LogInformation(isSingleUser
@@ -761,7 +968,7 @@ namespace ValorantApp.Valorant
                 Name = $"{AgentsExtension.AgentFromString(stats.Character).Id()} {userInfo.Val_username} | {((RankEmojis)(stats.Current_Tier ?? 0)).Id()}" +
                 $"{(stats.MVP ? $" {MemeEmojisEnum.Sparkles.Id()}" : "")}" +
                 $"{(legshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && legshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : "")}",
-                Value = $"Combat Score: {stats.Score / matches.Rounds_Played}, K/D/A: {stats.Kills}/{stats.Deaths}/{stats.Assists}\nHeadshot: {stats.Headshots:0.00}%, RR: {stats.Rr_change}"
+                Value = $"Combat Score: {stats.Score / matches.Rounds_Played}, K/D/A: {stats.Kills}/{stats.Deaths}/{stats.Assists}\nHeadshot: {stats.Headshots:0.00}%, RR: {RrText(stats, matches.Mode, unavailable: false)}"
             };
             embed.AddField(embedField);
         }
@@ -824,38 +1031,48 @@ namespace ValorantApp.Valorant
 
                 if (valorantUser.UpdateCurrentTier(match.MatchStats, match.Matches, out int previousTier))
                 {
-                    int currentTier = valorantUser.CurrentTier ?? 0;
-                    EpisodeActInfos? currentAct = EpisodeActExtension.GetEpisodeActInfosForDate(NowUtc);
-                    if (currentAct == null)
-                    {
-                        Logger.LogWarning($"{nameof(UpdateCurrentTierAllUsers)}: no act in the table for {NowUtc:O}; add the new year's acts to EpisodeActInfos.cs");
-                    }
-                    IEnumerable<BaseValorantMatch> seasonMatchStats = currentAct == null ? Enumerable.Empty<BaseValorantMatch>() : valorantUser.GetBaseValorantMatchBySeason(currentAct);
-                    IEnumerable<BaseValorantMatch> seasonMatchStatsPreviousTier = seasonMatchStats.Where(x => x.MatchStats.Current_Tier?.Equals((byte)previousTier) ?? false);
+                    await SendOrEnqueueRankChangeAsync(match.Matches, match.MatchStats, valorantUser, previousTier, valorantUser.CurrentTier ?? 0);
+                }
+            }
 
-                    string userUpdated = $"<@{match.UserInfo.Disc_id}>";
-                    string arrowIcon = currentTier - previousTier == 2 ? $"{MemeEmojisEnum.ArrowDoubleUp.Id()}"
-                        : currentTier > previousTier
-                            ? $"{MemeEmojisEnum.ArrowUp.Id()}"
-                            : $"{MemeEmojisEnum.ArrowDown.Id()}";
-                    int kills = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Kills);
-                    int deaths = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Deaths);
-                    int assists = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Assists);
-                    string numberOfMatchesAtPreviousTier = seasonMatchStatsPreviousTier.Count().ToString();
-                    string numberOfMinutesAtPreviousTier = Math.Floor(TimeSpan.FromSeconds(seasonMatchStatsPreviousTier.Sum(x => x.Matches.Game_Length)).TotalMinutes).ToString();
-                    string mostSelectedAgent = seasonMatchStatsPreviousTier
-                        .GroupBy(match => match.MatchStats.Character) // Group matches by agent
-                        .OrderByDescending(group => group.Count()) // Order groups by count in descending order
-                        .FirstOrDefault()?.Key ?? "";
-                    string kda = $"{kills}/{deaths}/{assists}";
-                    // DefaultIfEmpty: no matches at the old tier in the current act (just after an act change, or no act in the table) must not throw.
-                    double averageHeadshots = seasonMatchStatsPreviousTier.Select(x => (double)x.MatchStats.Headshots).DefaultIfEmpty(0).Average();
-                    double averageBodyshots = seasonMatchStatsPreviousTier.Select(x => (double)x.MatchStats.Bodyshots).DefaultIfEmpty(0).Average();
-                    double averageLegshots = 100.0 - (averageHeadshots + averageBodyshots);
-                    string clown = previousTier > currentTier ? $" {MemeEmojisEnum.Clown.Id()}" : $" {MemeEmojisEnum.Sunglasses.Id()}";
-                    string toeShooter = averageLegshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && averageLegshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : "";
+            return true;
+        }
 
-                    Logger.LogInformation($@"{nameof(UpdateCurrentTierAllUsers)}: {match.UserInfo.Val_username}#{match.UserInfo.Val_tagname}
+        private static string RankChangeKey(string matchId, string puuid, ulong channelId) => $"rank_change:{matchId}:{puuid}:{channelId}";
+
+        private async Task SendOrEnqueueRankChangeAsync(Matches match, MatchStats stats, BaseValorantUser valorantUser, int previousTier, int currentTier)
+        {
+            EpisodeActInfos? currentAct = EpisodeActExtension.GetEpisodeActInfosForDate(NowUtc);
+            if (currentAct == null)
+            {
+                Logger.LogWarning($"{nameof(UpdateCurrentTierAllUsers)}: no act in the table for {NowUtc:O}; add the new year's acts to EpisodeActInfos.cs");
+            }
+            IEnumerable<BaseValorantMatch> seasonMatchStats = currentAct == null ? Enumerable.Empty<BaseValorantMatch>() : valorantUser.GetBaseValorantMatchBySeason(currentAct);
+            IEnumerable<BaseValorantMatch> seasonMatchStatsPreviousTier = seasonMatchStats.Where(x => x.MatchStats.Current_Tier?.Equals((byte)previousTier) ?? false);
+
+            string userUpdated = $"<@{valorantUser.UserInfo.Disc_id}>";
+            string arrowIcon = currentTier - previousTier == 2 ? $"{MemeEmojisEnum.ArrowDoubleUp.Id()}"
+                : currentTier > previousTier
+                    ? $"{MemeEmojisEnum.ArrowUp.Id()}"
+                    : $"{MemeEmojisEnum.ArrowDown.Id()}";
+            int kills = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Kills);
+            int deaths = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Deaths);
+            int assists = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Assists);
+            string numberOfMatchesAtPreviousTier = seasonMatchStatsPreviousTier.Count().ToString();
+            string numberOfMinutesAtPreviousTier = Math.Floor(TimeSpan.FromSeconds(seasonMatchStatsPreviousTier.Sum(x => x.Matches.Game_Length)).TotalMinutes).ToString();
+            string mostSelectedAgent = seasonMatchStatsPreviousTier
+                .GroupBy(m => m.MatchStats.Character) // Group matches by agent
+                .OrderByDescending(group => group.Count()) // Order groups by count in descending order
+                .FirstOrDefault()?.Key ?? "";
+            string kda = $"{kills}/{deaths}/{assists}";
+            // DefaultIfEmpty: no matches at the old tier in the current act (just after an act change, or no act in the table) must not throw.
+            double averageHeadshots = seasonMatchStatsPreviousTier.Select(x => (double)x.MatchStats.Headshots).DefaultIfEmpty(0).Average();
+            double averageBodyshots = seasonMatchStatsPreviousTier.Select(x => (double)x.MatchStats.Bodyshots).DefaultIfEmpty(0).Average();
+            double averageLegshots = 100.0 - (averageHeadshots + averageBodyshots);
+            string clown = previousTier > currentTier ? $" {MemeEmojisEnum.Clown.Id()}" : $" {MemeEmojisEnum.Sunglasses.Id()}";
+            string toeShooter = averageLegshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && averageLegshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : "";
+
+            Logger.LogInformation($@"{nameof(UpdateCurrentTierAllUsers)}: {valorantUser.UserInfo.Val_username}#{valorantUser.UserInfo.Val_tagname}
                         PreviousTier = {previousTier}
                         CurrentTier = {currentTier}
                         KDA = {kda}
@@ -865,55 +1082,241 @@ namespace ValorantApp.Valorant
                         AverageHeadshots = {averageHeadshots:0.##}
                         AverageBodyshots = {averageBodyshots:0.##}");
 
-                    EmbedBuilder embed = new EmbedBuilder()
-                        .WithThumbnailUrl($"{AgentsExtension.AgentFromString(mostSelectedAgent).ImageURLFromAgent()}")
-                        .WithTitle($"{match.UserInfo.Val_username}#{match.UserInfo.Val_tagname}{clown}{toeShooter}")
-                        .WithDescription($"{((RankEmojis)previousTier).Id()} {arrowIcon} {((RankEmojis)(valorantUser.CurrentTier ?? 0)).Id()}")
-                        .AddField($"{((RankEmojis)previousTier).ToDescriptionString()} Competitive Stats", $"Matches: {numberOfMatchesAtPreviousTier} | Minutes: {numberOfMinutesAtPreviousTier}\nK/D/A: {kda}\nHeadshot: {averageHeadshots:0.##}% | Bodyshot: {averageBodyshots:0.##}%");
+            EmbedBuilder embed = new EmbedBuilder()
+                .WithThumbnailUrl($"{AgentsExtension.AgentFromString(mostSelectedAgent).ImageURLFromAgent()}")
+                .WithTitle($"{valorantUser.UserInfo.Val_username}#{valorantUser.UserInfo.Val_tagname}{clown}{toeShooter}")
+                .WithDescription($"{((RankEmojis)previousTier).Id()} {arrowIcon} {((RankEmojis)currentTier).Id()}")
+                .AddField($"{((RankEmojis)previousTier).ToDescriptionString()} Competitive Stats", $"Matches: {numberOfMatchesAtPreviousTier} | Minutes: {numberOfMinutesAtPreviousTier}\nK/D/A: {kda}\nHeadshot: {averageHeadshots:0.##}% | Bodyshot: {averageBodyshots:0.##}%");
 
-                    HashSet<ulong> channelIds = valorantUser.ChannelIds ?? [];
-                    if (_outboxEnabled)
+            IReadOnlySet<ulong> channelIds = valorantUser.ChannelIds;
+            if (_outboxEnabled)
+            {
+                string nowIso = OutboxExtension.FormatUtc(NowUtc);
+                string payloadJson = OutboxEmbedPayload.FromEmbedBuilder(userUpdated, embed).ToJson();
+                List<Outbox> rankRows = channelIds.Select(channelId => new Outbox(
+                    kind: Outbox.KindRankChange,
+                    target_channel_id: channelId,
+                    payload_json: payloadJson,
+                    dedupe_key: RankChangeKey(match.Match_Id, valorantUser.UserInfo.Val_puuid, channelId),
+                    status: Outbox.StatusPending,
+                    attempts: 0,
+                    next_attempt_at: nowIso,
+                    last_error: null,
+                    created_at: nowIso,
+                    sent_at: null)).ToList();
+                if (rankRows.Count > 0)
+                {
+                    OutboxExtension.InsertRows(rankRows);
+                }
+            }
+            else
+            {
+                foreach (ulong channelId in channelIds)
+                {
+                    await _notifier.SendEmbedAsync(channelId, userUpdated, embed);
+                }
+            }
+        }
+
+        private async Task<bool> ProcessRrUpdateAsync(Outbox row, RrUpdatePayload payload, CancellationToken ct)
+        {
+            Matches? match = MatchesExtension.GetRow(payload.MatchId);
+            if (match == null)
+            {
+                return true;
+            }
+
+            using CancellationTokenSource mmrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            mmrCts.CancelAfter(RrUpdateMmrBudget);
+
+            bool allResolved = true;
+            Dictionary<string, MatchStats> currentStatsByPuuid = new();
+
+            // Start at a different player each attempt, so one that always hangs can't use up the budget for the rest.
+            int start = row.Attempts % Math.Max(1, payload.PendingPlayers.Count);
+            foreach (string puuid in payload.PendingPlayers.Skip(start).Concat(payload.PendingPlayers.Take(start)))
+            {
+                MatchStats? stats = MatchStatsExtension.GetRow(payload.MatchId, puuid);
+                if (stats == null)
+                {
+                    continue;
+                }
+
+                if (IsRrPending(stats, match.Mode))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (mmrCts.IsCancellationRequested || !_users.TryGetValue(puuid, out BaseValorantUser? user))
                     {
-                        string nowIso = OutboxExtension.FormatUtc(NowUtc);
-                        string payloadJson = OutboxEmbedPayload.FromEmbedBuilder(userUpdated, embed).ToJson();
-                        List<Outbox> rankRows = channelIds.Select(channelId => new Outbox(
-                            kind: Outbox.KindRankChange,
-                            target_channel_id: channelId,
-                            payload_json: payloadJson,
-                            dedupe_key: $"rank_change:{match.Matches.Match_Id}:{match.UserInfo.Val_puuid}:{channelId}",
-                            status: Outbox.StatusPending,
-                            attempts: 0,
-                            next_attempt_at: nowIso,
-                            last_error: null,
-                            created_at: nowIso,
-                            sent_at: null)).ToList();
-                        if (rankRows.Count > 0)
-                        {
-                            OutboxExtension.InsertRows(rankRows);
-                        }
+                        allResolved = false;
+                        currentStatsByPuuid[puuid] = stats;
+                        continue;
                     }
-                    else
+
+                    MmrHistoryJson? mmr;
+                    try
                     {
-                        foreach (ulong channelId in channelIds)
-                        {
-                            await _notifier.SendEmbedAsync(channelId, userUpdated, embed);
-                        }
+                        mmr = await user.GetMatchMMR(payload.MatchId, mmrCts.Token);
                     }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        allResolved = false;
+                        Logger.LogInformation($"rr_update MMR fetch failed for match {payload.MatchId} ({ex.GetType().Name}).");
+                        currentStatsByPuuid[puuid] = stats;
+                        continue;
+                    }
+
+                    if (mmr == null || mmr.Currenttier == 0)
+                    {
+                        allResolved = false;
+                        currentStatsByPuuid[puuid] = stats;
+                        continue;
+                    }
+
+                    MatchStatsExtension.UpdateRrAndTier(payload.MatchId, puuid, mmr.Mmr_change_to_last_game, (byte)mmr.Currenttier);
+                    stats = MatchStatsExtension.GetRow(payload.MatchId, puuid) ?? stats;
+                }
+
+                currentStatsByPuuid[puuid] = stats;
+            }
+
+            foreach (string puuid in payload.PendingPlayers)
+            {
+                if (!currentStatsByPuuid.TryGetValue(puuid, out MatchStats? stats)
+                    || IsRrPending(stats, match.Mode)
+                    || stats.Current_Tier == stats.New_Tier
+                    || (stats.Current_Tier ?? 0) == 0
+                    || (stats.New_Tier ?? 0) == 0)
+                {
+                    continue;
+                }
+
+                // Retries of this row come back here; skip a notice that is already queued for every channel.
+                if (_users.TryGetValue(puuid, out BaseValorantUser? trackedUser)
+                    && !trackedUser.ChannelIds.All(c => OutboxExtension.GetByDedupeKey(RankChangeKey(payload.MatchId, puuid, c)) != null))
+                {
+                    await SendOrEnqueueRankChangeAsync(match, stats, trackedUser, stats.Current_Tier!.Value, stats.New_Tier!.Value);
                 }
             }
 
-            return true;
+            DateTime now = NowUtc;
+            DateTime createdAtUtc = DateTime.TryParse(
+                row.Created_at,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+                out DateTime parsedCreatedAt)
+                ? parsedCreatedAt
+                : now;
+            bool unavailable = now - createdAtUtc >= OutboxDispatcher.RrUpdateUnavailableAfter;
+            bool anyEditFailed = false;
+
+            foreach (RrUpdateRecapTarget recapTarget in payload.Recaps)
+            {
+                Outbox? recapRow = OutboxExtension.GetByDedupeKey(recapTarget.DedupeKey);
+                if (recapRow == null || recapRow.Status == Outbox.StatusDead)
+                {
+                    continue;
+                }
+
+                OutboxEmbedPayload? embedPayload = OutboxEmbedPayload.FromJson(recapRow.Payload_json);
+                if (embedPayload == null)
+                {
+                    continue;
+                }
+
+                bool changed = false;
+                for (int i = 0; i < recapTarget.Players.Count && i < embedPayload.Fields.Count; i++)
+                {
+                    string playerPuuid = recapTarget.Players[i];
+                    if (!currentStatsByPuuid.TryGetValue(playerPuuid, out MatchStats? stats))
+                    {
+                        stats = MatchStatsExtension.GetRow(payload.MatchId, playerPuuid);
+                        if (stats == null)
+                        {
+                            continue;
+                        }
+                    }
+
+                    string fieldValue = embedPayload.Fields[i].Value;
+                    int rrIdx = fieldValue.LastIndexOf("RR: ", StringComparison.Ordinal);
+                    if (rrIdx < 0)
+                    {
+                        continue;
+                    }
+
+                    string updatedValue = fieldValue[..(rrIdx + 4)] + RrText(stats, match.Mode, unavailable);
+                    if (updatedValue != fieldValue)
+                    {
+                        embedPayload.Fields[i].Value = updatedValue;
+                        changed = true;
+                    }
+                }
+
+                if (!changed)
+                {
+                    continue;
+                }
+
+                string updatedJson = embedPayload.ToJson();
+                if (recapRow.Status == Outbox.StatusSent && recapRow.Message_id is ulong messageId)
+                {
+                    try
+                    {
+                        await _notifier.EditEmbedAsync(recapRow.Target_channel_id, messageId, embedPayload.ToEmbedBuilder());
+                        OutboxExtension.UpdatePayload(recapRow.Id, updatedJson);
+                    }
+                    catch (Exception ex) when (OutboxDispatcher.IsNonRetryable(ex))
+                    {
+                        OutboxExtension.UpdatePayload(recapRow.Id, updatedJson);
+                    }
+                    catch (Exception ex)
+                    {
+                        anyEditFailed = true;
+                        Logger.LogInformation($"rr_update embed edit deferred for outbox row {recapRow.Id} ({ex.GetType().Name}).");
+                    }
+                }
+                else
+                {
+                    OutboxExtension.UpdatePayload(recapRow.Id, updatedJson);
+                }
+            }
+
+            return allResolved && !anyEditFailed;
         }
 
         #endregion Check users
 
         #region Daily Check
 
+        private async Task DailyLoopAsync(DateTime nextRunUtc, CancellationToken cancellationToken)
+        {
+            try
+            {
+                while (true)
+                {
+                    // A loop, as a delay can wake slightly early. One clock read per pass: a second one could make the delay negative.
+                    for (TimeSpan wait = nextRunUtc - NowUtc; wait > TimeSpan.Zero; wait = nextRunUtc - NowUtc)
+                    {
+                        await Task.Delay(wait, cancellationToken);
+                    }
+
+                    await SendDailyCheckTimer();
+                    nextRunUtc = TimerUtils.NextDailyRunUtc(NowUtc, nextRunUtc);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Shutting down.
+            }
+        }
+
         /// <summary>
         /// Daily timer function.
         /// </summary>
-        /// <param name="state"></param>
-        public async void SendDailyCheckTimer(object? state)
+        private async Task SendDailyCheckTimer()
         {
             Logger.LogInformation($"Starting {nameof(SendDailyCheckTimer)}");
             try
@@ -1036,16 +1439,13 @@ namespace ValorantApp.Valorant
         /// <returns>A dictionary of puuid, (rr change, embed field). RR change added for sorting.</returns>
         private Dictionary<string, (int, EmbedFieldBuilder)> SetupReport(DateTime startDateUTC, DateTime endDateUTC)
         {
-            IEnumerable<string> userPuuids = Users.Keys;
+            ConcurrentDictionary<string, BaseValorantUser> users = _users;
             Dictionary<string, (int, EmbedFieldBuilder)> embedFieldBuildersPuuid = [];
 
-            foreach (string puuid in userPuuids)
+            foreach (KeyValuePair<string, BaseValorantUser> entry in users)
             {
-                BaseValorantUser? user = GetValorantUser(puuid);
-                if (user == null)
-                {
-                    continue;
-                }
+                string puuid = entry.Key;
+                BaseValorantUser user = entry.Value;
 
                 IEnumerable<BaseValorantMatch> seasonMatchStats = user.GetBaseValorantMatch(startDateUTC, endDateUTC, true);
                 if (seasonMatchStats.IsNullOrEmpty())
@@ -1149,15 +1549,22 @@ namespace ValorantApp.Valorant
         /// </summary>
         private async Task SendReport(string title, string description, Dictionary<string, (int, EmbedFieldBuilder)> embedFieldBuildersPuuid, string reportKey)
         {
+            ConcurrentDictionary<string, BaseValorantUser> users = _users;
             HashSet<ulong> channelsToSend = [];
-            embedFieldBuildersPuuid.Keys.ToList().ForEach(x => channelsToSend.UnionWith(GetValorantUser(x)?.ChannelIds ?? Enumerable.Empty<ulong>()));
+            foreach (string puuid in embedFieldBuildersPuuid.Keys)
+            {
+                if (users.TryGetValue(puuid, out BaseValorantUser? user))
+                {
+                    channelsToSend.UnionWith(user.ChannelIds);
+                }
+            }
 
             foreach (ulong channelId in channelsToSend)
             {
                 try
                 {
                     List<EmbedFieldBuilder> fieldByChannels = embedFieldBuildersPuuid
-                    .Where(x => GetValorantUser(x.Key)?.IsInChannel(channelId) ?? false)
+                    .Where(x => users.TryGetValue(x.Key, out BaseValorantUser? user) && user.IsInChannel(channelId))
                     .OrderByDescending(x => x.Value.Item1)
                     .Select(x => x.Value.Item2)
                     .ToList();
@@ -1264,63 +1671,76 @@ namespace ValorantApp.Valorant
             Environment.Exit(1);
         }
 
-        private void StopScheduledMessageTimer()
-        {
-            lock (SendMessageTimerLock)
-            {
-                ScheduledMessageTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-            }
-        }
-
-        private void StartScheduledMessageTimer()
-        {
-            lock (SendMessageTimerLock)
-            {
-                ScheduledMessageTimer?.Change(_pollInterval, _pollInterval);
-            }
-        }
-
-        /// <summary>
-        /// Stops and releases both timers (production never calls this; tests and the DI container do). A poll tick
-        /// already running finishes, and its re-arm becomes a no-op. <see cref="Start"/> does nothing afterwards.
-        /// </summary>
         /// <summary>Runs one outbox dispatch pass on demand. Used by tests.</summary>
         internal Task<int> RunOutboxDispatchAsync(CancellationToken cancellationToken = default) => _outboxDispatcher.DispatchDueAsync(cancellationToken);
 
-        private async void SendOutboxTimer(object? state)
+        private async Task OutboxLoopAsync(CancellationToken cancellationToken)
         {
-            if (Interlocked.CompareExchange(ref _outboxDispatchRunning, 1, 0) != 0)
-            {
-                return;
-            }
-
             try
             {
-                await _outboxDispatcher.DispatchDueAsync();
+                using PeriodicTimer timer = new(DefaultOutboxPollInterval);
+                while (await timer.WaitForNextTickAsync(cancellationToken))
+                {
+                    await SendOutboxTimer(cancellationToken);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Shutting down.
+            }
+        }
+
+        private async Task SendOutboxTimer(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await _outboxDispatcher.DispatchDueAsync(cancellationToken);
             }
             catch (Exception ex)
             {
                 Logger.LogError(ex, $"Error: {nameof(SendOutboxTimer)} - {ex.Message}");
             }
-            finally
+        }
+
+        /// <summary>
+        /// Graceful shutdown: cancels the HenrikDev calls and waits for running work, so stored matches still get their recap.
+        /// Gives up after <paramref name="timeout"/>.
+        /// </summary>
+        public async Task StopAsync(TimeSpan timeout)
+        {
+            Task[] loops;
+            lock (SendMessageTimerLock)
             {
-                Interlocked.Exchange(ref _outboxDispatchRunning, 0);
+                loops = new[] { ScheduledMessageTimer, DailyCheckTimer, OutboxDispatcherTimer }.OfType<Task>().ToArray();
+            }
+
+            // The watchdog must not exit the process during the wait below.
+            _watchdogStop.Set();
+            await _stopping.CancelAsync();
+            try
+            {
+                await Task.WhenAll(loops).WaitAsync(timeout);
+                Logger.LogInformation("Shutdown: all running work finished.");
+            }
+            catch (TimeoutException)
+            {
+                Logger.LogWarning($"Shutdown: work was still running after {timeout.TotalSeconds:0}s, exiting anyway.");
             }
         }
 
+        /// <summary>
+        /// Stops the loops without waiting for them (production shuts down through <see cref="StopAsync"/>).
+        /// <see cref="Start"/> does nothing afterwards.
+        /// </summary>
         public void Dispose()
         {
+            _stopping.Cancel();
             lock (SendMessageTimerLock)
             {
                 _disposed = true;
                 _watchdogStop.Set();
                 Meter.Dispose();
-                ScheduledMessageTimer?.Dispose();
-                ScheduledMessageTimer = null;
-                DailyCheckTimer?.Dispose();
-                DailyCheckTimer = null;
-                OutboxDispatcherTimer?.Dispose();
-                OutboxDispatcherTimer = null;
+                ScheduledMessageTimer = DailyCheckTimer = OutboxDispatcherTimer = null;
             }
 
             GC.SuppressFinalize(this);

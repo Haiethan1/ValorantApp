@@ -1,6 +1,7 @@
 using Discord;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using ValorantApp.DiscordBot;
@@ -46,6 +47,49 @@ namespace ValorantAppTests
 
             CollectionAssert.AreEqual(new[] { "FollowupAsync" }, Calls(interaction));
             Assert.IsTrue(interaction.Invocations.Single(i => i.Method.Name == "FollowupAsync").Arguments.Contains(true), "The failure notice must be ephemeral");
+        }
+
+        [TestMethod]
+        public void ComponentBuilder_FromComponents_PreservesActionRowAndReplacesSelectMenu()
+        {
+            SelectMenuBuilder roundMenu = new SelectMenuBuilder()
+                .WithCustomId("round_selection")
+                .WithPlaceholder("Choose a round")
+                .AddOption("Round 1", "1");
+            SelectMenuBuilder oldKillMenu = new SelectMenuBuilder()
+                .WithCustomId("kill_event_selection")
+                .WithPlaceholder("Choose an event")
+                .AddOption("Event 1", "1");
+
+            MessageComponent original = new ComponentBuilder()
+                .WithSelectMenu(roundMenu, 0)
+                .WithSelectMenu(oldKillMenu, 1)
+                .Build();
+
+            IMessageComponent keptRow = original.Components.First(
+                x => x is ActionRowComponent actionRow
+                    && actionRow.Components.FirstOrDefault() is IInteractableComponent interactable
+                    && interactable.CustomId == "round_selection");
+
+            SelectMenuBuilder newKillMenu = new SelectMenuBuilder()
+                .WithCustomId("kill_event_selection")
+                .WithPlaceholder("Choose an event in round 1")
+                .AddOption("Event 2", "2");
+
+            MessageComponent updated = ComponentBuilder.FromComponents(new List<IMessageComponent>
+            {
+                keptRow,
+                newKillMenu.Build(),
+            }).Build();
+
+            string[] customIds = updated.Components
+                .OfType<ActionRowComponent>()
+                .SelectMany(r => r.Components)
+                .OfType<IInteractableComponent>()
+                .Select(c => c.CustomId)
+                .ToArray();
+
+            CollectionAssert.AreEqual(new[] { "round_selection", "kill_event_selection" }, customIds);
         }
     }
 }

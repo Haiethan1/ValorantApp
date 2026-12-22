@@ -18,5 +18,20 @@
 
             return target - now;
         }
+
+        internal static DateTime NextDailyRunUtc(DateTime nowUtc, DateTime? previousTargetUtc, int hourUTC = 11, int minuteUTC = 0, int secondUTC = 0)
+        {
+            DateTime reference = previousTargetUtc.HasValue && previousTargetUtc.Value > nowUtc
+                ? previousTargetUtc.Value
+                : nowUtc;
+
+            DateTime target = new(reference.Year, reference.Month, reference.Day, hourUTC, minuteUTC, secondUTC, DateTimeKind.Utc);
+            if (target <= reference)
+            {
+                target = target.AddDays(1);
+            }
+
+            return target;
+        }
     }
 }
