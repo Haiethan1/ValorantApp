@@ -84,6 +84,7 @@ restore() {
   for c in "$SERVER" "$LB"; do
     docker network connect "$NET" "$c" >/dev/null 2>&1 || true
     docker start "$c" >/dev/null || echo "WARNING: failed to start '$c'." >&2
+    [[ -n "$(get_ip "$c")" ]] || echo "WARNING: '$c' has no IP on network '$NET'; check it with docker inspect." >&2
   done
 }
 trap restore EXIT
@@ -97,5 +98,21 @@ pin_one() {
 
 pin_one "$SERVER" "$SERVER_IP"
 pin_one "$LB" "$LB_IP"
+restore
+trap - EXIT
 
-echo "Pinned '$CLUSTER_NAME': $SERVER=$SERVER_IP, $LB=$LB_IP"
+# Callers talk to the API right away, so only report success once it answers.
+cluster_ready() {
+  [[ "$(get_state "$SERVER")" == "running" && "$(get_state "$LB")" == "running" ]] &&
+    docker exec "$SERVER" kubectl get --raw /readyz >/dev/null 2>&1 &&
+    docker exec "$SERVER" kubectl wait --for=condition=Ready "node/$SERVER" --timeout=5s >/dev/null 2>&1
+}
+for _ in $(seq 1 60); do
+  if cluster_ready; then
+    echo "Pinned '$CLUSTER_NAME': $SERVER=$SERVER_IP, $LB=$LB_IP"
+    exit 0
+  fi
+  sleep 2
+done
+echo "Pinned, but cluster '$CLUSTER_NAME' is not ready; check: docker logs $SERVER" >&2
+exit 1
