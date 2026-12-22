@@ -543,7 +543,7 @@ namespace ValorantAppTests
             Assert.AreEqual(Outbox.StatusPending, OutboxExtension.GetByDedupeKey("recap-max")!.Status);
             Assert.AreNotEqual(Outbox.StatusDead, OutboxExtension.GetByDedupeKey("rr-expired-10")!.Status);
             Assert.AreEqual(Outbox.StatusDead, OutboxExtension.GetByDedupeKey("rr-expired-40")!.Status);
-            Assert.AreEqual(Outbox.StatusPending, OutboxExtension.GetByDedupeKey("rr-pending-40")!.Status);
+            Assert.AreEqual(Outbox.StatusDead, OutboxExtension.GetByDedupeKey("rr-pending-40")!.Status);
         }
 
         [TestMethod]

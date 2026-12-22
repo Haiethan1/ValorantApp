@@ -157,7 +157,8 @@ namespace ValorantApp.Database.Extensions
 
         /// <summary>
         /// Claims the oldest due pending row, or reclaims a row stuck in 'sending' past its lease timeout.
-        /// Any expired 'sending' row that already reached its attempt limit is marked 'dead'.
+        /// Any expired 'sending' row that already reached its attempt limit is marked 'dead'. So is a due 'pending' rr_update row
+        /// (a shutdown can cancel its last attempt), or it would never be claimed or pruned.
         /// </summary>
         public static Outbox? ClaimNextDueRow(DateTime nowUtc, TimeSpan leaseTimeout, int maxAttempts, int rrUpdateMaxAttempts = 40)
         {
@@ -172,13 +173,14 @@ namespace ValorantApp.Database.Extensions
                 @"UPDATE outbox
                 SET status = @dead,
                     last_error = COALESCE(last_error, 'Exceeded max attempts while sending')
-                WHERE status = @sending
+                WHERE (status = @sending OR (status = @pending AND kind = @rrUpdate))
                   AND next_attempt_at <= @now
                   AND attempts >= CASE WHEN kind = @rrUpdate THEN @rrUpdateMaxAttempts ELSE @maxAttempts END;";
             using (SqliteCommand expireCmd = new(expireOverLimitSql, connection, transaction))
             {
                 expireCmd.Parameters.AddWithValue("@dead", Outbox.StatusDead);
                 expireCmd.Parameters.AddWithValue("@sending", Outbox.StatusSending);
+                expireCmd.Parameters.AddWithValue("@pending", Outbox.StatusPending);
                 expireCmd.Parameters.AddWithValue("@now", nowIso);
                 expireCmd.Parameters.AddWithValue("@rrUpdate", Outbox.KindRrUpdate);
                 expireCmd.Parameters.AddWithValue("@rrUpdateMaxAttempts", rrUpdateMaxAttempts);

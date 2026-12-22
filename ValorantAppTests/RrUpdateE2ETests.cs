@@ -1,5 +1,6 @@
 using Discord;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Newtonsoft.Json.Linq;
@@ -107,11 +108,11 @@ namespace ValorantAppTests
         private static HttpResponseMessage NotFound() =>
             new(HttpStatusCode.NotFound) { Content = new StringContent("{\"status\":404,\"message\":\"Not Found\"}", System.Text.Encoding.UTF8, "application/json") };
 
-        private static BaseValorantProgram CreateProgram(RouterHttpHandler handler, RecordingNotifier notifier, TimeProvider clock, bool outboxEnabled = true)
+        private static BaseValorantProgram CreateProgram(RouterHttpHandler handler, RecordingNotifier notifier, TimeProvider clock, bool outboxEnabled = true, ILogger<BaseValorantProgram>? logger = null)
         {
             var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
             var api = new ValorantApp.HenrikApi(client, NullLogger<BaseValorantProgram>.Instance);
-            return new BaseValorantProgram(notifier, api, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: outboxEnabled);
+            return new BaseValorantProgram(notifier, api, logger ?? NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: outboxEnabled);
         }
 
         private static void SeedUser(string puuid, string name, ulong discordId, params ulong[] channels)
@@ -445,7 +446,8 @@ namespace ValorantAppTests
             var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
             string matchJson = LoadCompMatch(clock.GetUtcNow().UtcDateTime.AddMinutes(-20));
             bool mmrReady = false;
-            string mmrJson = LoadMmrHistory(DefaultMatchId, newTier: 22, rrChange: 19);
+            string mmrJson = LoadMmrHistory(DefaultMatchId, newTier: 23, rrChange: 19);
+            var logger = new ListLogger();
 
             SeedUser(Player1Puuid, "Player01", Player1Discord, Channel1, Channel2);
             var handler = new RouterHttpHandler((req, _) =>
@@ -468,7 +470,7 @@ namespace ValorantAppTests
                     return Task.FromResult(true);
                 }
             };
-            using var program = CreateProgram(handler, notifier, clock);
+            using var program = CreateProgram(handler, notifier, clock, logger: logger);
 
             try
             {
@@ -491,6 +493,8 @@ namespace ValorantAppTests
                 Assert.AreEqual(mmrCallsAfterFirstRr, handler.MmrCallCount());
                 Assert.AreEqual(1, notifier.Edits.Count(e => e.ChannelId == Channel1));
                 Assert.AreEqual(1, notifier.Edits.Count(e => e.ChannelId == Channel2));
+                Assert.AreEqual(2, OutboxExtension.GetAllRows().Count(r => r.Kind == Outbox.KindRankChange));
+                Assert.AreEqual(1, logger.Lines.Count(l => l.Contains("PreviousTier =")), "The retry must not build the rank notice again");
                 Assert.AreEqual(Outbox.StatusSent, OutboxExtension.GetAllRows().Single(r => r.Kind == Outbox.KindRrUpdate).Status);
             }
             finally
@@ -911,6 +915,15 @@ namespace ValorantAppTests
             {
                 CleanAll();
             }
+        }
+
+        private sealed class ListLogger : ILogger<BaseValorantProgram>
+        {
+            public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                Lines.Enqueue(formatter(state, exception));
         }
 
         private static void ExecuteSql(string sql)
