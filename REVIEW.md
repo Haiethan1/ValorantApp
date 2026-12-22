@@ -12,7 +12,7 @@ Review the PR diff and its linked issue. Look for bugs, security and broken inva
 - **Tests:** no weakened or deleted assertions or tests, new `[Ignore]` or `Assert.Inconclusive`, or unexplained changes
   to snapshots, fixtures or test helpers.
 - **Scope:** only what the issue needs; no unrequested dependencies or abstractions.
-- **Merge class:** say if the change is in the "owner merges" list in AGENTS.md.
+- **Merge class:** say if the change is in the "owner merges" list in AGENTS.md (including `.github/protected-paths.txt`).
 
 ## Output
 One finding per line, at most 25: `severity | file:line | problem | fix` (`blocker`, `major`, `minor`), or `No findings.`

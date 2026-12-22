@@ -96,15 +96,17 @@ These keep autonomous work honest. A passing check only means the outputs matche
 
 ## Release runs
 When the owner names a release scope (an ordered list of issues, tracked on the roadmap issue #179), work through it without waiting for them.
-- **Per issue:** branch `VAL-<n>` from `develop` (never from an unmerged branch unless the owner asks for a stack), implement, run
+- **Per issue:** branch `VAL-<n>` from `develop` (from an unmerged branch only when stacking, below), implement, run
   `python -I tools/agent/verify.py`, open the PR, review it per [REVIEW.md](REVIEW.md) (the owner's `ship-issue` skill runs the loop).
   Merge only what the "Who merges" rules below allow.
-- **Stacked PRs (only when the owner asks):** base the PR on the lower branch and never merge it while its base is not `develop`.
+- **Stacked PRs (at most three in a stack):** stack when the owner asks, or when the lower PR has passed CI and its reviews and only
+  waits for the owner's merge. Without the owner asking, don't stack on a PR that still needs a decision, has failing checks,
+  may change in review or came from another contributor. Base the PR on the lower branch and never merge it while its base is not `develop`.
   `linked-issue` runs once it points at `develop`; then close and reopen it so CI runs against `develop`. A change lower down
   must be merged up, and needs both reviews again.
 - **Blocked on the owner** (owner-merge files, a decision, a secret, an upload, QA only they can do): label the PR `needs-owner`, add a
   "Needs the owner" section saying exactly what is needed, and **keep working on the next issue**. Never use `--admin` or change rules to get past it.
-  If the next issue depends on the blocked one, say so on the PR and pick an independent issue instead.
+  If the next issue depends on the blocked one, stack on it if the rule above allows; otherwise say so on the PR and pick an independent issue.
 - **Status:** keep one running comment on #179 (done / in review / needs-owner with PR links / next).
 - **Releases stay the owner's:** never merge the `develop` to `main` PR; the owner does a final QA pass first. Only the user-triggered `deploy-nas` skill opens it (never on your own).
 
@@ -122,13 +124,15 @@ When the owner names a release scope (an ordered list of issues, tracked on the 
     - every CI job on the PR finished green (`build-and-test`, `linked-issue`, `docker`, `digest-tools`, `test-guard`, `replay`);
     - the test-weakening guard has no findings, and the replay is IDENTICAL or not needed because no app code changed
       (**CI is green either way, so read both results**);
-    - two reviewers other than the authoring session both posted `VERDICT: ok` for the PR's current head commit;
+    - two reviewers other than the authoring session both posted `VERDICT: ok` for the PR's current head commit. One exception:
+      when the queue script reports Gemini is out, one fresh Claude review is enough for a PR that isn't high-impact
+      (the `high-impact` label, or a file in `.github/high-impact-paths.txt`). A high-impact PR waits for both.
+      Workers never decide that Gemini is out, and until `queue merge` supports this path every merge needs both;
     - nothing in the list below applies. A bug fix also has a test that failed before (say so in the PR).
-  - **The owner merges** a PR with any of these:
-    - guardrails: `.github/`, `tools/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`;
-    - data and secrets: database schema or migrations (`db/`, table definitions), code that deletes stored data, persisted enums
-      (appending members for game content is fine), secrets, `AppConfig.cs` and `AppOptions.cs` (startup safety checks), `.gitignore` and `.dockerignore` (keep secrets out of
-      the repo and the image);
+  - **The owner merges** a PR that touches a file in `.github/protected-paths.txt` or has any of these (the list is the
+    minimum; these still apply to files it misses):
+    - data and secrets: database schema or migrations, code that deletes stored data, persisted enums
+      (appending members for game content is fine), secrets;
     - behavior people would see or that spends shared budget: visible Discord changes, a replay that is DIFFERENT or SKIPPED, rate limits;
     - weaker tests: changed or removed assertions, snapshots, test helpers or fixtures, and any `*.csproj` or setting change
       that excludes or skips tests.
