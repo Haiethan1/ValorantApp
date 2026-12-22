@@ -24,13 +24,20 @@
    commands are bulk-overwritten globally.
 
 ## Runtime loops (`Valorant/BaseValorantProgram.cs`)
-- **Match poll loop.** Starts after 1 min, then waits 30 s after each tick finishes. Selects up to 15 active users (`is_active = 1`)
+- **Match poll loop.** Starts after 1 min, then waits 30 s after each tick finishes. A per-instance non-overlapping
+  tick guard (`_tickGuard`) skips a tick with a warning if one is still running. Each tick enforces a 5-minute
+  deadline on HenrikDev calls (linked to the shutdown token); if the deadline trips it logs one error, counts
+  unfinished players as failed, posts any already-stored matches, and still advances the cursor so a hanging batch
+  cannot starve others. Selects up to 15 active users (`is_active = 1`)
   from `ValorantUsers` ordered by `next_poll_at` (`NULL`s first, then oldest `next_poll_at`, then `rowid`),
   updates `last_polled_at` and `next_poll_at` (strictly increasing per user, in poll order, so the order is FIFO
   across restarts) after polling, fetches each user's latest match from HenrikDev, skips already-stored matches,
   writes `Matches`/`MatchStats` to SQLite, then either posts a recap embed (and rank promotions/demotions)
   directly (`Outbox:Enabled = false`) or, by default, enqueues `match_recap` / `rank_change` rows into the
   SQLite `outbox` table (`Outbox:Enabled`, default `true` since #300; set `VALORANTAPP_Outbox__Enabled=false` to post directly).
+  `ReloadFromDB` rebuilds the user map under a short private lock and swaps the `volatile` reference atomically
+  without waiting for a running tick (keeping the old map on DB error); each user's `ChannelIds` is a
+  set that is replaced, never changed in place, under a per-user lock that also covers the DB write.
 - **Outbox dispatcher loop (`DiscordBot/OutboxDispatcher.cs`).** Uses `PeriodicTimer`. When `Outbox:Enabled` is `true`, polls
   the `outbox` table every 5 s, claims due `pending` rows (or reclaims `sending` rows past the 5-minute lease
   timeout for at-least-once delivery), sends via `IDiscordNotifier`, and retries transient failures with
@@ -38,7 +45,10 @@
   `sent` rows older than 30 days and `dead` rows older than 90 days once at startup and at most once per day thereafter.
 - **Poll watchdog.** A separate thread. If no poll tick has finished in 10 minutes it logs an error and exits with
   code 1, so systemd restarts the bot (not under a debugger).
-- **Daily loop.** Uses `PeriodicTimer`. Fires at 11:00 UTC (`GenericUtils/TimerUtils.cs`). In k3d the `daily-report` CronJob (#274, `ValorantApp.dll daily-report`) queues the same rows at that time and the dedupe keys keep one copy. Posts daily reports, plus the act summary on an act's last day (queued as `daily_report` outbox rows when the outbox is enabled) and
+- **Daily loop.** Loops with `Task.Delay` against an explicit next-run UTC target instead of a fixed 24 h
+  `PeriodicTimer`, running once `NowUtc >= next` and then advancing `next` to the first 11:00 UTC strictly after
+  both `now` and the previous target (`GenericUtils/TimerUtils.cs`) so early wakes or starts at 11:00 cannot
+  double-run. In k3d the `daily-report` CronJob (#274, `ValorantApp.dll daily-report`) queues the same rows at that time and the dedupe keys keep one copy. Posts daily reports, plus the act summary on an act's last day (queued as `daily_report` outbox rows when the outbox is enabled) and
   updates the bot's activity status (matches found and server count; no longer shows 'Events Processed').
   Heatmap event capture and the 90-day purge were removed with the SQL Server code (#195).
 - Each loop awaits its work, so it never overlaps itself.

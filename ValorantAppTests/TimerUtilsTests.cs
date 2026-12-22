@@ -61,5 +61,42 @@ namespace ValorantAppTests
             Assert.IsTrue(result >= TimeSpan.Zero, "TimeSpan should be non-negative");
             Assert.IsTrue(result <= TimeSpan.FromDays(1), "TimeSpan should not exceed 24 hours");
         }
+
+        [TestMethod]
+        public void NextDailyRunUtc_JustBefore11_ReturnsSameDay11()
+        {
+            DateTime now = new(2026, 11, 23, 10, 59, 59, DateTimeKind.Utc);
+            DateTime expected = new(2026, 11, 23, 11, 0, 0, DateTimeKind.Utc);
+
+            Assert.AreEqual(expected, TimerUtils.NextDailyRunUtc(now, null));
+        }
+
+        [TestMethod]
+        public void NextDailyRunUtc_ExactlyAt11_ReturnsNextDay11()
+        {
+            DateTime now = new(2026, 11, 23, 11, 0, 0, DateTimeKind.Utc);
+            DateTime expected = new(2026, 11, 24, 11, 0, 0, DateTimeKind.Utc);
+
+            Assert.AreEqual(expected, TimerUtils.NextDailyRunUtc(now, null));
+        }
+
+        [TestMethod]
+        public void NextDailyRunUtc_JustAfter11_ReturnsNextDay11()
+        {
+            DateTime now = new(2026, 11, 23, 11, 0, 1, DateTimeKind.Utc);
+            DateTime expected = new(2026, 11, 24, 11, 0, 0, DateTimeKind.Utc);
+
+            Assert.AreEqual(expected, TimerUtils.NextDailyRunUtc(now, null));
+        }
+
+        [TestMethod]
+        public void NextDailyRunUtc_EarlyWakeBeforePreviousTarget_ReturnsNextDay11()
+        {
+            DateTime previousTarget = new(2026, 11, 23, 11, 0, 0, DateTimeKind.Utc);
+            DateTime now = previousTarget.AddMilliseconds(-500);
+            DateTime expected = new(2026, 11, 24, 11, 0, 0, DateTimeKind.Utc);
+
+            Assert.AreEqual(expected, TimerUtils.NextDailyRunUtc(now, previousTarget));
+        }
     }
 }
