@@ -1,0 +1,46 @@
+# A PR touching any of these waits for the owner's merge (AGENTS.md "Who merges").
+# One glob per line; ** crosses '/', * does not.
+
+# Guardrails
+.github/**
+tools/**
+.claude/**
+.agents/**
+**/AGENTS.md
+**/CLAUDE.md
+REVIEW.md
+
+# Database schema, table definitions and data access (the DDL lives in the DAO classes)
+db/**
+ValorantApp/Database/**
+
+# Code that deletes stored data
+ValorantApp/DiscordBot/LinkCommandService.cs
+ValorantApp/DiscordBot/OutboxDispatcher.cs
+ValorantApp/Valorant/BaseValorantUser.cs
+deploy/k8s/cronjobs/backup/**
+
+# Persisted enums that aren't game content
+ValorantApp/Valorant/Enums/EventTypeEnum.cs
+ValorantApp/Valorant/Enums/TeamEnum.cs
+
+# Secrets and startup safety checks
+ValorantApp/AppConfig.cs
+ValorantApp/AppOptions.cs
+.gitignore
+**/.gitignore
+.dockerignore
+**/*.dockerignore
+
+# Snapshots, fixtures, test helpers and settings that can skip tests
+ValorantAppTests/Snapshots/**
+ValorantAppTests/MockJsonResponse/**
+ValorantAppTests/PersistedEnumTests.cs
+ValorantAppTests/FixedTimeProvider.cs
+ValorantAppTests/GlobalUsings.cs
+ValorantAppTests/RecordedEmbed.cs
+ValorantAppTests/RecordingNotifier.cs
+ValorantAppTests/SnapshotVerifier.cs
+ValorantAppTests/TestSetup.cs
+ValorantAppTests/ValorantAppTests.csproj
+ValorantApp.sln

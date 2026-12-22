@@ -1,0 +1,37 @@
+# Logins, secrets, stored data and releases. A PR touching any of these needs both reviews,
+# even when Gemini is out (AGENTS.md "Who merges").
+# One glob per line; ** crosses '/', * does not.
+
+# Logins and command permissions
+ValorantApp/Program.cs
+ValorantApp/DiscordBot/DiscordBotSlashCommands.cs
+ValorantApp/DiscordBot/LinkCommandService.cs
+
+# Secrets and privacy
+ValorantApp/AppConfig.cs
+ValorantApp/AppOptions.cs
+ValorantApp/HenrikApi.cs
+.gitignore
+**/.gitignore
+.dockerignore
+**/*.dockerignore
+tools/digest/**
+tools/fixtures/**
+monitoring/**
+
+# Stored data
+db/**
+ValorantApp/Database/**
+ValorantApp/DiscordBot/OutboxDispatcher.cs
+ValorantApp/DiscordBot/OutboxEmbedPayload.cs
+ValorantApp/DiscordBot/RrUpdatePayload.cs
+ValorantApp/Valorant/BaseValorantUser.cs
+ValorantApp/Valorant/Enums/EventTypeEnum.cs
+ValorantApp/Valorant/Enums/TeamEnum.cs
+
+# Releases and deploys
+.github/**
+.claude/skills/deploy-nas/**
+Dockerfile
+compose.yaml
+deploy/**
