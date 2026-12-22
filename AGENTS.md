@@ -96,9 +96,12 @@ These keep autonomous work honest. A passing check only means the outputs matche
 
 ## Release runs
 When the owner names a release scope (an ordered list of issues, tracked on the roadmap issue #179), work through it without waiting for them.
-- **Per issue:** branch `VAL-<n>` from `develop` (never from an unmerged branch, stacked PRs break the `linked-issue` check), implement, run
+- **Per issue:** branch `VAL-<n>` from `develop` (never from an unmerged branch unless the owner asks for a stack), implement, run
   `python -I tools/agent/verify.py`, open the PR, review it per [REVIEW.md](REVIEW.md) (the owner's `ship-issue` skill runs the loop).
   Merge only what the "Who merges" rules below allow.
+- **Stacked PRs (only when the owner asks):** base the PR on the lower branch and never merge it while its base is not `develop`.
+  `linked-issue` runs once it points at `develop`; then close and reopen it so CI runs against `develop`. A change lower down
+  must be merged up, and needs both reviews again.
 - **Blocked on the owner** (owner-merge files, a decision, a secret, an upload, QA only they can do): label the PR `needs-owner`, add a
   "Needs the owner" section saying exactly what is needed, and **keep working on the next issue**. Never use `--admin` or change rules to get past it.
   If the next issue depends on the blocked one, say so on the PR and pick an independent issue instead.
