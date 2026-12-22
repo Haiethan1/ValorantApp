@@ -397,7 +397,6 @@ PLAYER_PARENT_KEYS = {
 }
 ASSET_ID_PARENTS = {"map", "agent", "weapon", "armor", "season", "card", "title", "tier"}
 ASSET_FIELD_KEYS = {
-    "hype_id", "plank_background_id", "clip_id",  # customization.bloomline cosmetics
     "season_id", "map_id", "agent_id", "weapon_id", "armor_id", "tier_id",
     "damage_weapon_id", "player_card", "player_title", "card_id", "title_id",
     "card", "title", "preferred_level_border",
@@ -420,8 +419,46 @@ OWN_TEXT_RE = re.compile(
     r"|(?<![A-Za-z0-9])(PlayerX|TAGX|TeamX|TM|(Player|TAG|Team|TM)[0-9]{2,})(?![A-Za-z0-9])"
 )
 TEAM_COLOURS = {"red", "blue"}
-# HenrikDev never keys a dict by player name, so a plain lowercase key is a field name.
-FIELD_NAME_RE = re.compile(r"[a-z_]+")
+# HenrikDev field names a stranger's name can equal. Listed one by one: any other key is scanned.
+FIELD_NAMES = frozenset("""
+ability_casts account account_level act_rank act_rank_wins act_wins adjusted_deaths adjusted_kills
+afk_penalty afk_rounds agent all_players armor assets assistant_display_name assistant_puuid
+assistant_team assistants assists average behavior bloomline blue bodyshots bomb_defused
+bomb_planted breakdown bust by_season c_cast c_casts card ceremony ceremony_player ceremony_team
+character clip_id cluster coaches code combat competitive_movement count current current_data
+currenttier currenttier_patched currenttierpatched customization damage damage_events damage_made
+damage_received damage_weapon_assets damage_weapon_id damage_weapon_name data date date_raw dealt
+death_impact deaths defuse defuse_events defuse_location defuse_time_in_round defused_by defuses
+delta details display_icon display_name drafted_ability_casts e_cast e_casts economy elo end_rr
+end_tier end_type error errors final_rank final_rank_patched first_blood friendly_fire full
+game_length game_length_in_ms game_start game_start_patched game_version games
+games_needed_for_leaderboard games_needed_for_rating grade grenade has_won headshots health
+highest_rank history hype_id icon id image images incoming is_act_rank_badge_hidden
+is_at_rank_protected_tier is_available is_completed is_leaderboard_anonymized is_placement_match
+kill_events kill_impact kill_time_in_match kill_time_in_round killer killer_display_name
+killer_puuid killer_team killfeed killfeed_icon kills large last_change last_update last_update_raw
+latest_update leaderboard_placement legshots level lifetime_prestige loadout_value location lost map
+match_id match_length matchid matchup_id members message metadata milliseconds minutes
+mmr_change_to_last_game mode mode_id mode_type mvp name new_map_incentive_rr_forgiven
+number_of_games observers old os outgoing overall party_id party_rr_penaltys patched_tier peak
+penalty performance placement plank_background_id plant plant_events plant_location plant_site
+plant_time_in_round planted_by plants platform platforms player player_card player_display_name
+player_locations player_locations_on_defuse player_locations_on_kill player_locations_on_plant
+player_puuid player_stats player_team player_title players preferred_level_border premier
+premier_info premier_roster prestige primary_color puuid q_cast q_casts queue queue_id
+rank_protection_shields rank_protection_status ranked_state ranking_in_tier ranking_schema ratings
+received received_penalty receiver_display_name receiver_puuid receiver_team red refunded_rr region
+remaining result roster round round_time_in_ms rounds rounds_in_spawn rounds_lost rounds_played
+rounds_won rr rr_before_update rr_penalty rr_performance_bonus score season season_id seasonal
+secondary_color secondary_fire_mode seconds session_playtime session_playtime_in_ms short site small
+spent started_at stats status stayed_in_spawn tag team team_id team_number teams tertiary_color tier
+tier_before_update time_in_match_in_ms time_in_round_in_ms title total tournament_id trades
+triangle_down triangle_up type ultimate updated_at utility utility_usage version victim
+victim_death_location victim_display_name victim_puuid victim_team view_radians was_afk
+was_derank_protected was_derank_protection_replenished was_penalized weapon wide winning_team
+winning_team_role wins wins_with_placements won x x_cast x_casts y
+""".split())
+TEAM_KEYS = {"team", "team_id", "winning_team"}
 
 
 def is_strict_identity_key(key, parent_key=None):
@@ -449,6 +486,8 @@ def is_allowed_asset_uuid(key, parent_key=None):
         return False
     kl = key.lower()
     pkl = parent_key.lower() if parent_key else None
+    if pkl == "bloomline" and kl in ("hype_id", "plank_background_id", "clip_id"):
+        return True
     if kl in ASSET_FIELD_KEYS:
         return True
     if kl == "id" and pkl in ASSET_ID_PARENTS:
@@ -488,18 +527,18 @@ def walk_uuids(o, key=None, parent_key=None):
                 yield "val", key, parent_key, m
 
 
-def strings(o):
-    """Every string value, plus dict keys that are not plain field names."""
+def strings(o, key=None):
+    """(key it sits under, string) for every value, plus (None, k) for dict keys that are not known field names."""
     if isinstance(o, dict):
         for k, v in o.items():
-            if isinstance(k, str) and not FIELD_NAME_RE.fullmatch(k):
-                yield k
-            yield from strings(v)
+            if isinstance(k, str) and k not in FIELD_NAMES:
+                yield None, k
+            yield from strings(v, k)
     elif isinstance(o, list):
         for v in o:
-            yield from strings(v)
+            yield from strings(v, key)
     elif isinstance(o, str):
-        yield o
+        yield key, o
 
 
 def main():
@@ -553,10 +592,12 @@ def main():
 
     leaks = []
     for f, doc in scrubbed.items():
-        for s in strings(doc):
-            s = OWN_TEXT_RE.sub(" ", s)
+        for key, s in strings(doc):
+            # Skip only a string that is wholly ours; cutting our text out of a longer one could split a real name.
+            if s and not OWN_TEXT_RE.sub("", s).strip("#"):
+                continue
             low = s.lower()
-            if low in TEAM_COLOURS:
+            if low in TEAM_COLOURS and key and (key in TEAM_KEYS or key.endswith("_team")):
                 continue
             if low in exact_secrets:
                 leaks.append((f, s[:3] + "..."))

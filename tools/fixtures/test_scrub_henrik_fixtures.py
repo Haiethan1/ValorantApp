@@ -658,6 +658,31 @@ class ScrubHenrikFixturesTests(unittest.TestCase):
             res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
             self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
 
+    def test_leaks_that_resemble_scrubber_text_or_field_names_are_caught(self):
+        cases = (
+            {"note": "Sentinels TM"},       # real name containing our roster tag
+            {"by": {"johnwick": 1}},        # lowercase name used as a key
+            {"nickname": "Red"},            # colour outside a team field
+            {"clip_id": "99999999-2222-4333-8444-555555555599"},  # cosmetic id outside bloomline
+        )
+        for extra in cases:
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory() as tmp:
+                raw_dir = os.path.join(tmp, "raw")
+                out_dir = os.path.join(tmp, "out")
+                os.makedirs(raw_dir)
+                fixtures = build_v4_fixtures()
+                for i, (name, tag) in enumerate((("Sentinels TM", "AAA1"), ("johnwick", "BBB2"), ("Red", "CCC3"))):
+                    fixtures["matches_v4_premier.json"]["data"][0]["players"].append(
+                        {"puuid": f"11111111-2222-4333-8444-55555555559{i}", "name": name, "tag": tag}
+                    )
+                fixtures["extra.json"] = extra
+                for name, payload in fixtures.items():
+                    with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                        json.dump(payload, f)
+                res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+                self.assertEqual(res.returncode, 1, msg=res.stderr + res.stdout)
+                self.assertFalse(os.path.exists(out_dir))
+
     def test_nested_match_list_without_players_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             raw_dir = os.path.join(tmp, "raw")
