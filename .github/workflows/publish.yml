@@ -22,5 +22,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-      - run: docker build -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+      - run: docker build --build-arg GIT_SHA="$GITHUB_SHA" -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
       - run: docker push --all-tags "$IMAGE"

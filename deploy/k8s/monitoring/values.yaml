@@ -20,6 +20,8 @@ kubeProxy:
 prometheus:
   prometheusSpec:
     retention: 15d
+    # Bound disk use on the 1 TB NAS SSD; 15d projects to ~7 GB so 20GB leaves plenty of headroom.
+    retentionSize: 20GB
     scrapeInterval: 15s
     # Discover PodMonitors, ServiceMonitors, and PrometheusRules across namespaces
     # regardless of Helm release labels.
@@ -37,7 +39,9 @@ prometheus:
     storageSpec:
       volumeClaimTemplate:
         spec:
-          # local-path is k3d/k3s's default local StorageClass.
+          # local-path is k3d/k3s's default local StorageClass. It does not enforce the 5Gi request against
+          # the node disk, and changing volumeClaimTemplate on an existing StatefulSet (or expanding a
+          # local-path PVC) fails helm upgrade, so keep 5Gi and rely on retentionSize above.
           storageClassName: local-path
           accessModes: ["ReadWriteOnce"]
           resources:

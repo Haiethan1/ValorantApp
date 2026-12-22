@@ -420,6 +420,114 @@ namespace ValorantAppTests
             }
         }
 
+        [TestMethod]
+        public async Task PollTick_RecordsLastMatchDbSizeAndRecapDelayMetrics()
+        {
+            global::ValorantApp.ValorantApp.ConfigureMeterAdapter();
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            // Fixture game_length is 676s, so match starts 676 + 45s before clock -> match ends 45s before recap send.
+            DateTime matchTime = clock.GetUtcNow().UtcDateTime.AddSeconds(-676 - 45);
+            var (fixtureJson, matchId, _) = LoadRewrittenFixture(matchTime);
+            var (olderFixture, _, _) = LoadRewrittenFixture(clock.GetUtcNow().UtcDateTime.AddHours(-2));
+            string olderMatchId = "bbbbbbbb-0000-4000-8000-000000000321";
+            string olderJson = olderFixture.Replace(matchId, olderMatchId);
+
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                var (program, _, handler) = CreateProgram(fixtureJson, clock);
+                int touchCallbackCount = 0;
+                program.SetCounterTouchCallback(() => touchCallbackCount++);
+
+                long? lastMatchAfter = null;
+                long? dbSize = null;
+                var recapDelays = new List<double>();
+                using var listener = new MeterListener();
+                listener.InstrumentPublished = (i, l) =>
+                {
+                    if (i.Meter == program.Meter) l.EnableMeasurementEvents(i);
+                };
+                listener.SetMeasurementEventCallback<long>((i, v, _, _) =>
+                {
+                    if (i.Name == "match.last.found.timestamp") lastMatchAfter = v;
+                    if (i.Name == "db.size.bytes") dbSize = v;
+                });
+                listener.SetMeasurementEventCallback<double>((i, v, _, _) =>
+                {
+                    if (i.Name == "match.recap.delay") recapDelays.Add(v);
+                });
+                listener.Start();
+                await ExportAsync();
+
+                listener.RecordObservableInstruments();
+                Assert.IsNull(lastMatchAfter, "No match timestamp should be emitted when the DB has no matches");
+                Assert.IsNotNull(dbSize);
+                Assert.IsTrue(dbSize > 0, "SQLite DB size should be positive");
+
+                await program.RunPollTickAsync();
+                listener.RecordObservableInstruments();
+
+                long expectedEndUnix = clock.GetUtcNow().ToUnixTimeSeconds() - 45;
+                Assert.AreEqual(expectedEndUnix, lastMatchAfter);
+                Assert.AreEqual(1, touchCallbackCount, "Poll tick must re-touch external counters to prevent 1-day expiration");
+                Assert.AreEqual(1, recapDelays.Count);
+                Assert.AreEqual(45.0, recapDelays[0], 0.001);
+
+                // Finding an older match later must never move match.last.found.timestamp backwards.
+                handler.MatchesByPuuid[EthanPuuid] = olderJson;
+                await program.RunPollTickAsync();
+                listener.RecordObservableInstruments();
+                Assert.AreEqual(expectedEndUnix, lastMatchAfter);
+
+                string scrape = await ExportAsync();
+                StringAssert.Contains(scrape, "valorantapp_db_size_bytes ");
+                StringAssert.Contains(scrape, "valorantapp_match_last_found_timestamp ");
+                StringAssert.Contains(scrape, "valorantapp_match_recap_delay_bucket{le=\"60\"}");
+
+                // Restarting a program against the populated DB initializes match.last.found.timestamp to the same value.
+                using var restarted = new BaseValorantProgram(new RecordingNotifier(), Mock.Of<IHttpClientFactory>(), NullLogger<BaseValorantProgram>.Instance, clock);
+                long? restartedLastMatch = null;
+                using var restartedListener = new MeterListener();
+                restartedListener.InstrumentPublished = (i, l) => { if (i.Meter == restarted.Meter && i.Name == "match.last.found.timestamp") l.EnableMeasurementEvents(i); };
+                restartedListener.SetMeasurementEventCallback<long>((_, v, _, _) => restartedLastMatch = v);
+                restartedListener.Start();
+                restartedListener.RecordObservableInstruments();
+                Assert.AreEqual(expectedEndUnix, restartedLastMatch);
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                DevToolsExtension.DeleteMatchEverywhere(olderMatchId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+            }
+        }
+
+        [TestMethod]
+        public void GetDatabaseSizeBytes_IncludesWalAndNeverThrows()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), $"val-dbsize-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(dir);
+            string dbPath = Path.Combine(dir, "test.db");
+            string walPath = dbPath + "-wal";
+
+            try
+            {
+                File.WriteAllBytes(dbPath, new byte[1024]);
+                Assert.AreEqual(1024L, BaseValorantProgram.GetDatabaseSizeBytes($"Data Source={dbPath}"));
+
+                File.WriteAllBytes(walPath, new byte[512]);
+                Assert.AreEqual(1536L, BaseValorantProgram.GetDatabaseSizeBytes($"Data Source={dbPath}"));
+
+                Assert.AreEqual(0L, BaseValorantProgram.GetDatabaseSizeBytes("Data Source=:memory:"));
+                Assert.AreEqual(0L, BaseValorantProgram.GetDatabaseSizeBytes($"Data Source={Path.Combine(dir, "missing.db")}"));
+                Assert.AreEqual(0L, BaseValorantProgram.GetDatabaseSizeBytes("not a valid connection string ===;"));
+            }
+            finally
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+
         #endregion
     }
 }

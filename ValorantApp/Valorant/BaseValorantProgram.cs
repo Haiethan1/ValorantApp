@@ -1,5 +1,6 @@
 ﻿using Discord;
 using Discord.WebSocket;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
@@ -34,8 +35,9 @@ namespace ValorantApp.Valorant
 
         // Scraped at /metrics (#176). No names, PUUIDs or channel IDs in labels.
         internal Meter Meter { get; } = new("ValorantApp");
-        private readonly Histogram<double> _tickDuration;
+        private readonly Histogram<double> _tickDuration, _recapDelay;
         private readonly Counter<long> _matchesFound, _pollFailures, _sendFailures, _outboxSends;
+        private Action? _touchExternalCounters;
 
         [ActivatorUtilitiesConstructor]
         public BaseValorantProgram(IDiscordNotifier notifier, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider = null)
@@ -52,11 +54,13 @@ namespace ValorantApp.Valorant
             Logger = logger;
             _outboxEnabled = outboxEnabled;
             _tickDuration = Meter.CreateHistogram<double>("poll.tick.duration", "s");
+            _recapDelay = Meter.CreateHistogram<double>("match.recap.delay", "s");
             _matchesFound = Meter.CreateCounter<long>("matches.found");
             _pollFailures = Meter.CreateCounter<long>("poll.player.failures");
             _sendFailures = Meter.CreateCounter<long>("discord.send.failures");
             _outboxSends = Meter.CreateCounter<long>("outbox.sends");
-            _outboxDispatcher = new OutboxDispatcher(_notifier, Logger, _timeProvider, _outboxSends);
+            _outboxDispatcher = new OutboxDispatcher(_notifier, Logger, _timeProvider, _outboxSends, recapDelayHistogram: _recapDelay);
+
             // Read on the scrape thread, so it keeps rising while the poller is hung.
             Meter.CreateObservableGauge("poll.seconds.since.last.tick", () =>
             {
@@ -66,6 +70,13 @@ namespace ValorantApp.Valorant
             Meter.CreateObservableGauge("players.tracked", () => Users.Count);
             _dailyLastSuccessUnix = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
             Meter.CreateObservableGauge("daily.report.last.success.timestamp", () => Interlocked.Read(ref _dailyLastSuccessUnix));
+            _lastMatchFoundUnix = MatchesExtension.GetLatestMatchEndUnix() ?? 0;
+            Meter.CreateObservableGauge("match.last.found.timestamp", () =>
+            {
+                long v = Interlocked.Read(ref _lastMatchFoundUnix);
+                return v > 0 ? new[] { new Measurement<long>(v) } : Array.Empty<Measurement<long>>();
+            });
+            Meter.CreateObservableGauge("db.size.bytes", () => GetDatabaseSizeBytes(DbSettings.Sqlite), "bytes");
             if (_outboxEnabled)
             {
                 Meter.CreateObservableGauge("outbox.pending.count", () => GetPendingStatsCached().PendingCount);
@@ -156,7 +167,42 @@ namespace ValorantApp.Valorant
         private long _lastTickFinished;
         // Starts at construction so an alert on its age can't fire before the first run after a restart (#235).
         private long _dailyLastSuccessUnix;
+        private long _lastMatchFoundUnix;
         private readonly ManualResetEventSlim _watchdogStop = new();
+
+        internal static long GetDatabaseSizeBytes(string connectionString)
+        {
+            try
+            {
+                string dataSource = new SqliteConnectionStringBuilder(connectionString).DataSource;
+                if (string.IsNullOrWhiteSpace(dataSource) || dataSource == ":memory:")
+                {
+                    return 0;
+                }
+
+                long total = 0;
+                foreach (string path in new[] { dataSource, dataSource + "-wal" })
+                {
+                    try
+                    {
+                        if (File.Exists(path))
+                        {
+                            total += new FileInfo(path).Length;
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore transient file access issues (e.g., WAL checkpointed mid-check).
+                    }
+                }
+
+                return total;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
 
         #endregion
 
@@ -312,6 +358,30 @@ namespace ValorantApp.Valorant
         /// </summary>
         internal Task RunPollTickAsync() => SendScheduledMessage();
 
+        internal void SetCounterTouchCallback(Action callback) => _touchExternalCounters = callback;
+
+        internal void TouchCounters()
+        {
+            _matchesFound.Add(0);
+            _pollFailures.Add(0);
+            TouchPeriodicCounters();
+        }
+
+        private void TouchPeriodicCounters()
+        {
+            // Zero, so the series exists before the first failure, and stays alive past MetricsExpireAfter (1 day).
+            _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "recap"));
+            _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "daily"));
+            if (_outboxEnabled)
+            {
+                _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "sent"));
+                _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "retry"));
+                _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "dead"));
+            }
+
+            _touchExternalCounters?.Invoke();
+        }
+
         private async Task SendScheduledMessage()
         {
             long started = Stopwatch.GetTimestamp();
@@ -331,9 +401,7 @@ namespace ValorantApp.Valorant
                 _tickDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds);
                 _matchesFound.Add(_tickMatches);
                 _pollFailures.Add(_tickFailed);
-                // Zero, so the series exists before the first failure.
-                _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "recap"));
-                _sendFailures.Add(0, new KeyValuePair<string, object?>("kind", "daily"));
+                TouchPeriodicCounters();
                 // The digest counts ticks by this line (tools/digest/digest.py).
                 Logger.LogInformation($"Poll tick finished in {Stopwatch.GetElapsedTime(started).TotalSeconds:0.0}s: {_tickPolled} players polled, {_tickMatches} new matches, {_tickFailed} failed.{(aborted ? " Aborted." : "")}");
             }
@@ -353,6 +421,23 @@ namespace ValorantApp.Valorant
             List<BaseValorantMatch> found = usersMatchStats.Values.OrderBy(x => x.Matches.Game_Start).ToList();
             List<string> matchIds = found.Select(x => x.Matches.Match_Id).Distinct().ToList();
             _tickMatches = matchIds.Count;
+            long? maxFoundEndUnix = found
+                .Where(m => m.Matches.Game_Start.HasValue)
+                .Select(m => (long?)(m.Matches.Game_Start!.Value + m.Matches.Game_Length))
+                .Max();
+            if (maxFoundEndUnix is long endUnix)
+            {
+                long current;
+                do
+                {
+                    current = Interlocked.Read(ref _lastMatchFoundUnix);
+                    if (endUnix <= current)
+                    {
+                        break;
+                    }
+                }
+                while (Interlocked.CompareExchange(ref _lastMatchFoundUnix, endUnix, current) != current);
+            }
 
             foreach (string matchid in matchIds)
             {
@@ -676,7 +761,7 @@ namespace ValorantApp.Valorant
 
         private void EnqueueMatchRecap(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
         {
-            (string userUpdated, EmbedBuilder embed, string matchId)? built = BuildMatchRecapEmbed(baseValorantMatches);
+            (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? built = BuildMatchRecapEmbed(baseValorantMatches);
             if (built == null)
             {
                 return;
@@ -684,10 +769,12 @@ namespace ValorantApp.Valorant
 
             string playersHash = ComputePlayersHash(baseValorantMatches.Select(m => m.UserInfo.Val_puuid));
             string nowIso = OutboxExtension.FormatUtc(NowUtc);
+            OutboxEmbedPayload payload = OutboxEmbedPayload.FromEmbedBuilder(built.Value.userUpdated, built.Value.embed);
+            payload.MatchEndUnix = built.Value.matchEndUnix;
             Outbox row = new(
                 kind: Outbox.KindMatchRecap,
                 target_channel_id: channelId,
-                payload_json: OutboxEmbedPayload.FromEmbedBuilder(built.Value.userUpdated, built.Value.embed).ToJson(),
+                payload_json: payload.ToJson(),
                 dedupe_key: $"{Outbox.KindMatchRecap}:{built.Value.matchId}:{playersHash}:{channelId}",
                 status: Outbox.StatusPending,
                 attempts: 0,
@@ -698,7 +785,7 @@ namespace ValorantApp.Valorant
             OutboxExtension.InsertRow(row);
         }
 
-        private (string userUpdated, EmbedBuilder embed, string matchId)? BuildMatchRecapEmbed(List<BaseValorantMatch> baseValorantMatches)
+        private (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? BuildMatchRecapEmbed(List<BaseValorantMatch> baseValorantMatches)
         {
             if (baseValorantMatches == null || baseValorantMatches.Count == 0)
             {
@@ -730,7 +817,8 @@ namespace ValorantApp.Valorant
             }
 
             SetUpMatchInfo(embed, setupMatchStats, setupMatches);
-            return (userUpdated, embed, setupMatches.Match_Id);
+            long? matchEndUnix = setupMatches.Game_Start is long gameStart ? gameStart + setupMatches.Game_Length : null;
+            return (userUpdated, embed, setupMatches.Match_Id, matchEndUnix);
         }
 
         /// <summary>
@@ -739,13 +827,18 @@ namespace ValorantApp.Valorant
         /// </summary>
         private async Task SendMatchRecap(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
         {
-            (string userUpdated, EmbedBuilder embed, string matchId)? built = BuildMatchRecapEmbed(baseValorantMatches);
+            (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? built = BuildMatchRecapEmbed(baseValorantMatches);
             if (built == null)
             {
                 return;
             }
 
             await _notifier.SendEmbedAsync(channelId, built.Value.userUpdated, built.Value.embed);
+            if (built.Value.matchEndUnix is long matchEndUnix)
+            {
+                double delaySeconds = (_timeProvider.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(matchEndUnix)).TotalSeconds;
+                _recapDelay.Record(Math.Max(0, delaySeconds));
+            }
 
             bool isSingleUser = baseValorantMatches.Count == 1;
             Logger.LogInformation(isSingleUser
