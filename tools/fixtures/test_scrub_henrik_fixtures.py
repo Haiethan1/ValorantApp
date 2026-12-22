@@ -683,6 +683,130 @@ class ScrubHenrikFixturesTests(unittest.TestCase):
                 self.assertEqual(res.returncode, 1, msg=res.stderr + res.stdout)
                 self.assertFalse(os.path.exists(out_dir))
 
+    def test_bloomline_ids_zeroed_in_output(self):
+        hype = "12345678-1234-4123-8123-1234567890aa"
+        plank = "12345678-1234-4123-8123-1234567890ab"
+        clip = "12345678-1234-4123-8123-1234567890ac"
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_dir = os.path.join(tmp, "raw")
+            out_dir = os.path.join(tmp, "out")
+            os.makedirs(raw_dir)
+            fixtures = build_v4_fixtures()
+            fixtures["matches_v4_premier.json"]["data"][0]["players"][0]["customization"]["bloomline"] = {
+                "hype_id": hype,
+                "plank_background_id": plank,
+                "clip_id": clip,
+                "level": 3,
+            }
+            for name, payload in fixtures.items():
+                with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+            res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+            self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
+            combined = ""
+            for name in fixtures:
+                with open(os.path.join(out_dir, name), encoding="utf-8") as f:
+                    combined += f.read().lower()
+            for original in (hype, plank, clip):
+                self.assertNotIn(original, combined)
+            with open(os.path.join(out_dir, "matches_v4_premier.json"), encoding="utf-8") as f:
+                match = json.load(f)
+            bloom = match["data"][0]["players"][0]["customization"]["bloomline"]
+            self.assertEqual(bloom["hype_id"], "00000000-0000-0000-0000-000000000000")
+            self.assertEqual(bloom["plank_background_id"], "00000000-0000-0000-0000-000000000000")
+            self.assertEqual(bloom["clip_id"], "00000000-0000-0000-0000-000000000000")
+
+    def test_parent_aware_field_keys_catch_killer_in_wrong_or_unknown_parent(self):
+        cases = (
+            ("unknown_parent", {"unknown_parent": {"killer": 1}}),
+            ("wrong_parent", {"players": {"killer": 1}}),
+        )
+        for label, extra in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                raw_dir = os.path.join(tmp, "raw")
+                out_dir = os.path.join(tmp, "out")
+                os.makedirs(raw_dir)
+                fixtures = build_v4_fixtures()
+                fixtures["matches_v4_premier.json"]["data"][0]["players"].append(
+                    {"puuid": "11111111-2222-4333-8444-555555555595", "name": "killer", "tag": "KLR1"}
+                )
+                fixtures["extra.json"] = extra
+                for name, payload in fixtures.items():
+                    with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                        json.dump(payload, f)
+                res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+                self.assertEqual(res.returncode, 1, msg=res.stderr + res.stdout)
+                self.assertIn("extra.json", res.stderr)
+                self.assertFalse(os.path.exists(out_dir))
+
+    def test_stranger_named_player07_caught_by_provenance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_dir = os.path.join(tmp, "raw")
+            out_dir = os.path.join(tmp, "out")
+            os.makedirs(raw_dir)
+            fixtures = build_v4_fixtures()
+            fixtures["matches_v4_premier.json"]["data"][0]["players"].append(
+                {"puuid": "11111111-2222-4333-8444-555555555596", "name": "Player07", "tag": "P7T1"}
+            )
+            fixtures["extra.json"] = {"nickname": "Player07"}
+            for name, payload in fixtures.items():
+                with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+            res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+            self.assertEqual(res.returncode, 1, msg=res.stderr + res.stdout)
+            self.assertIn("extra.json", res.stderr)
+            self.assertFalse(os.path.exists(out_dir))
+
+    def test_stranger_tagged_tm_or_0000_without_stray_copy_passes(self):
+        for tag in ("TM", "0000"):
+            with self.subTest(tag=tag), tempfile.TemporaryDirectory() as tmp:
+                raw_dir = os.path.join(tmp, "raw")
+                out_dir = os.path.join(tmp, "out")
+                os.makedirs(raw_dir)
+                fixtures = build_v4_fixtures()
+                fixtures["matches_v4_premier.json"]["data"][0]["players"].append(
+                    {"puuid": "11111111-2222-4333-8444-555555555597", "name": "OrdinaryName", "tag": tag}
+                )
+                for name, payload in fixtures.items():
+                    with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                        json.dump(payload, f)
+                res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+                self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
+
+    def test_ceremony_team_colour_is_not_a_leak(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_dir = os.path.join(tmp, "raw")
+            out_dir = os.path.join(tmp, "out")
+            os.makedirs(raw_dir)
+            fixtures = build_v4_fixtures()
+            fixtures["matches_v4_premier.json"]["data"][0]["players"].append(
+                {"puuid": "11111111-2222-4333-8444-555555555599", "name": "Red", "tag": "RED1"}
+            )
+            fixtures["extra.json"] = {"rounds": [{"ceremony_team": "Red"}]}
+            for name, payload in fixtures.items():
+                with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+            res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+            self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
+
+    def test_rival_team_colour_caught(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_dir = os.path.join(tmp, "raw")
+            out_dir = os.path.join(tmp, "out")
+            os.makedirs(raw_dir)
+            fixtures = build_v4_fixtures()
+            fixtures["matches_v4_premier.json"]["data"][0]["players"].append(
+                {"puuid": "11111111-2222-4333-8444-555555555598", "name": "Red", "tag": "RED1"}
+            )
+            fixtures["extra.json"] = {"rival_team": "Red"}
+            for name, payload in fixtures.items():
+                with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+            res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+            self.assertEqual(res.returncode, 1, msg=res.stderr + res.stdout)
+            self.assertIn("extra.json", res.stderr)
+            self.assertFalse(os.path.exists(out_dir))
+
     def test_nested_match_list_without_players_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             raw_dir = os.path.join(tmp, "raw")
