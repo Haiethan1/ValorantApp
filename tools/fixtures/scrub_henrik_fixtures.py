@@ -397,6 +397,7 @@ PLAYER_PARENT_KEYS = {
 }
 ASSET_ID_PARENTS = {"map", "agent", "weapon", "armor", "season", "card", "title", "tier"}
 ASSET_FIELD_KEYS = {
+    "hype_id", "plank_background_id", "clip_id",  # customization.bloomline cosmetics
     "season_id", "map_id", "agent_id", "weapon_id", "armor_id", "tier_id",
     "damage_weapon_id", "player_card", "player_title", "card_id", "title_id",
     "card", "title", "preferred_level_border",
@@ -410,6 +411,17 @@ ASSET_MEDIA_KEYS = {
     "triangle_up", "triangle_down", "display_icon", "killfeed_icon", "icon", "image",
 }
 FAKE_ID_RE = re.compile(r"^(aaaaaaaa|bbbbbbbb|cccccccc|dddddddd)-0000-4000-8000-[0-9]{12}$")
+
+
+# Text the scrubber writes itself, and team colours: a stranger's short name or tag can match these.
+OWN_TEXT_RE = re.compile(
+    r"00000000-0000-0000-0000-000000000000"
+    r"|(aaaaaaaa|bbbbbbbb|cccccccc|dddddddd)-0000-4000-8000-[0-9]{12}"
+    r"|(?<![A-Za-z0-9])(PlayerX|TAGX|TeamX|TM|(Player|TAG|Team|TM)[0-9]{2,})(?![A-Za-z0-9])"
+)
+TEAM_COLOURS = {"red", "blue"}
+# HenrikDev never keys a dict by player name, so a plain lowercase key is a field name.
+FIELD_NAME_RE = re.compile(r"[a-z_]+")
 
 
 def is_strict_identity_key(key, parent_key=None):
@@ -472,14 +484,15 @@ def walk_uuids(o, key=None, parent_key=None):
             yield from walk_uuids(v, key, parent_key)
     elif isinstance(o, str):
         for m in UUID_SEARCH_RE.findall(o):
-            if not FAKE_ID_RE.match(m) and not is_allowed_asset_uuid(key, parent_key):
+            if m.strip("0-") and not FAKE_ID_RE.match(m) and not is_allowed_asset_uuid(key, parent_key):
                 yield "val", key, parent_key, m
 
 
 def strings(o):
+    """Every string value, plus dict keys that are not plain field names."""
     if isinstance(o, dict):
         for k, v in o.items():
-            if isinstance(k, str):
+            if isinstance(k, str) and not FIELD_NAME_RE.fullmatch(k):
                 yield k
             yield from strings(v)
     elif isinstance(o, list):
@@ -541,7 +554,10 @@ def main():
     leaks = []
     for f, doc in scrubbed.items():
         for s in strings(doc):
+            s = OWN_TEXT_RE.sub(" ", s)
             low = s.lower()
+            if low in TEAM_COLOURS:
+                continue
             if low in exact_secrets:
                 leaks.append((f, s[:3] + "..."))
                 continue

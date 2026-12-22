@@ -633,6 +633,31 @@ class ScrubHenrikFixturesTests(unittest.TestCase):
                 self.assertEqual(res.returncode, 1, msg=f"expected fail for {leak_note}")
                 self.assertFalse(os.path.exists(out_dir))
 
+    def test_stranger_names_matching_scrubber_output_are_not_leaks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_dir = os.path.join(tmp, "raw")
+            out_dir = os.path.join(tmp, "out")
+            os.makedirs(raw_dir)
+            fixtures = build_v4_fixtures()
+            # "0000" is a segment of every fake id; "Red" is also a team colour.
+            fixtures["matches_v4_premier.json"]["data"][0]["players"].append(
+                {"puuid": "11111111-2222-4333-8444-555555555590", "name": "Red", "tag": "0000", "team_id": "Red"}
+            )
+            # A stranger named like a JSON field, and bloomline cosmetic ids (all-zero when unset).
+            fixtures["matches_v4_premier.json"]["data"][0]["players"].append(
+                {"puuid": "11111111-2222-4333-8444-555555555591", "name": "metadata", "tag": "won",
+                 "customization": {"bloomline": {
+                     "hype_id": "00000000-0000-0000-0000-000000000000",
+                     "plank_background_id": "12345678-1234-4123-8123-1234567890ab",
+                     "clip_id": "12345678-1234-4123-8123-1234567890ac"}}}
+            )
+            fixtures["matches_v4_premier.json"]["data"][0]["teams"][0]["won"] = True
+            for name, payload in fixtures.items():
+                with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+            res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+            self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
+
     def test_nested_match_list_without_players_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             raw_dir = os.path.join(tmp, "raw")
