@@ -195,9 +195,8 @@ attach a debugger if pausing at breakpoints). Never run with `VALORANTAPP_ENV=Pr
    poller re-posts it on the next tick if it is still your latest match and under 3 days old.
 
 ## Not covered yet
-- `/heatmap` and the other heatmap commands (unfinished, owner-only, still inside `DiscordBotSlashCommands`).
-- Slash-command wiring itself (option parsing, embed building in `DiscordBotSlashCommands`): bots can't trigger slash
-  commands, so only the logic behind them is tested (`LinkCommandService`, `MmrCommandService`). Check on the dev bot.
+- `/heatmap` and the other heatmap commands' owner path (unfinished, owner-only, still inside `DiscordBotSlashCommands`); non-owner refusal is covered by `SlashCommandHandlerTests`.
+- Live Discord slash-command execution end-to-end: bots can't trigger slash commands, so handler wiring (option parsing, embed building, gating, defer/follow-up) is tested against mocked `IInteractionContext` in `SlashCommandHandlerTests` and service logic in `LinkCommandServiceTests`/`MmrCommandServiceTests`.
 - Two tracked players in the same match in the replay: `fake_henrik.py` gives each user their own match, so combined
   recaps are only covered in-process (`RoutingE2ETests`, `EmbedSnapshotTests`).
 - Whatever the `[Ignore]`d tests pin (see Commands above).
