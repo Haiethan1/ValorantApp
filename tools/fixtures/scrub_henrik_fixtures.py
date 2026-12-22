@@ -5,10 +5,13 @@ Scrub raw HenrikDev API responses into committable test fixtures.
 Replaces every player identity (puuid, name, tag, "Name#Tag" display names, party ids), match ids and Premier
 roster ids/names with consistent fakes across ALL input files, so cross references (kill feed -> player,
 mmr-history -> match) still line up. Game asset ids (maps, weapons, seasons, cards) are kept: the bot uses them.
+Player-specific bloomline cosmetic ids (hype_id, plank_background_id, clip_id) are zeroed out.
 
 The tracked player (--owner-puuid) becomes "Player01#TAG01" with puuid aaaaaaaa-0000-4000-8000-000000000001.
 
-Ends with a leak scan: if any original identifier survives anywhere in the output, nothing is kept and it exits 1.
+Ends with a leak scan: if any original identifier survives anywhere in the output (as a value, non-field dict key,
+or substring), nothing is kept and it exits 1. Scrubber-written strings are tracked by provenance (Fake) rather
+than regex, dict keys are only exempt for known (parent, key) pairs, and team colours only under explicit team keys.
 
 Usage (raw files must live OUTSIDE the repo):
   python -I tools/fixtures/scrub_henrik_fixtures.py <raw_dir> <out_dir> --owner-puuid <puuid>
@@ -25,6 +28,13 @@ import tempfile
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 UUID_SEARCH_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 NAME_KEYS = {"name", "tag"}  # only replaced inside player / account / roster objects (see collect_*)
+
+
+ZERO_UUID = "00000000-0000-0000-0000-000000000000"
+
+
+class Fake(str):
+    """A string written by the scrubber itself, so the leak scan skips it by provenance."""
 
 
 class Faker:
@@ -47,7 +57,7 @@ class Faker:
     def fake_id(self, kind, real):
         m = self.maps[kind]
         if real not in m:
-            m[real] = f"{self.prefix[kind]}-0000-4000-8000-{self.id_base + len(m) + 1:012d}"
+            m[real] = Fake(f"{self.prefix[kind]}-0000-4000-8000-{self.id_base + len(m) + 1:012d}")
         return m[real]
 
     def add_player(self, puuid, name, tag):
@@ -56,27 +66,29 @@ class Faker:
         low_name = name.lower() if isinstance(name, str) and name else None
         if low_name is not None:
             if low_name not in self.names_ci:
-                self.names_ci[low_name] = f"Player{self.id_base + len(self.names_ci) + 1:02d}"
+                self.names_ci[low_name] = Fake(f"Player{self.id_base + len(self.names_ci) + 1:02d}")
             self.names[name] = self.names_ci[low_name]
         if isinstance(tag, str) and tag:
             low_tag = tag.lower()
             key_ci = (low_name or "", low_tag)
             if key_ci not in self.tags_ci:
-                self.tags_ci[key_ci] = f"TAG{self.id_base + len(self.tags_ci) + 1:02d}"
+                self.tags_ci[key_ci] = Fake(f"TAG{self.id_base + len(self.tags_ci) + 1:02d}")
             self.tags[(name or "", tag)] = self.tags_ci[key_ci]
 
     def add_roster_name(self, name):
         if isinstance(name, str) and name:
             low = name.lower()
             if low not in self.roster_names_ci:
-                self.roster_names_ci[low] = f"Team{self.id_base + len(self.roster_names_ci) + 1:02d}"
+                self.roster_names_ci[low] = Fake(f"Team{self.id_base + len(self.roster_names_ci) + 1:02d}")
             self.roster_names[name] = self.roster_names_ci[low]
 
     def add_roster_tag(self, tag):
         if isinstance(tag, str) and tag:
             low = tag.lower()
             if low not in self.roster_tags_ci:
-                self.roster_tags_ci[low] = "TM" if self.id_base == 0 else f"TM{self.id_base + len(self.roster_tags_ci) + 1:02d}"
+                self.roster_tags_ci[low] = Fake(
+                    "TM" if self.id_base == 0 else f"TM{self.id_base + len(self.roster_tags_ci) + 1:02d}"
+                )
             self.roster_tags[tag] = self.roster_tags_ci[low]
 
     def all_ids(self):
@@ -337,9 +349,9 @@ def scrub(o, faker, id_lookup, display_lookup, parent_key=None):
             if kl in ROSTER_KEYS and isinstance(v, dict):
                 r = dict(v)
                 if isinstance(r.get("name"), str) and r["name"]:
-                    r["name"] = faker.roster_names_ci.get(r["name"].lower(), "TeamX")
+                    r["name"] = faker.roster_names_ci.get(r["name"].lower(), Fake("TeamX"))
                 if isinstance(r.get("tag"), str) and r["tag"]:
-                    default_tm = "TM" if faker.id_base == 0 else f"TM{faker.id_base}"
+                    default_tm = Fake("TM" if faker.id_base == 0 else f"TM{faker.id_base}")
                     r["tag"] = faker.roster_tags_ci.get(r["tag"].lower(), default_tm)
                 out[nk] = {
                     (scrub_value(rk, faker, id_lookup, display_lookup) if isinstance(rk, str) else rk): (
@@ -348,28 +360,30 @@ def scrub(o, faker, id_lookup, display_lookup, parent_key=None):
                     )
                     for rk, rv in r.items()
                 }
+            elif pkl == "bloomline" and kl in ("hype_id", "plank_background_id", "clip_id") and isinstance(v, str) and v:
+                out[nk] = ZERO_UUID
             elif identity and kl in ("name", "game_name") and isinstance(v, str):
-                out[nk] = faker.names_ci.get(v.lower(), "PlayerX") if v else ""
+                out[nk] = faker.names_ci.get(v.lower(), Fake("PlayerX")) if v else ""
             elif identity and kl in ("tag", "tag_line") and isinstance(v, str):
-                out[nk] = faker.tags_ci.get((name_key or "", v.lower()), "TAGX") if v else ""
+                out[nk] = faker.tags_ci.get((name_key or "", v.lower()), Fake("TAGX")) if v else ""
             elif kl == "player_name" and isinstance(v, str):
                 if not v:
                     out[nk] = ""
                 elif "#" in v or v.lower() in display_lookup:
-                    out[nk] = display_lookup.get(v.lower(), "PlayerX#TAGX")
+                    out[nk] = display_lookup.get(v.lower(), Fake("PlayerX#TAGX"))
                 else:
-                    out[nk] = faker.names_ci.get(v.lower(), "PlayerX")
+                    out[nk] = faker.names_ci.get(v.lower(), Fake("PlayerX"))
             elif kl == "riot_id" and isinstance(v, str):
                 if not v:
                     out[nk] = ""
                 elif v.lower() in id_lookup:
                     out[nk] = id_lookup[v.lower()]
                 elif "#" in v or v.lower() in display_lookup:
-                    out[nk] = display_lookup.get(v.lower(), "PlayerX#TAGX")
+                    out[nk] = display_lookup.get(v.lower(), Fake("PlayerX#TAGX"))
                 else:
-                    out[nk] = faker.names_ci.get(v.lower(), "PlayerX")
+                    out[nk] = faker.names_ci.get(v.lower(), Fake("PlayerX"))
             elif (kl == "display_name" or kl.endswith("display_name")) and isinstance(v, str):
-                out[nk] = display_lookup.get(v.lower(), "PlayerX#TAGX") if v else ""
+                out[nk] = display_lookup.get(v.lower(), Fake("PlayerX#TAGX")) if v else ""
             else:
                 out[nk] = scrub(v, faker, id_lookup, display_lookup, k)
         return out
@@ -412,53 +426,119 @@ ASSET_MEDIA_KEYS = {
 FAKE_ID_RE = re.compile(r"^(aaaaaaaa|bbbbbbbb|cccccccc|dddddddd)-0000-4000-8000-[0-9]{12}$")
 
 
-# Text the scrubber writes itself, and team colours: a stranger's short name or tag can match these.
-OWN_TEXT_RE = re.compile(
-    r"00000000-0000-0000-0000-000000000000"
-    r"|(aaaaaaaa|bbbbbbbb|cccccccc|dddddddd)-0000-4000-8000-[0-9]{12}"
-    r"|(?<![A-Za-z0-9])(PlayerX|TAGX|TeamX|TM|(Player|TAG|Team|TM)[0-9]{2,})(?![A-Za-z0-9])"
-)
 TEAM_COLOURS = {"red", "blue"}
-# HenrikDev field names a stranger's name can equal. Listed one by one: any other key is scanned.
-FIELD_NAMES = frozenset("""
-ability_casts account account_level act_rank act_rank_wins act_wins adjusted_deaths adjusted_kills
-afk_penalty afk_rounds agent all_players armor assets assistant_display_name assistant_puuid
-assistant_team assistants assists average behavior bloomline blue bodyshots bomb_defused
-bomb_planted breakdown bust by_season c_cast c_casts card ceremony ceremony_player ceremony_team
-character clip_id cluster coaches code combat competitive_movement count current current_data
-currenttier currenttier_patched currenttierpatched customization damage damage_events damage_made
-damage_received damage_weapon_assets damage_weapon_id damage_weapon_name data date date_raw dealt
-death_impact deaths defuse defuse_events defuse_location defuse_time_in_round defused_by defuses
-delta details display_icon display_name drafted_ability_casts e_cast e_casts economy elo end_rr
-end_tier end_type error errors final_rank final_rank_patched first_blood friendly_fire full
-game_length game_length_in_ms game_start game_start_patched game_version games
-games_needed_for_leaderboard games_needed_for_rating grade grenade has_won headshots health
-highest_rank history hype_id icon id image images incoming is_act_rank_badge_hidden
-is_at_rank_protected_tier is_available is_completed is_leaderboard_anonymized is_placement_match
-kill_events kill_impact kill_time_in_match kill_time_in_round killer killer_display_name
-killer_puuid killer_team killfeed killfeed_icon kills large last_change last_update last_update_raw
-latest_update leaderboard_placement legshots level lifetime_prestige loadout_value location lost map
-match_id match_length matchid matchup_id members message metadata milliseconds minutes
-mmr_change_to_last_game mode mode_id mode_type mvp name new_map_incentive_rr_forgiven
-number_of_games observers old os outgoing overall party_id party_rr_penaltys patched_tier peak
-penalty performance placement plank_background_id plant plant_events plant_location plant_site
-plant_time_in_round planted_by plants platform platforms player player_card player_display_name
-player_locations player_locations_on_defuse player_locations_on_kill player_locations_on_plant
-player_puuid player_stats player_team player_title players preferred_level_border premier
-premier_info premier_roster prestige primary_color puuid q_cast q_casts queue queue_id
-rank_protection_shields rank_protection_status ranked_state ranking_in_tier ranking_schema ratings
-received received_penalty receiver_display_name receiver_puuid receiver_team red refunded_rr region
-remaining result roster round round_time_in_ms rounds rounds_in_spawn rounds_lost rounds_played
-rounds_won rr rr_before_update rr_penalty rr_performance_bonus score season season_id seasonal
-secondary_color secondary_fire_mode seconds session_playtime session_playtime_in_ms short site small
-spent started_at stats status stayed_in_spawn tag team team_id team_number teams tertiary_color tier
-tier_before_update time_in_match_in_ms time_in_round_in_ms title total tournament_id trades
-triangle_down triangle_up type ultimate updated_at utility utility_usage version victim
-victim_death_location victim_display_name victim_puuid victim_team view_radians was_afk
-was_derank_protected was_derank_protection_replenished was_penalized weapon wide winning_team
-winning_team_role wins wins_with_placements won x x_cast x_casts y
-""".split())
-TEAM_KEYS = {"team", "team_id", "winning_team"}
+# HenrikDev field names a stranger's name can equal, scoped by parent key (None = top level).
+def _parse_fields_by_parent(spec):
+    table = {}
+    for line in spec.strip().splitlines():
+        parent, keys = line.split(":", 1)
+        table[None if parent == "None" else parent] = frozenset(keys.split())
+    return table
+
+
+FIELDS_BY_PARENT = _parse_fields_by_parent("""
+None: data errors name status tag
+ability_casts: c_cast c_casts e_cast e_casts grenade q_cast q_casts ultimate x_cast x_casts
+account: name puuid tag
+act_rank: id name
+act_rank_wins: patched_tier tier
+act_wins: id name
+agent: bust full id killfeed name small
+all_players: ability_casts assets behavior character currenttier currenttier_patched damage_made damage_received economy level name party_id platform player_card player_title puuid session_playtime stats tag team
+armor: assets id name
+assets: agent card display_icon killfeed_icon
+assistants: assistant_display_name assistant_puuid assistant_team name puuid tag team
+behavior: afk_rounds friendly_fire rounds_in_spawn
+bloomline: clip_id hype_id level plank_background_id
+blue: ability_casts assets behavior character currenttier currenttier_patched damage_made damage_received economy has_won level name party_id platform player_card player_title puuid roster rounds_lost rounds_won session_playtime stats tag team
+breakdown: adjusted_deaths adjusted_kills assists damage defuses plants trades utility_usage
+card: id large small wide
+ceremony_player: name puuid tag team
+combat: damage death_impact kill_impact trades
+current: elo games_needed_for_leaderboard games_needed_for_rating is_at_rank_protected_tier last_change leaderboard_placement rank_protection_shields rank_protection_status rr tier
+current_data: currenttier currenttierpatched elo games_needed_for_rating images mmr_change_to_last_game old ranking_in_tier
+customization: bloomline card icon image preferred_level_border primary_color secondary_color tertiary_color title
+damage: dealt received
+damage_events: bodyshots damage headshots legshots player receiver_display_name receiver_puuid receiver_team
+damage_weapon_assets: display_icon killfeed_icon
+data: account account_level by_season card coaches current current_data currenttier currenttierpatched date date_raw elo highest_rank history images is_available kills last_update last_update_raw latest_update lifetime_prestige map match_id metadata mmr_change_to_last_game name observers peak platforms players puuid ranked_state ranking_in_tier region rounds season_id seasonal tag teams title updated_at
+defuse: location player player_locations round_time_in_ms
+defuse_events: defuse_location defuse_time_in_round defused_by player_locations_on_defuse
+defuse_location: x y
+defused_by: display_name puuid team
+economy: armor loadout_value remaining spent weapon
+end_tier: id name
+errors: code details message status
+first_blood: name puuid tag team
+friendly_fire: incoming outgoing
+highest_rank: old patched_tier season tier
+history: afk_penalty competitive_movement date elo is_placement_match last_change map match_id match_length new_map_incentive_rr_forgiven queue_id refunded_rr rr rr_before_update rr_penalty rr_performance_bonus season tier tier_before_update was_derank_protected was_derank_protection_replenished
+images: large small triangle_down triangle_up
+kill_events: assistants damage_weapon_assets damage_weapon_id damage_weapon_name kill_time_in_match kill_time_in_round killer_display_name killer_puuid killer_team player_locations_on_kill secondary_fire_mode victim_death_location victim_display_name victim_puuid victim_team
+killer: name puuid tag team
+kills: assistants damage_weapon_assets damage_weapon_id damage_weapon_name kill_time_in_match kill_time_in_round killer killer_display_name killer_puuid killer_team location player_locations player_locations_on_kill round secondary_fire_mode time_in_match_in_ms time_in_round_in_ms victim victim_death_location victim_display_name victim_puuid victim_team weapon
+latest_update: afk_penalty competitive_movement date elo is_placement_match last_change map match_id match_length new_map_incentive_rr_forgiven queue_id refunded_rr rr rr_before_update rr_penalty rr_performance_bonus season tier tier_before_update was_derank_protected was_derank_protection_replenished
+loadout_value: average overall
+location: x y
+map: id name
+metadata: cluster game_length game_length_in_ms game_start game_start_patched game_version is_completed map match_id matchid mode mode_id mvp party_rr_penaltys platform premier premier_info queue region rounds_played season season_id started_at
+mvp: name puuid tag team
+os: name version
+party_rr_penaltys: party_id penalty
+peak: ranking_schema rr season tier
+performance: breakdown ratings score
+plant: location player player_locations round_time_in_ms site
+plant_events: plant_location plant_site plant_time_in_round planted_by player_locations_on_plant
+plant_location: x y
+planted_by: display_name puuid team
+platform: os type
+player: name puuid tag team
+player_locations: location player view_radians
+player_locations_on_defuse: location player_display_name player_puuid player_team view_radians
+player_locations_on_kill: location player_display_name player_puuid player_team view_radians
+player_locations_on_plant: location player_display_name player_puuid player_team view_radians
+player_stats: ability_casts bodyshots damage damage_events economy headshots kill_events kills legshots player_display_name player_puuid player_team score stayed_in_spawn was_afk was_penalized
+players: ability_casts account_level agent all_players behavior blue customization drafted_ability_casts economy name party_id performance platform puuid red session_playtime_in_ms stats tag team_id team_number tier
+premier_info: matchup_id tournament_id
+premier_roster: customization id members name tag
+queue: id mode_type name
+ranked_state: is_act_rank_badge_hidden is_leaderboard_anonymized
+ratings: combat grade utility
+red: ability_casts assets behavior character currenttier currenttier_patched damage_made damage_received economy has_won level name party_id platform player_card player_title puuid roster rounds_lost rounds_won session_playtime stats tag team
+roster: customization id members name tag
+rounds: bomb_defused bomb_planted ceremony ceremony_player ceremony_team defuse defuse_events end_type first_blood id lost plant plant_events player_stats result stats winning_team winning_team_role won
+season: id short
+seasonal: act_rank act_wins end_rr end_tier games games_needed_for_rating leaderboard_placement prestige ranking_schema season wins wins_with_placements
+session_playtime: milliseconds minutes seconds
+spent: average overall
+stats: ability_casts assists bodyshots damage damage_events deaths economy headshots kills legshots player received_penalty score stats stayed_in_spawn was_afk
+teams: blue health mvp placement premier_roster red rounds team_id team_number won
+tier: id name
+tier_before_update: id name
+utility: assists defuses plants utility_usage
+victim: name puuid tag team
+victim_death_location: x y
+weapon: assets id name type
+""")
+SEASON_KEY_RE = re.compile(r"^e\d+a[A-Za-z0-9]+$")
+SEASON_FIELDS = frozenset("act_rank_wins error final_rank final_rank_patched number_of_games old wins".split())
+RANK_PARENT_KEYS = frozenset({"PLATINUM", "DIAMOND", "ASCENDANT", "IMMORTAL"})
+RANK_FIELDS = frozenset("count delta total".split())
+TEAM_KEYS = {
+    "team", "team_id", "winning_team",
+    "player_team", "killer_team", "victim_team", "assistant_team", "receiver_team",
+}
+
+
+def is_known_field(parent, key):
+    if parent in FIELDS_BY_PARENT:
+        return key in FIELDS_BY_PARENT[parent]
+    if isinstance(parent, str):
+        if parent in RANK_PARENT_KEYS:
+            return key in RANK_FIELDS
+        if SEASON_KEY_RE.match(parent):
+            return key in SEASON_FIELDS
+    return False
 
 
 def is_strict_identity_key(key, parent_key=None):
@@ -486,8 +566,6 @@ def is_allowed_asset_uuid(key, parent_key=None):
         return False
     kl = key.lower()
     pkl = parent_key.lower() if parent_key else None
-    if pkl == "bloomline" and kl in ("hype_id", "plank_background_id", "clip_id"):
-        return True
     if kl in ASSET_FIELD_KEYS:
         return True
     if kl == "id" and pkl in ASSET_ID_PARENTS:
@@ -528,10 +606,10 @@ def walk_uuids(o, key=None, parent_key=None):
 
 
 def strings(o, key=None):
-    """(key it sits under, string) for every value, plus (None, k) for dict keys that are not known field names."""
+    """(parent key, string) for every value, plus (None, k) for dict keys that are not known (parent, key) pairs."""
     if isinstance(o, dict):
         for k, v in o.items():
-            if isinstance(k, str) and k not in FIELD_NAMES:
+            if isinstance(k, str) and not is_known_field(key, k):
                 yield None, k
             yield from strings(v, k)
     elif isinstance(o, list):
@@ -572,7 +650,7 @@ def main():
     display_lookup = {}
     for (name, tag), fake_tag in faker.tags.items():
         if name and tag:
-            display_lookup[f"{name}#{tag}".lower()] = f"{faker.names[name]}#{fake_tag}"
+            display_lookup[f"{name}#{tag}".lower()] = Fake(f"{faker.names[name]}#{fake_tag}")
 
     scrubbed = {f: scrub(doc, faker, id_lookup, display_lookup) for f, doc in docs.items()}
 
@@ -593,11 +671,10 @@ def main():
     leaks = []
     for f, doc in scrubbed.items():
         for key, s in strings(doc):
-            # Skip only a string that is wholly ours; cutting our text out of a longer one could split a real name.
-            if s and not OWN_TEXT_RE.sub("", s).strip("#"):
+            if isinstance(s, Fake) or s == ZERO_UUID:
                 continue
             low = s.lower()
-            if low in TEAM_COLOURS and key and (key in TEAM_KEYS or key.endswith("_team")):
+            if low in TEAM_COLOURS and key in TEAM_KEYS:
                 continue
             if low in exact_secrets:
                 leaks.append((f, s[:3] + "..."))
