@@ -153,18 +153,17 @@ namespace ValorantAppTests
             HttpMessageHandler? handler,
             RecordingNotifier notifier,
             TimeProvider? timeProvider,
-            out Mock<IHttpClientFactory> factoryMock)
+            out IHenrikApi henrikApi)
         {
             var httpClient = new HttpClient(handler ?? new StubHttpMessageHandler())
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
-            factoryMock = new Mock<IHttpClientFactory>();
-            factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+            henrikApi = new HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
             return new BaseValorantProgram(
                 notifier,
-                factoryMock.Object,
+                henrikApi,
                 NullLogger<BaseValorantProgram>.Instance,
                 timeProvider,
                 outboxEnabled: false);
@@ -214,14 +213,14 @@ namespace ValorantAppTests
             bool isComponent = false)
         {
             var notifier = new RecordingNotifier();
-            var program = CreateProgram(handler, notifier, timeProvider, out var factoryMock);
+            var program = CreateProgram(handler, notifier, timeProvider, out var henrikApi);
 
             var services = new ServiceCollection();
             services.AddSingleton(program);
             services.AddSingleton<ILogger<BaseValorantProgram>>(NullLogger<BaseValorantProgram>.Instance);
             var serviceProvider = services.BuildServiceProvider();
 
-            var linkService = new LinkCommandService(program, factoryMock.Object, serviceProvider, NullLogger<LinkCommandService>.Instance);
+            var linkService = new LinkCommandService(program, henrikApi, serviceProvider, NullLogger<LinkCommandService>.Instance);
             var mmrService = new MmrCommandService(program, NullLogger<MmrCommandService>.Instance);
             var socketClient = new DiscordSocketClient();
             var module = new DiscordBotSlashCommands(socketClient, serviceProvider, NullLogger<global::ValorantApp.ValorantApp>.Instance, linkService, mmrService);
@@ -848,13 +847,13 @@ namespace ValorantAppTests
             var interactionService = new InteractionService(socketClient);
 
             var notifier = new RecordingNotifier();
-            var program = CreateProgram(null, notifier, null, out var factoryMock);
+            var program = CreateProgram(null, notifier, null, out var henrikApi);
             var services = new ServiceCollection();
             services.AddSingleton(socketClient);
             services.AddSingleton(program);
             services.AddSingleton<ILogger<global::ValorantApp.ValorantApp>>(NullLogger<global::ValorantApp.ValorantApp>.Instance);
             services.AddSingleton<ILogger<BaseValorantProgram>>(NullLogger<BaseValorantProgram>.Instance);
-            services.AddSingleton(new LinkCommandService(program, factoryMock.Object, services.BuildServiceProvider(), NullLogger<LinkCommandService>.Instance));
+            services.AddSingleton(new LinkCommandService(program, henrikApi, services.BuildServiceProvider(), NullLogger<LinkCommandService>.Instance));
             services.AddSingleton(new MmrCommandService(program, NullLogger<MmrCommandService>.Instance));
             var serviceProvider = services.BuildServiceProvider();
 
