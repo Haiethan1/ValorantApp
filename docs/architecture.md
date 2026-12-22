@@ -3,7 +3,7 @@
 ## Components
 ```
             ┌───────────────── NAS, Docker (prod) ──────────────────┐
- Discord ◄──┤ ValorantApp (.NET 8, linux-x64)                       │
+ Discord ◄──┤ ValorantApp (.NET 10, linux-x64)                       │
  gateway    │   ├─ Discord.Net client + slash commands              │
             │   ├─ BaseValorantProgram: 30s poll timer, daily timer │──► HenrikDev API
             │   ├─ SQLite myDatabase.db                             │    api.henrikdev.xyz/valorant/

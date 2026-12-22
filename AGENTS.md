@@ -4,7 +4,7 @@ Instructions for AI coding agents (Claude Code, Antigravity/Gemini, etc.). `CLAU
 Read the linked docs before non-trivial changes. They hold the context that isn't obvious from the code.
 
 ## What this is
-A 24/7 .NET 8 console app that polls the HenrikDev Valorant API for tracked players, stores match
+A 24/7 .NET 10 console app that polls the HenrikDev Valorant API for tracked players, stores match
 stats, and posts match recaps and daily reports to Discord channels. It's a personal project for a
 small friend group (~30 tracked players). It runs in **production in Docker on a home NAS** and is live,
 so treat prod data and deploys with care.
@@ -97,14 +97,12 @@ These keep autonomous work honest. A passing check only means the outputs matche
 ## Release runs
 When the owner names a release scope (an ordered list of issues, tracked on the roadmap issue #179), work through it without waiting for them.
 - **Per issue:** branch `VAL-<n>` from `develop` (never from an unmerged branch, stacked PRs break the `linked-issue` check), implement, run
-  `python -I tools/agent/verify.py`, open the PR, then follow the user skill `ship-pr` (two reviews, fixes, re-review).
-  Merge only what the "Who merges" rules below allow. Then start the next issue.
+  `python -I tools/agent/verify.py`, open the PR, review it per [REVIEW.md](REVIEW.md) (the owner's `ship-issue` skill runs the loop).
+  Merge only what the "Who merges" rules below allow.
 - **Blocked on the owner** (owner-merge files, a decision, a secret, an upload, QA only they can do): label the PR `needs-owner`, add a
   "Needs the owner" section saying exactly what is needed, and **keep working on the next issue**. Never use `--admin` or change rules to get past it.
   If the next issue depends on the blocked one, say so on the PR and pick an independent issue instead.
-- **Status:** keep one running comment on #179 (done / in review / needs-owner with PR links / next), and the handoff note in memory current.
-- **Stop only when** the whole scope is done, Claude or Antigravity quota runs out (then ask before moving work between them), or nothing left is unblocked.
-  End with the summary: merged, waiting on the owner (with the exact asks), and the list the owner should QA before releasing.
+- **Status:** keep one running comment on #179 (done / in review / needs-owner with PR links / next).
 - **Releases stay the owner's:** never merge the `develop` to `main` PR; the owner does a final QA pass first. Only the user-triggered `deploy-nas` skill opens it (never on your own).
 
 ## Conventions
@@ -115,7 +113,7 @@ When the owner names a release scope (an ordered list of issues, tracked on the 
 - **Releases are batched, not one per issue.** Merged issues accumulate on `develop`; the owner asks for a release when a useful batch
   is there. Cut one early only for a prod bug or a change with a deploy step the owner wants soon. Agents open the
   `develop` → `main` PR only when the owner runs `/deploy-nas`, and never merge it.
-- **Who merges** (flow: user skill `ship-pr`; rubric: [REVIEW.md](REVIEW.md)). **Only the owner merges into `main`**, after manual QA:
+- **Who merges** (rubric: [REVIEW.md](REVIEW.md)). **Only the owner merges into `main`**, after manual QA:
   a merge there publishes the image prod pulls.
   - Claude may merge into `develop` (merge commit) any PR where **all** of these hold, whatever files or kind of change:
     - every CI job on the PR finished green (`build-and-test`, `linked-issue`, `docker`, `digest-tools`, `test-guard`, `replay`);

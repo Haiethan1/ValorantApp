@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
 using System.Collections.Generic;
@@ -63,6 +64,58 @@ namespace ValorantAppTests
             {
                 DevToolsExtension.DeleteMatchEverywhere(matchId1);
                 DevToolsExtension.DeleteMatchEverywhere(matchId2);
+            }
+        }
+
+        [TestMethod]
+        public void SqliteDateTime_StoredFormatAndRoundTrip_MatchesPre10Format()
+        {
+            const string matchId = "match-sqlite-datetime-format";
+            const string puuid = "puuid-sqlite-datetime-format";
+            var utcStart = new DateTime(2026, 1, 15, 11, 30, 5, DateTimeKind.Utc);
+            var easternStart = new DateTime(2026, 1, 15, 6, 30, 5, DateTimeKind.Unspecified);
+
+            var match = new Matches(matchId, "Bind", "Competitive", "competitive", 1800u, 1768476605L, utcStart, 20, 13, 7, 15, 15, true, "season-1");
+            var stats = new MatchStats(matchId, puuid, "Bind", "Competitive", 20, "Jett", 20, 1, 0, 0, 0, 20, 0, 10, 0, 5, 50.0, 25.0, 4000, 3000, 1, 2, 3, 1, 0, 0, 1800u, easternStart, true, 15, "Blue", 15);
+
+            try
+            {
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+
+                using var connection = new SqliteConnection(DbSettings.Sqlite);
+                connection.Open();
+
+                using (var cmd = new SqliteCommand("SELECT game_start_patched_utc, typeof(game_start_patched_utc) FROM Matches WHERE match_id = @id;", connection))
+                {
+                    cmd.Parameters.AddWithValue("@id", matchId);
+                    using var reader = cmd.ExecuteReader();
+                    Assert.IsTrue(reader.Read());
+                    Assert.AreEqual("2026-01-15 11:30:05", reader.GetString(0));
+                    Assert.AreEqual("text", reader.GetString(1));
+                }
+
+                using (var cmd = new SqliteCommand("SELECT game_start_patched, typeof(game_start_patched) FROM MatchStats WHERE match_id = @id AND val_puuid = @puuid;", connection))
+                {
+                    cmd.Parameters.AddWithValue("@id", matchId);
+                    cmd.Parameters.AddWithValue("@puuid", puuid);
+                    using var reader = cmd.ExecuteReader();
+                    Assert.IsTrue(reader.Read());
+                    Assert.AreEqual("2026-01-15 06:30:05", reader.GetString(0));
+                    Assert.AreEqual("text", reader.GetString(1));
+                }
+
+                Matches? roundTrippedMatch = MatchesExtension.GetRow(matchId);
+                Assert.IsNotNull(roundTrippedMatch);
+                Assert.AreEqual(new DateTime(2026, 1, 15, 11, 30, 5, DateTimeKind.Unspecified), roundTrippedMatch.Game_Start_Patched_UTC);
+
+                MatchStats? roundTrippedStats = MatchStatsExtension.GetRow(matchId, puuid);
+                Assert.IsNotNull(roundTrippedStats);
+                Assert.AreEqual(easternStart, roundTrippedStats.Game_Start_Patched);
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
             }
         }
     }
