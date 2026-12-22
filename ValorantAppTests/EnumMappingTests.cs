@@ -82,7 +82,7 @@ namespace ValorantAppTests
         [TestMethod]
         public void ModeFromString_NullInput_ThrowsNullReferenceException()
         {
-            Assert.ThrowsException<NullReferenceException>(() => ModesExtension.ModeFromString(null!));
+            Assert.ThrowsExactly<NullReferenceException>(() => ModesExtension.ModeFromString(null!));
         }
 
         [DataTestMethod]
@@ -111,7 +111,7 @@ namespace ValorantAppTests
         [TestMethod]
         public void TeamFromString_NullInput_ThrowsNullReferenceException()
         {
-            Assert.ThrowsException<NullReferenceException>(() => TeamExtension.TeamFromString(null!));
+            Assert.ThrowsExactly<NullReferenceException>(() => TeamExtension.TeamFromString(null!));
         }
 
         [DataTestMethod]
