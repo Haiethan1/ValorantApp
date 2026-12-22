@@ -608,6 +608,199 @@ data:
             },
             "overrides": []
           }
+        },
+        {
+          "id": 19,
+          "type": "gauge",
+          "title": "HenrikDev rate-limit headroom",
+          "description": "Remaining HenrikDev API quota as a fraction of the window limit (from x-ratelimit-remaining / x-ratelimit-limit).",
+          "gridPos": {
+            "x": 0,
+            "y": 60,
+            "w": 6,
+            "h": 6
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max(valorantapp_http_ratelimit_remaining) / max(valorantapp_http_ratelimit_limit)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "min": 0,
+              "max": 1,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 0.2
+                  },
+                  {
+                    "color": "green",
+                    "value": 0.4
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 20,
+          "type": "timeseries",
+          "title": "HenrikDev errors by endpoint and kind",
+          "description": "Whole-number error totals over the selected range, broken down by HTTP status, timeout, or network failure.",
+          "gridPos": {
+            "x": 6,
+            "y": 60,
+            "w": 18,
+            "h": 6
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "round(sum by (endpoint, kind) (increase(valorantapp_http_errors[$__range])))",
+              "legendFormat": "{{endpoint}} {{kind}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 21,
+          "type": "timeseries",
+          "title": "HenrikDev data downloaded (total, decompressed)",
+          "description": "Total decompressed HTTP response bytes (headers + body) by endpoint over the selected range.",
+          "gridPos": {
+            "x": 0,
+            "y": 66,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "round(sum by (endpoint) (increase(valorantapp_http_response_bytes_sum[$__range])))",
+              "legendFormat": "{{endpoint}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "decimals": 0
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 22,
+          "type": "timeseries",
+          "title": "HenrikDev data downloaded per request (decompressed)",
+          "description": "Average decompressed HTTP response bytes (headers + body) per request by endpoint.",
+          "gridPos": {
+            "x": 12,
+            "y": 66,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "round(sum by (endpoint) (rate(valorantapp_http_response_bytes_sum[5m])) / sum by (endpoint) (rate(valorantapp_http_response_bytes_count[5m])))",
+              "legendFormat": "{{endpoint}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "decimals": 0
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 23,
+          "type": "timeseries",
+          "title": "HenrikDev latency p50 by endpoint",
+          "gridPos": {
+            "x": 0,
+            "y": 74,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.50, sum by (le, endpoint) (rate(valorantapp_http_request_duration_bucket[5m])))",
+              "legendFormat": "{{endpoint}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 24,
+          "type": "timeseries",
+          "title": "HenrikDev latency p99 by endpoint",
+          "gridPos": {
+            "x": 12,
+            "y": 74,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.99, sum by (le, endpoint) (rate(valorantapp_http_request_duration_bucket[5m])))",
+              "legendFormat": "{{endpoint}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
         }
       ]
     }
