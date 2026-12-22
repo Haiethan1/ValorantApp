@@ -526,7 +526,7 @@ RANK_PARENT_KEYS = frozenset({"PLATINUM", "DIAMOND", "ASCENDANT", "IMMORTAL"})
 RANK_FIELDS = frozenset("count delta total".split())
 TEAM_KEYS = {
     "team", "team_id", "winning_team",
-    "player_team", "killer_team", "victim_team", "assistant_team", "receiver_team",
+    "player_team", "killer_team", "victim_team", "assistant_team", "receiver_team", "ceremony_team",
 }
 
 

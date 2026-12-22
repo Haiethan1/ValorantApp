@@ -773,6 +773,22 @@ class ScrubHenrikFixturesTests(unittest.TestCase):
                 res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
                 self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
 
+    def test_ceremony_team_colour_is_not_a_leak(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_dir = os.path.join(tmp, "raw")
+            out_dir = os.path.join(tmp, "out")
+            os.makedirs(raw_dir)
+            fixtures = build_v4_fixtures()
+            fixtures["matches_v4_premier.json"]["data"][0]["players"].append(
+                {"puuid": "11111111-2222-4333-8444-555555555599", "name": "Red", "tag": "RED1"}
+            )
+            fixtures["extra.json"] = {"rounds": [{"ceremony_team": "Red"}]}
+            for name, payload in fixtures.items():
+                with open(os.path.join(raw_dir, name), "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+            res = run_scrubber(raw_dir, out_dir, OWNER_PUUID)
+            self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
+
     def test_rival_team_colour_caught(self):
         with tempfile.TemporaryDirectory() as tmp:
             raw_dir = os.path.join(tmp, "raw")
