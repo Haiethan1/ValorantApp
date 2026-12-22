@@ -172,7 +172,7 @@ namespace ValorantAppTests
 
                 // HTTP endpoints requested
                 Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains($"v3/by-puuid/matches/na/{EthanPuuid}")), "Expected matches endpoint request");
-                Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains($"v1/by-puuid/mmr-history/na/{EthanPuuid}")), "Expected mmr-history endpoint request");
+                Assert.IsFalse(handler.RequestedUrls.Any(u => u.Contains("mmr-history")), "Non-competitive matches have no RR, so mmr-history is not fetched (#111)");
             }
             finally
             {
@@ -253,7 +253,7 @@ namespace ValorantAppTests
                         // The first attempt fails, whichever channel it is for.
                         if (calls++ == 0) throw new InvalidOperationException("send failed");
                         sentTo.Add(channelId);
-                        return Task.CompletedTask;
+                        return Task.FromResult<ulong?>(1UL);
                     });
                 var logger = new ListLogger<BaseValorantProgram>();
                 var (program, _, _) = CreateProgram(fixtureJson, logger: logger, sendThrough: flaky.Object);

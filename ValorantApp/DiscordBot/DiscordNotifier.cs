@@ -19,9 +19,14 @@ namespace ValorantApp.DiscordBot
 
         public int GuildCount => _client.Guilds.Count;
 
-        public Task SendEmbedAsync(ulong channelId, string? text, EmbedBuilder embed)
+        public Task<ulong?> SendEmbedAsync(ulong channelId, string? text, EmbedBuilder embed)
         {
             return _client.CheckChannelAndSendMessageAsync(channelId, text, embed, _logger);
+        }
+
+        public Task<bool> EditEmbedAsync(ulong channelId, ulong messageId, EmbedBuilder embed)
+        {
+            return _client.CheckChannelAndEditEmbedAsync(channelId, messageId, embed, _logger);
         }
 
         public Task SetStatusAsync(string text)

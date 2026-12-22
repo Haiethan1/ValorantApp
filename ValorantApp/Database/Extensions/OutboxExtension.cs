@@ -25,9 +25,43 @@ namespace ValorantApp.Database.Extensions
                     next_attempt_at   TEXT NOT NULL,
                     last_error        TEXT,
                     created_at        TEXT NOT NULL,
-                    sent_at           TEXT
+                    sent_at           TEXT,
+                    message_id        INTEGER
                 );
                 CREATE INDEX IF NOT EXISTS ix_outbox_due ON outbox (status, next_attempt_at);";
+        }
+
+        /// <summary>
+        /// Idempotently adds columns introduced after the initial outbox schema so older SQLite databases upgrade on startup.
+        /// </summary>
+        public static void EnsureColumns(SqliteConnection connection)
+        {
+            HashSet<string> existing = new(StringComparer.OrdinalIgnoreCase);
+            using (SqliteCommand pragma = new("PRAGMA table_info(outbox);", connection))
+            using (SqliteDataReader reader = pragma.ExecuteReader())
+            {
+                int nameOrdinal = reader.GetOrdinal("name");
+                while (reader.Read())
+                {
+                    existing.Add(reader.GetString(nameOrdinal));
+                }
+            }
+
+            (string Name, string Definition)[] columns =
+            [
+                ("message_id", "INTEGER"),
+            ];
+
+            foreach ((string name, string definition) in columns)
+            {
+                if (existing.Contains(name))
+                {
+                    continue;
+                }
+
+                using SqliteCommand alter = new($"ALTER TABLE outbox ADD COLUMN {name} {definition};", connection);
+                alter.ExecuteNonQuery();
+            }
         }
 
         public static string FormatUtc(DateTime utc) => utc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
@@ -57,11 +91,50 @@ namespace ValorantApp.Database.Extensions
             return inserted;
         }
 
+        public static List<(Outbox Row, Exception Error)> InsertRecaps(IReadOnlyList<Outbox> recaps, Outbox? rrUpdate)
+        {
+            int inserted = 0;
+            List<(Outbox Row, Exception Error)> failures = new();
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+            using SqliteTransaction transaction = connection.BeginTransaction();
+
+            void TryInsert(Outbox row)
+            {
+                try
+                {
+                    if (InsertRow(connection, transaction, row))
+                    {
+                        inserted++;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // SQLite RAISE(ABORT) only aborts the failing statement, keeping earlier inserts intact.
+                    failures.Add((row, ex));
+                }
+            }
+
+            foreach (Outbox recap in recaps)
+            {
+                TryInsert(recap);
+            }
+
+            if (rrUpdate != null)
+            {
+                TryInsert(rrUpdate);
+            }
+
+            transaction.Commit();
+            if (inserted > 0) Interlocked.Increment(ref _mutationVersion);
+            return failures;
+        }
+
         private static bool InsertRow(SqliteConnection connection, SqliteTransaction? transaction, Outbox row)
         {
             const string sql =
-                @"INSERT INTO outbox (kind, target_channel_id, payload_json, dedupe_key, status, attempts, next_attempt_at, last_error, created_at, sent_at)
-                VALUES (@kind, @target_channel_id, @payload_json, @dedupe_key, @status, @attempts, @next_attempt_at, @last_error, @created_at, @sent_at)
+                @"INSERT INTO outbox (kind, target_channel_id, payload_json, dedupe_key, status, attempts, next_attempt_at, last_error, created_at, sent_at, message_id)
+                VALUES (@kind, @target_channel_id, @payload_json, @dedupe_key, @status, @attempts, @next_attempt_at, @last_error, @created_at, @sent_at, @message_id)
                 ON CONFLICT(dedupe_key) DO NOTHING;";
 
             using SqliteCommand command = new(sql, connection, transaction);
@@ -75,6 +148,7 @@ namespace ValorantApp.Database.Extensions
             command.Parameters.AddWithValue("@last_error", (object?)row.Last_error ?? DBNull.Value);
             command.Parameters.AddWithValue("@created_at", row.Created_at);
             command.Parameters.AddWithValue("@sent_at", (object?)row.Sent_at ?? DBNull.Value);
+            command.Parameters.AddWithValue("@message_id", row.Message_id.HasValue ? (object)(long)row.Message_id.Value : DBNull.Value);
 
             bool inserted = command.ExecuteNonQuery() > 0;
             if (inserted && transaction == null) Interlocked.Increment(ref _mutationVersion);
@@ -83,9 +157,9 @@ namespace ValorantApp.Database.Extensions
 
         /// <summary>
         /// Claims the oldest due pending row, or reclaims a row stuck in 'sending' past its lease timeout.
-        /// Any expired 'sending' row that already reached <paramref name="maxAttempts"/> is marked 'dead'.
+        /// Any expired 'sending' row that already reached its attempt limit is marked 'dead'.
         /// </summary>
-        public static Outbox? ClaimNextDueRow(DateTime nowUtc, TimeSpan leaseTimeout, int maxAttempts)
+        public static Outbox? ClaimNextDueRow(DateTime nowUtc, TimeSpan leaseTimeout, int maxAttempts, int rrUpdateMaxAttempts = 40)
         {
             string nowIso = FormatUtc(nowUtc);
             string leaseUntilIso = FormatUtc(nowUtc.Add(leaseTimeout));
@@ -100,12 +174,14 @@ namespace ValorantApp.Database.Extensions
                     last_error = COALESCE(last_error, 'Exceeded max attempts while sending')
                 WHERE status = @sending
                   AND next_attempt_at <= @now
-                  AND attempts >= @maxAttempts;";
+                  AND attempts >= CASE WHEN kind = @rrUpdate THEN @rrUpdateMaxAttempts ELSE @maxAttempts END;";
             using (SqliteCommand expireCmd = new(expireOverLimitSql, connection, transaction))
             {
                 expireCmd.Parameters.AddWithValue("@dead", Outbox.StatusDead);
                 expireCmd.Parameters.AddWithValue("@sending", Outbox.StatusSending);
                 expireCmd.Parameters.AddWithValue("@now", nowIso);
+                expireCmd.Parameters.AddWithValue("@rrUpdate", Outbox.KindRrUpdate);
+                expireCmd.Parameters.AddWithValue("@rrUpdateMaxAttempts", rrUpdateMaxAttempts);
                 expireCmd.Parameters.AddWithValue("@maxAttempts", maxAttempts);
                 expireCmd.ExecuteNonQuery();
             }
@@ -119,17 +195,19 @@ namespace ValorantApp.Database.Extensions
                     SELECT id FROM outbox
                     WHERE ((status = @pending AND next_attempt_at <= @now)
                         OR (status = @sending AND next_attempt_at <= @now))
-                      AND attempts < @maxAttempts
-                    ORDER BY next_attempt_at ASC, id ASC
+                      AND attempts < CASE WHEN kind = @rrUpdate THEN @rrUpdateMaxAttempts ELSE @maxAttempts END
+                    ORDER BY (kind = @rrUpdate) ASC, next_attempt_at ASC, id ASC
                     LIMIT 1
                 )
-                RETURNING id, kind, target_channel_id, payload_json, dedupe_key, status, attempts, next_attempt_at, last_error, created_at, sent_at;";
+                RETURNING id, kind, target_channel_id, payload_json, dedupe_key, status, attempts, next_attempt_at, last_error, created_at, sent_at, message_id;";
 
             using SqliteCommand claimCmd = new(claimSql, connection, transaction);
             claimCmd.Parameters.AddWithValue("@sending", Outbox.StatusSending);
             claimCmd.Parameters.AddWithValue("@pending", Outbox.StatusPending);
             claimCmd.Parameters.AddWithValue("@leaseUntil", leaseUntilIso);
             claimCmd.Parameters.AddWithValue("@now", nowIso);
+            claimCmd.Parameters.AddWithValue("@rrUpdate", Outbox.KindRrUpdate);
+            claimCmd.Parameters.AddWithValue("@rrUpdateMaxAttempts", rrUpdateMaxAttempts);
             claimCmd.Parameters.AddWithValue("@maxAttempts", maxAttempts);
 
             Outbox? claimed = null;
@@ -146,7 +224,7 @@ namespace ValorantApp.Database.Extensions
             return claimed;
         }
 
-        public static bool MarkSent(long id, int attempts, DateTime sentAtUtc)
+        public static bool MarkSent(long id, int attempts, DateTime sentAtUtc, ulong? messageId = null)
         {
             using SqliteConnection connection = new(connectionString);
             connection.Open();
@@ -155,6 +233,7 @@ namespace ValorantApp.Database.Extensions
                 @"UPDATE outbox
                 SET status = @sent,
                     sent_at = @sentAt,
+                    message_id = @messageId,
                     last_error = NULL
                 WHERE id = @id
                   AND status = @sending
@@ -164,8 +243,27 @@ namespace ValorantApp.Database.Extensions
             command.Parameters.AddWithValue("@sent", Outbox.StatusSent);
             command.Parameters.AddWithValue("@sending", Outbox.StatusSending);
             command.Parameters.AddWithValue("@sentAt", FormatUtc(sentAtUtc));
+            command.Parameters.AddWithValue("@messageId", messageId.HasValue ? (object)(long)messageId.Value : DBNull.Value);
             command.Parameters.AddWithValue("@id", id);
             command.Parameters.AddWithValue("@attempts", attempts);
+            bool updated = command.ExecuteNonQuery() > 0;
+            if (updated) Interlocked.Increment(ref _mutationVersion);
+            return updated;
+        }
+
+        public static bool UpdatePayload(long id, string payloadJson)
+        {
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+
+            const string sql =
+                @"UPDATE outbox
+                SET payload_json = @payloadJson
+                WHERE id = @id;";
+
+            using SqliteCommand command = new(sql, connection);
+            command.Parameters.AddWithValue("@payloadJson", payloadJson);
+            command.Parameters.AddWithValue("@id", id);
             bool updated = command.ExecuteNonQuery() > 0;
             if (updated) Interlocked.Increment(ref _mutationVersion);
             return updated;
@@ -229,10 +327,12 @@ namespace ValorantApp.Database.Extensions
             const string sql =
                 @"SELECT COUNT(*), MIN(created_at)
                 FROM outbox
-                WHERE status = @pending;";
+                WHERE status = @pending
+                  AND kind <> @rrUpdate;";
 
             using SqliteCommand command = new(sql, connection);
             command.Parameters.AddWithValue("@pending", Outbox.StatusPending);
+            command.Parameters.AddWithValue("@rrUpdate", Outbox.KindRrUpdate);
 
             using SqliteDataReader reader = command.ExecuteReader();
             if (!reader.Read())

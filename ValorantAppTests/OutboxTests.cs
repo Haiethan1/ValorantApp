@@ -1,12 +1,15 @@
 using Discord;
 using Discord.Net;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
+using System.IO;
 using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
@@ -29,16 +32,24 @@ namespace ValorantAppTests
         private sealed class ScriptedNotifier : IDiscordNotifier
         {
             private readonly Func<ulong, Task> _onSend;
+            private readonly Func<ulong, ulong?>? _messageIdFor;
             public List<(ulong ChannelId, string? Text, Embed Embed)> Sent { get; } = new();
             public int GuildCount => 1;
 
-            public ScriptedNotifier(Func<ulong, Task> onSend) => _onSend = onSend;
+            public ScriptedNotifier(Func<ulong, Task> onSend, Func<ulong, ulong?>? messageIdFor = null)
+            {
+                _onSend = onSend;
+                _messageIdFor = messageIdFor;
+            }
 
-            public async Task SendEmbedAsync(ulong channelId, string? text, EmbedBuilder embed)
+            public async Task<ulong?> SendEmbedAsync(ulong channelId, string? text, EmbedBuilder embed)
             {
                 await _onSend(channelId);
                 Sent.Add((channelId, text, embed.Build()));
+                return _messageIdFor != null ? _messageIdFor(channelId) : (ulong)Sent.Count;
             }
+
+            public Task<bool> EditEmbedAsync(ulong channelId, ulong messageId, EmbedBuilder embed) => Task.FromResult(false);
 
             public Task SetStatusAsync(string text) => Task.CompletedTask;
         }
@@ -410,6 +421,429 @@ namespace ValorantAppTests
             Assert.AreEqual(3, await dispatcher.DispatchDueAsync());
 
             CollectionAssert.AreEqual(new[] { 120.0 }, recorded);
+        }
+
+        [TestMethod]
+        public void CreateTables_UpgradesOldOutboxSchemaWithoutMessageIdIdempotently()
+        {
+            string tempDb = Path.Combine(Path.GetTempPath(), $"valorantapp-outbox-migrate-{Guid.NewGuid():N}.db");
+            string connStr = $"Data Source={tempDb}";
+            DateTime now = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+            string iso = OutboxExtension.FormatUtc(now);
+
+            try
+            {
+                using (var con = new SqliteConnection(connStr))
+                {
+                    con.Open();
+                    using var cmd = con.CreateCommand();
+                    cmd.CommandText =
+                        $@"CREATE TABLE outbox (
+                            id                INTEGER PRIMARY KEY,
+                            kind              TEXT NOT NULL,
+                            target_channel_id INTEGER NOT NULL,
+                            payload_json      TEXT NOT NULL,
+                            dedupe_key        TEXT NOT NULL UNIQUE,
+                            status            TEXT NOT NULL,
+                            attempts          INTEGER NOT NULL DEFAULT 0,
+                            next_attempt_at   TEXT NOT NULL,
+                            last_error        TEXT,
+                            created_at        TEXT NOT NULL,
+                            sent_at           TEXT
+                        );
+                        INSERT INTO outbox (kind, target_channel_id, payload_json, dedupe_key, status, attempts, next_attempt_at, last_error, created_at, sent_at)
+                        VALUES ('match_recap', 123, '{{}}', 'legacy-recap:123', 'sent', 1, '{iso}', NULL, '{iso}', '{iso}');";
+                    cmd.ExecuteNonQuery();
+                }
+
+                Assert.IsTrue(ITable.CreateTables(connStr));
+                Assert.IsTrue(ITable.CreateTables(connStr));
+
+                using (var con = new SqliteConnection(connStr))
+                {
+                    con.Open();
+                    using var cmd = con.CreateCommand();
+                    cmd.CommandText = "SELECT dedupe_key, message_id FROM outbox WHERE dedupe_key = 'legacy-recap:123';";
+                    using var reader = cmd.ExecuteReader();
+                    Assert.IsTrue(reader.Read());
+                    Assert.AreEqual("legacy-recap:123", reader.GetString(0));
+                    Assert.IsTrue(reader.IsDBNull(1));
+                }
+            }
+            finally
+            {
+                SqliteConnection.ClearAllPools();
+                if (File.Exists(tempDb))
+                {
+                    File.Delete(tempDb);
+                }
+            }
+        }
+
+        [TestMethod]
+        public async Task DispatchDueAsync_StoresMessageIdOnSendAndNullWhenNotifierReturnsNull()
+        {
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+
+            Assert.IsTrue(OutboxExtension.InsertRow(MakeRow("msg:with-id", 111UL, now)));
+            Assert.IsTrue(OutboxExtension.InsertRow(MakeRow("msg:null-id", 222UL, now)));
+
+            var notifier = new ScriptedNotifier(_ => Task.CompletedTask, channelId => channelId == 111UL ? 9876543210123456789UL : null);
+            var dispatcher = new OutboxDispatcher(notifier, NullLogger.Instance, clock);
+
+            Assert.AreEqual(2, await dispatcher.DispatchDueAsync());
+
+            Outbox withId = OutboxExtension.GetByDedupeKey("msg:with-id")!;
+            Outbox nullId = OutboxExtension.GetByDedupeKey("msg:null-id")!;
+            Assert.AreEqual(Outbox.StatusSent, withId.Status);
+            Assert.AreEqual(9876543210123456789UL, withId.Message_id);
+            Assert.AreEqual(Outbox.StatusSent, nullId.Status);
+            Assert.IsNull(nullId.Message_id);
+        }
+
+        [TestMethod]
+        public void ClaimNextDueRow_ReturnsMessageId()
+        {
+            DateTime now = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+            string iso = OutboxExtension.FormatUtc(now);
+            string json = OutboxEmbedPayload.FromEmbedBuilder("<@1>", new EmbedBuilder().WithTitle("T")).ToJson();
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 100UL, json, "claim-msg-id", Outbox.StatusSending, 1, iso, null, iso, null, message_id: 424242UL)));
+
+            Outbox? claimed = OutboxExtension.ClaimNextDueRow(now, OutboxDispatcher.DefaultLeaseTimeout, OutboxDispatcher.DefaultMaxAttempts);
+
+            Assert.IsNotNull(claimed);
+            Assert.AreEqual(424242UL, claimed.Message_id);
+        }
+
+        [TestMethod]
+        public void ClaimNextDueRow_UsesSeparateAttemptLimitForRrUpdate()
+        {
+            DateTime now = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+            string iso = OutboxExtension.FormatUtc(now);
+            string rrJson = new RrUpdatePayload { MatchId = "match-rr" }.ToJson();
+            string recapJson = OutboxEmbedPayload.FromEmbedBuilder("<@1>", new EmbedBuilder().WithTitle("T")).ToJson();
+
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 100UL, recapJson, "recap-max", Outbox.StatusPending, 8, iso, null, iso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 100UL, rrJson, "rr-pending-20", Outbox.StatusPending, 20, iso, null, iso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 100UL, rrJson, "rr-expired-10", Outbox.StatusSending, 10, iso, null, iso, null)));
+
+            Outbox? first = OutboxExtension.ClaimNextDueRow(now, OutboxDispatcher.DefaultLeaseTimeout, OutboxDispatcher.DefaultMaxAttempts, OutboxDispatcher.RrUpdateMaxAttempts);
+            Outbox? second = OutboxExtension.ClaimNextDueRow(now, OutboxDispatcher.DefaultLeaseTimeout, OutboxDispatcher.DefaultMaxAttempts, OutboxDispatcher.RrUpdateMaxAttempts);
+            Outbox? third = OutboxExtension.ClaimNextDueRow(now, OutboxDispatcher.DefaultLeaseTimeout, OutboxDispatcher.DefaultMaxAttempts, OutboxDispatcher.RrUpdateMaxAttempts);
+
+            Assert.IsNotNull(first);
+            Assert.IsNotNull(second);
+            Assert.IsNull(third);
+            CollectionAssert.AreEquivalent(new[] { "rr-pending-20", "rr-expired-10" }, new[] { first.Dedupe_key, second.Dedupe_key });
+
+            Assert.AreEqual(Outbox.StatusPending, OutboxExtension.GetByDedupeKey("recap-max")!.Status);
+            Assert.AreNotEqual(Outbox.StatusDead, OutboxExtension.GetByDedupeKey("rr-expired-10")!.Status);
+        }
+
+        [TestMethod]
+        public void ClaimNextDueRow_OrdersRrUpdateAfterLaterDueMatchRecap()
+        {
+            DateTime now = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+            string earlierIso = OutboxExtension.FormatUtc(now.AddMinutes(-5));
+            string laterIso = OutboxExtension.FormatUtc(now.AddSeconds(-1));
+            string rrJson = new RrUpdatePayload { MatchId = "match-order" }.ToJson();
+            string recapJson = OutboxEmbedPayload.FromEmbedBuilder("<@1>", new EmbedBuilder().WithTitle("T")).ToJson();
+
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 100UL, rrJson, "rr-earlier", Outbox.StatusPending, 0, earlierIso, null, earlierIso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 100UL, recapJson, "recap-later", Outbox.StatusPending, 0, laterIso, null, laterIso, null)));
+
+            Outbox? first = OutboxExtension.ClaimNextDueRow(now, OutboxDispatcher.DefaultLeaseTimeout, OutboxDispatcher.DefaultMaxAttempts, OutboxDispatcher.RrUpdateMaxAttempts);
+            Outbox? second = OutboxExtension.ClaimNextDueRow(now, OutboxDispatcher.DefaultLeaseTimeout, OutboxDispatcher.DefaultMaxAttempts, OutboxDispatcher.RrUpdateMaxAttempts);
+
+            Assert.AreEqual("recap-later", first?.Dedupe_key);
+            Assert.AreEqual("rr-earlier", second?.Dedupe_key);
+        }
+
+        [TestMethod]
+        public void GetPendingStats_ExcludesRrUpdateFromCountAndOldestAge()
+        {
+            DateTime now = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+            string rrCreated = OutboxExtension.FormatUtc(now.AddHours(-12));
+            string recapCreated = OutboxExtension.FormatUtc(now.AddMinutes(-2));
+            string rrJson = new RrUpdatePayload { MatchId = "match-stats" }.ToJson();
+            string recapJson = OutboxEmbedPayload.FromEmbedBuilder("<@1>", new EmbedBuilder().WithTitle("T")).ToJson();
+
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 100UL, rrJson, "rr-old-pending", Outbox.StatusPending, 0, rrCreated, null, rrCreated, null)));
+
+            (long onlyRrCount, double onlyRrAge) = OutboxExtension.GetPendingStats(now);
+            Assert.AreEqual(0L, onlyRrCount);
+            Assert.AreEqual(0.0, onlyRrAge);
+
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 100UL, recapJson, "recap-recent-pending", Outbox.StatusPending, 0, recapCreated, null, recapCreated, null)));
+
+            (long count, double oldestAge) = OutboxExtension.GetPendingStats(now);
+            Assert.AreEqual(1L, count);
+            Assert.AreEqual(120.0, oldestAge, 0.001);
+        }
+
+        [TestMethod]
+        public void UpdateRrAndTier_ChangesOnlyTargetPlayerRow()
+        {
+            string matchId = $"rr-update-test-{Guid.NewGuid():N}";
+            const string puuidA = "fake-puuid-a";
+            const string puuidB = "fake-puuid-b";
+
+            MatchStatsExtension.InsertRow(new MatchStats(
+                matchId, puuidA, "Ascent", "Competitive", 24, "Jett", 0,
+                0, 0, 0, 0, 10, 0, 10, 0, 5, 50, 20, 2000, 1500,
+                1, 1, 1, 1, 0, 0, 1800, DateTime.UtcNow, false, 15, "Red", 15));
+            MatchStatsExtension.InsertRow(new MatchStats(
+                matchId, puuidB, "Ascent", "Competitive", 24, "Sage", 7,
+                0, 0, 0, 0, 12, 0, 8, 0, 6, 40, 25, 2200, 1600,
+                1, 1, 1, 1, 0, 0, 1800, DateTime.UtcNow, true, 16, "Red", 16));
+
+            try
+            {
+                MatchStatsExtension.UpdateRrAndTier(matchId, puuidA, 22, 18);
+
+                MatchStats updatedA = MatchStatsExtension.GetRow(matchId, puuidA)!;
+                MatchStats untouchedB = MatchStatsExtension.GetRow(matchId, puuidB)!;
+                Assert.AreEqual(22, updatedA.Rr_change);
+                Assert.AreEqual((byte)18, updatedA.New_Tier);
+                Assert.AreEqual(10, updatedA.Kills);
+                Assert.AreEqual(7, untouchedB.Rr_change);
+                Assert.AreEqual((byte)16, untouchedB.New_Tier);
+            }
+            finally
+            {
+                MatchStatsExtension.DeleteMatch(matchId);
+            }
+        }
+
+        [TestMethod]
+        public void InsertRecaps_OneFailingRow_KeepsOthersAndRrUpdate()
+        {
+            DateTime now = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+            string iso = OutboxExtension.FormatUtc(now);
+            const ulong failingChannelId = 999001UL;
+            const ulong healthyChannelId = 999002UL;
+
+            using (var conn = new SqliteConnection(DbSettings.Sqlite))
+            {
+                conn.Open();
+                using var cmd = new SqliteCommand(
+                    $"CREATE TRIGGER tr_test_fail_recap BEFORE INSERT ON outbox WHEN NEW.target_channel_id = {failingChannelId} AND NEW.kind = '{Outbox.KindMatchRecap}' BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;",
+                    conn);
+                cmd.ExecuteNonQuery();
+            }
+
+            try
+            {
+                Outbox failing = MakeRow("recap:fail", failingChannelId, now);
+                Outbox healthy = MakeRow("recap:ok", healthyChannelId, now);
+                Outbox rrUpdate = new(Outbox.KindRrUpdate, 0UL, new RrUpdatePayload { MatchId = "m1" }.ToJson(), "rr_update:m1:hash", Outbox.StatusPending, 0, iso, null, iso, null);
+
+                var failures = OutboxExtension.InsertRecaps(new[] { failing, healthy }, rrUpdate);
+
+                Assert.AreEqual(1, failures.Count);
+                Assert.AreEqual("recap:fail", failures[0].Row.Dedupe_key);
+                Assert.IsNull(OutboxExtension.GetByDedupeKey("recap:fail"));
+                Assert.IsNotNull(OutboxExtension.GetByDedupeKey("recap:ok"));
+                Assert.IsNotNull(OutboxExtension.GetByDedupeKey("rr_update:m1:hash"));
+            }
+            finally
+            {
+                using var conn = new SqliteConnection(DbSettings.Sqlite);
+                conn.Open();
+                using var cmd = new SqliteCommand("DROP TRIGGER IF EXISTS tr_test_fail_recap;", conn);
+                cmd.ExecuteNonQuery();
+            }
+        }
+
+        [TestMethod]
+        public async Task DispatchDueAsync_RrUpdateAlwaysFalse_BackoffThenHourlyThenDeadAt24Hours()
+        {
+            DateTime createdAt = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+            var clock = new MutableTimeProvider(new DateTimeOffset(createdAt));
+            string createdIso = OutboxExtension.FormatUtc(createdAt);
+            string firstDueIso = OutboxExtension.FormatUtc(createdAt.Add(OutboxDispatcher.RrUpdateFirstDelay));
+            string payloadJson = new RrUpdatePayload { MatchId = "m-rr-backoff" }.ToJson();
+
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 0UL, payloadJson, "rr_update:m-rr-backoff:1", Outbox.StatusPending, 0, firstDueIso, null, createdIso, null)));
+
+            int calls = 0;
+            var dispatcher = new OutboxDispatcher(
+                new RecordingNotifier(),
+                NullLogger.Instance,
+                clock,
+                rrUpdateHandler: (_, _, _) => { calls++; return Task.FromResult(false); });
+
+            // First attempt is not due before RrUpdateFirstDelay.
+            Assert.AreEqual(0, await dispatcher.DispatchDueAsync());
+            Assert.AreEqual(0, calls);
+
+            clock.Advance(OutboxDispatcher.RrUpdateFirstDelay);
+
+            int attempt = 0;
+            DateTime? attempt8Time = null;
+            DateTime? attempt9Time = null;
+            while (true)
+            {
+                attempt++;
+                int attempted = await dispatcher.DispatchDueAsync();
+                Assert.AreEqual(1, attempted, $"Expected attempt {attempt} to run");
+                Assert.AreEqual(attempt, calls);
+
+                DateTime now = clock.GetUtcNow().UtcDateTime;
+                if (attempt == 8) attempt8Time = now;
+                if (attempt == 9) attempt9Time = now;
+
+                Outbox row = OutboxExtension.GetByDedupeKey("rr_update:m-rr-backoff:1")!;
+                if (row.Status == Outbox.StatusDead)
+                {
+                    Assert.AreEqual(createdAt.Add(OutboxDispatcher.RrUpdateGiveUpAfter), now);
+                    break;
+                }
+
+                Assert.AreEqual(Outbox.StatusPending, row.Status);
+                DateTime nextAttempt = DateTime.Parse(row.Next_attempt_at).ToUniversalTime();
+                Assert.IsTrue(nextAttempt <= createdAt.Add(OutboxDispatcher.RrUpdateGiveUpAfter), "next_attempt_at must never exceed created_at + 24h");
+                clock.Advance(nextAttempt - now);
+            }
+
+            Assert.AreEqual(createdAt.Add(TimeSpan.FromMinutes(32)), attempt8Time);
+            Assert.AreEqual(attempt8Time!.Value.AddHours(1), attempt9Time);
+
+            int callsAtDeath = calls;
+            clock.Advance(TimeSpan.FromHours(24));
+            Assert.AreEqual(0, await dispatcher.DispatchDueAsync());
+            Assert.AreEqual(callsAtDeath, calls);
+        }
+
+        [TestMethod]
+        public async Task DispatchDueAsync_RrUpdateHandlerThrows_RetriesRow()
+        {
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            string iso = OutboxExtension.FormatUtc(now);
+            string payloadJson = new RrUpdatePayload { MatchId = "m-rr-throw" }.ToJson();
+
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 0UL, payloadJson, "rr_update:m-rr-throw:1", Outbox.StatusPending, 0, iso, null, iso, null)));
+
+            int calls = 0;
+            var dispatcher = new OutboxDispatcher(
+                new RecordingNotifier(),
+                NullLogger.Instance,
+                clock,
+                rrUpdateHandler: (_, _, _) =>
+                {
+                    calls++;
+                    if (calls == 1) throw new InvalidOperationException("temporary failure");
+                    return Task.FromResult(true);
+                });
+
+            Assert.AreEqual(1, await dispatcher.DispatchDueAsync());
+            Outbox afterFail = OutboxExtension.GetByDedupeKey("rr_update:m-rr-throw:1")!;
+            Assert.AreEqual(Outbox.StatusPending, afterFail.Status);
+            Assert.AreEqual(1, afterFail.Attempts);
+            Assert.AreEqual("temporary failure", afterFail.Last_error);
+
+            DateTime nextAttempt = DateTime.Parse(afterFail.Next_attempt_at).ToUniversalTime();
+            clock.Advance(nextAttempt - clock.GetUtcNow().UtcDateTime);
+            Assert.AreEqual(1, await dispatcher.DispatchDueAsync());
+            Assert.AreEqual(Outbox.StatusSent, OutboxExtension.GetByDedupeKey("rr_update:m-rr-throw:1")!.Status);
+        }
+
+        [TestMethod]
+        public async Task DispatchDueAsync_RrUpdate_NeverRecordsOutcome()
+        {
+            DateTime createdAt = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+            var clock = new MutableTimeProvider(new DateTimeOffset(createdAt));
+            string iso = OutboxExtension.FormatUtc(createdAt);
+            string oldIso = OutboxExtension.FormatUtc(createdAt.AddHours(-25));
+            string payloadJson = new RrUpdatePayload { MatchId = "m-rr-metrics" }.ToJson();
+
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 0UL, payloadJson, "rr_update:ok", Outbox.StatusPending, 0, iso, null, iso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 0UL, payloadJson, "rr_update:retry", Outbox.StatusPending, 0, iso, null, iso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 0UL, payloadJson, "rr_update:giveup", Outbox.StatusPending, 0, iso, null, oldIso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 0UL, "not-json", "rr_update:invalid", Outbox.StatusPending, 0, iso, null, iso, null)));
+
+            using Meter meter = new("TestRrUpdateMetrics");
+            Counter<long> counter = meter.CreateCounter<long>("outbox.sends");
+            var outcomes = new List<string>();
+            using var listener = new MeterListener();
+            listener.InstrumentPublished = (i, l) => { if (i.Meter == meter) l.EnableMeasurementEvents(i); };
+            listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+            {
+                foreach (var t in tags)
+                {
+                    if (t.Key == "outcome") outcomes.Add((string)t.Value!);
+                }
+            });
+            listener.Start();
+
+            var dispatcher = new OutboxDispatcher(
+                new RecordingNotifier(),
+                NullLogger.Instance,
+                clock,
+                counter,
+                rrUpdateHandler: (row, _, _) => Task.FromResult(row.Dedupe_key == "rr_update:ok"));
+
+            Assert.AreEqual(4, await dispatcher.DispatchDueAsync());
+            Assert.AreEqual(0, outcomes.Count);
+            Assert.AreEqual(Outbox.StatusSent, OutboxExtension.GetByDedupeKey("rr_update:ok")!.Status);
+            Assert.AreEqual(Outbox.StatusPending, OutboxExtension.GetByDedupeKey("rr_update:retry")!.Status);
+            Assert.AreEqual(Outbox.StatusDead, OutboxExtension.GetByDedupeKey("rr_update:giveup")!.Status);
+            Assert.AreEqual(Outbox.StatusDead, OutboxExtension.GetByDedupeKey("rr_update:invalid")!.Status);
+        }
+
+        [TestMethod]
+        public void Prune_DeletesFinishedRrUpdateAfter30DaysAndGivenUpAfter90Days()
+        {
+            DateTime now = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+            string d31 = OutboxExtension.FormatUtc(now.AddDays(-31));
+            string d29 = OutboxExtension.FormatUtc(now.AddDays(-29));
+            string d91 = OutboxExtension.FormatUtc(now.AddDays(-91));
+            string d89 = OutboxExtension.FormatUtc(now.AddDays(-89));
+            string json = new RrUpdatePayload { MatchId = "m-prune" }.ToJson();
+
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 0UL, json, "rr:sent-31", Outbox.StatusSent, 1, d31, null, d31, d31)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 0UL, json, "rr:sent-29", Outbox.StatusSent, 1, d29, null, d29, d29)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 0UL, json, "rr:dead-91", Outbox.StatusDead, 30, d91, "gave up", d91, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 0UL, json, "rr:dead-89", Outbox.StatusDead, 30, d89, "gave up", d89, null)));
+
+            Assert.AreEqual(1, OutboxExtension.PruneSent(now, OutboxDispatcher.DefaultRetention));
+            Assert.IsNull(OutboxExtension.GetByDedupeKey("rr:sent-31"));
+            Assert.IsNotNull(OutboxExtension.GetByDedupeKey("rr:sent-29"));
+            Assert.IsNotNull(OutboxExtension.GetByDedupeKey("rr:dead-91"));
+
+            Assert.AreEqual(1, OutboxExtension.PruneDead(now, OutboxDispatcher.DeadRetention));
+            Assert.IsNull(OutboxExtension.GetByDedupeKey("rr:dead-91"));
+            Assert.IsNotNull(OutboxExtension.GetByDedupeKey("rr:dead-89"));
+        }
+
+        [TestMethod]
+        public async Task DispatchDueAsync_RrUpdateHandlerCancelled_LeavesRowRetryableAndStopsLoop()
+        {
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            string iso = OutboxExtension.FormatUtc(now);
+            string payloadJson = new RrUpdatePayload { MatchId = "m-rr-cancel" }.ToJson();
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 0UL, payloadJson, "rr_update:m-rr-cancel:1", Outbox.StatusPending, 0, iso, null, iso, null)));
+
+            using var cts = new CancellationTokenSource();
+            var dispatcher = new OutboxDispatcher(
+                new RecordingNotifier(),
+                NullLogger.Instance,
+                clock,
+                rrUpdateHandler: (_, _, ct) =>
+                {
+                    cts.Cancel();
+                    ct.ThrowIfCancellationRequested();
+                    return Task.FromResult(true);
+                });
+
+            int attempted = await dispatcher.DispatchDueAsync(cts.Token);
+            Assert.AreEqual(1, attempted);
+
+            Outbox row = OutboxExtension.GetByDedupeKey("rr_update:m-rr-cancel:1")!;
+            Assert.AreEqual(Outbox.StatusPending, row.Status);
         }
     }
 }

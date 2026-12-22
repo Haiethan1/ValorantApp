@@ -61,6 +61,7 @@ namespace ValorantAppTests
             MatchStatsExtension.InsertRow(MatchStatsExtension.CreateFromJson(matchJson, null, puuid)!);
             OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 100UL, "{}", $"{Outbox.KindMatchRecap}:{matchId}:abc:100", Outbox.StatusSent, 1, nowIso, null, nowIso, nowIso));
             OutboxExtension.InsertRow(new Outbox(Outbox.KindRankChange, 100UL, "{}", $"{Outbox.KindRankChange}:{matchId}:{puuid}:100", Outbox.StatusSent, 1, nowIso, null, nowIso, nowIso));
+            OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 100UL, "{}", $"{Outbox.KindRrUpdate}:{matchId}:abc", Outbox.StatusPending, 0, nowIso, null, nowIso, null));
             OutboxExtension.InsertRow(new Outbox(Outbox.KindMatchRecap, 100UL, "{}", $"{Outbox.KindMatchRecap}:other-match:abc:100", Outbox.StatusSent, 1, nowIso, null, nowIso, nowIso));
 
             try
@@ -68,6 +69,7 @@ namespace ValorantAppTests
                 Assert.IsTrue(DevToolsExtension.DeleteMatchEverywhere(matchId));
                 Assert.IsNull(OutboxExtension.GetByDedupeKey($"{Outbox.KindMatchRecap}:{matchId}:abc:100"));
                 Assert.IsNull(OutboxExtension.GetByDedupeKey($"{Outbox.KindRankChange}:{matchId}:{puuid}:100"));
+                Assert.IsNull(OutboxExtension.GetByDedupeKey($"{Outbox.KindRrUpdate}:{matchId}:abc"));
                 Assert.IsNotNull(OutboxExtension.GetByDedupeKey($"{Outbox.KindMatchRecap}:other-match:abc:100"));
             }
             finally

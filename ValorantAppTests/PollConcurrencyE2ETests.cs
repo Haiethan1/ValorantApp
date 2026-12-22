@@ -234,7 +234,7 @@ namespace ValorantAppTests
         public async Task PollTick_DeadlineTripped_PostsStoredMatchAdvancesCursorLogsOnceAndCountsFailed()
         {
             string match1 = LoadMatchJson(MatchId1, Puuid1);
-            string match2 = LoadMatchJson(MatchId2, Puuid2);
+            string match2 = LoadMatchJson(MatchId2, Puuid2, mode: "Competitive", currentTier: 0);
             var secondMmrArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var notifier = new RecordingNotifier();
             var logger = new LevelListLogger<BaseValorantProgram>();
@@ -360,11 +360,13 @@ namespace ValorantAppTests
         {
             public int GuildCount => 1;
 
-            public Task SendEmbedAsync(ulong channelId, string? text, EmbedBuilder embed)
+            public Task<ulong?> SendEmbedAsync(ulong channelId, string? text, EmbedBuilder embed)
             {
                 onSend(channelId, text, embed.Build());
-                return Task.CompletedTask;
+                return Task.FromResult<ulong?>(1UL);
             }
+
+            public Task<bool> EditEmbedAsync(ulong channelId, ulong messageId, EmbedBuilder embed) => Task.FromResult(false);
 
             public Task SetStatusAsync(string text) => Task.CompletedTask;
         }

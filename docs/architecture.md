@@ -33,15 +33,21 @@
   updates `last_polled_at` and `next_poll_at` (strictly increasing per user, in poll order, so the order is FIFO
   across restarts) after polling, fetches each user's latest match from HenrikDev, skips already-stored matches,
   writes `Matches`/`MatchStats` to SQLite, then either posts a recap embed (and rank promotions/demotions)
-  directly (`Outbox:Enabled = false`) or, by default, enqueues `match_recap` / `rank_change` rows into the
+  directly (`Outbox:Enabled = false`) or, by default, enqueues `match_recap` / `rank_change` rows (and, when a
+  ranked competitive player's MMR is not yet available, an `rr_update` row) into the
   SQLite `outbox` table (`Outbox:Enabled`, default `true` since #300; set `VALORANTAPP_Outbox__Enabled=false` to post directly).
   `ReloadFromDB` rebuilds the user map under a short private lock and swaps the `volatile` reference atomically
   without waiting for a running tick (keeping the old map on DB error); each user's `ChannelIds` is a
   set that is replaced, never changed in place, under a per-user lock that also covers the DB write.
 - **Outbox dispatcher loop (`DiscordBot/OutboxDispatcher.cs`).** Uses `PeriodicTimer`. When `Outbox:Enabled` is `true`, polls
   the `outbox` table every 5 s, claims due `pending` rows (or reclaims `sending` rows past the 5-minute lease
-  timeout for at-least-once delivery), sends via `IDiscordNotifier`, and retries transient failures with
-  exponential backoff (marking `dead` after 8 attempts or on non-retryable Discord errors). It also prunes
+  timeout for at-least-once delivery; `rr_update` rows are claimed after other kinds and have a 40-attempt limit),
+  sends via `IDiscordNotifier` (saving `message_id`), and retries transient failures with
+  exponential backoff (marking `dead` after 8 attempts or on non-retryable Discord errors). For `rr_update` rows,
+  `BaseValorantProgram.ProcessRrUpdateAsync` re-fetches MMR (with a 15 s budget), saves `rr_change`/`new_tier`,
+  queues any missed `rank_change` notice without mutating shared user state, and updates recap payloads (and edits
+  sent embeds via `EditEmbedAsync` once, showing `⏳ pending` then `unavailable` at 32 min, or the RR number when it
+  arrives); retries back off to 32 min, then hourly up to 24 h. It also prunes
   `sent` rows older than 30 days and `dead` rows older than 90 days once at startup and at most once per day thereafter.
 - **Poll watchdog.** A separate thread. If no poll tick has finished in 10 minutes it logs an error and exits with
   code 1, so systemd restarts the bot (not under a debugger).

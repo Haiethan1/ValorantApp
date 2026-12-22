@@ -2,6 +2,7 @@ using Discord;
 using Discord.Net;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics.Metrics;
+using System.Globalization;
 using System.Net;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
@@ -15,6 +16,10 @@ namespace ValorantApp.DiscordBot
     public sealed class OutboxDispatcher
     {
         public const int DefaultMaxAttempts = 8;
+        public const int RrUpdateMaxAttempts = 40;
+        public static readonly TimeSpan RrUpdateUnavailableAfter = TimeSpan.FromMinutes(32);
+        public static readonly TimeSpan RrUpdateGiveUpAfter = TimeSpan.FromHours(24);
+        public static readonly TimeSpan RrUpdateFirstDelay = TimeSpan.FromSeconds(15);
         public static readonly TimeSpan DefaultLeaseTimeout = TimeSpan.FromMinutes(5);
         public static readonly TimeSpan DefaultRetention = TimeSpan.FromDays(30);
         public static readonly TimeSpan DeadRetention = TimeSpan.FromDays(90);
@@ -27,6 +32,7 @@ namespace ValorantApp.DiscordBot
         private readonly TimeProvider _timeProvider;
         private readonly Counter<long>? _sendsCounter;
         private readonly Histogram<double>? _recapDelayHistogram;
+        private readonly Func<Outbox, RrUpdatePayload, CancellationToken, Task<bool>>? _rrUpdateHandler;
         private readonly int _maxAttempts;
         private readonly TimeSpan _leaseTimeout;
         private DateTime _lastPruneUtc = DateTime.MinValue;
@@ -38,13 +44,15 @@ namespace ValorantApp.DiscordBot
             Counter<long>? sendsCounter = null,
             int maxAttempts = DefaultMaxAttempts,
             TimeSpan? leaseTimeout = null,
-            Histogram<double>? recapDelayHistogram = null)
+            Histogram<double>? recapDelayHistogram = null,
+            Func<Outbox, RrUpdatePayload, CancellationToken, Task<bool>>? rrUpdateHandler = null)
         {
             _notifier = notifier;
             _logger = logger;
             _timeProvider = timeProvider ?? TimeProvider.System;
             _sendsCounter = sendsCounter;
             _recapDelayHistogram = recapDelayHistogram;
+            _rrUpdateHandler = rrUpdateHandler;
             _maxAttempts = maxAttempts;
             _leaseTimeout = leaseTimeout ?? DefaultLeaseTimeout;
         }
@@ -87,21 +95,27 @@ namespace ValorantApp.DiscordBot
 
             while (!cancellationToken.IsCancellationRequested)
             {
-                Outbox? row = OutboxExtension.ClaimNextDueRow(NowUtc, _leaseTimeout, _maxAttempts);
+                Outbox? row = OutboxExtension.ClaimNextDueRow(NowUtc, _leaseTimeout, _maxAttempts, RrUpdateMaxAttempts);
                 if (row == null)
                 {
                     break;
                 }
 
                 attempted++;
-                await ProcessClaimedRowAsync(row);
+                await ProcessClaimedRowAsync(row, cancellationToken);
             }
 
             return attempted;
         }
 
-        private async Task ProcessClaimedRowAsync(Outbox row)
+        private async Task ProcessClaimedRowAsync(Outbox row, CancellationToken cancellationToken)
         {
+            if (row.Kind == Outbox.KindRrUpdate)
+            {
+                await ProcessRrUpdateAsync(row, cancellationToken);
+                return;
+            }
+
             if (row.Kind is not (Outbox.KindMatchRecap or Outbox.KindRankChange or Outbox.KindDailyReport))
             {
                 string error = $"Unknown outbox kind '{row.Kind}'.";
@@ -130,9 +144,9 @@ namespace ValorantApp.DiscordBot
 
             try
             {
-                await _notifier.SendEmbedAsync(row.Target_channel_id, payload.Text, payload.ToEmbedBuilder());
+                ulong? messageId = await _notifier.SendEmbedAsync(row.Target_channel_id, payload.Text, payload.ToEmbedBuilder());
                 DateTimeOffset sentAt = _timeProvider.GetUtcNow();
-                OutboxExtension.MarkSent(row.Id, row.Attempts, sentAt.UtcDateTime);
+                OutboxExtension.MarkSent(row.Id, row.Attempts, sentAt.UtcDateTime, messageId);
                 RecordOutcome("sent");
                 if (row.Kind == Outbox.KindMatchRecap && payload.MatchEndUnix is long matchEndUnix)
                 {
@@ -156,6 +170,77 @@ namespace ValorantApp.DiscordBot
                     _logger.LogWarning(ex, $"Outbox row {row.Id} ({row.Kind}) failed on attempt {row.Attempts}; retrying at {nextAttempt:O}: {ex.Message}");
                 }
             }
+        }
+
+        private async Task ProcessRrUpdateAsync(Outbox row, CancellationToken cancellationToken)
+        {
+            RrUpdatePayload? payload;
+            try
+            {
+                payload = RrUpdatePayload.FromJson(row.Payload_json);
+                if (payload == null)
+                {
+                    throw new InvalidOperationException("Deserialized outbox payload was null.");
+                }
+            }
+            catch (Exception ex)
+            {
+                OutboxExtension.MarkDead(row.Id, row.Attempts, ex.Message);
+                _logger.LogError(ex, $"Outbox row {row.Id} ({row.Kind}) has invalid payload and was marked dead.");
+                return;
+            }
+
+            bool finished = false;
+            string error = _rrUpdateHandler == null ? "No rr_update handler configured." : "RR update still pending.";
+            try
+            {
+                if (_rrUpdateHandler != null)
+                {
+                    finished = await _rrUpdateHandler(row, payload, cancellationToken);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                OutboxExtension.MarkRetry(row.Id, row.Attempts, NowUtc, "Cancelled.");
+                return;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+
+            DateTime now = NowUtc;
+            if (finished)
+            {
+                OutboxExtension.MarkSent(row.Id, row.Attempts, now);
+                return;
+            }
+
+            DateTime createdAtUtc = DateTime.TryParse(
+                row.Created_at,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+                out DateTime parsedCreatedAt)
+                ? parsedCreatedAt
+                : now;
+            DateTime giveUpAt = createdAtUtc.Add(RrUpdateGiveUpAfter);
+
+            if (now >= giveUpAt || row.Attempts >= RrUpdateMaxAttempts)
+            {
+                OutboxExtension.MarkDead(row.Id, row.Attempts, error);
+                _logger.LogInformation($"Outbox row {row.Id} ({row.Kind}) gave up after {row.Attempts} attempt(s).");
+                return;
+            }
+
+            TimeSpan delay = row.Attempts <= 7 ? ComputeBackoff(row.Attempts) : MaxRetryDelay;
+            DateTime nextAttempt = now.Add(delay);
+            if (nextAttempt > giveUpAt)
+            {
+                nextAttempt = giveUpAt;
+            }
+
+            OutboxExtension.MarkRetry(row.Id, row.Attempts, nextAttempt, error);
+            _logger.LogInformation($"Outbox row {row.Id} ({row.Kind}) deferred on attempt {row.Attempts}; retrying at {nextAttempt:O}.");
         }
 
         private void PruneIfDue()
