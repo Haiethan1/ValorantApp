@@ -70,3 +70,5 @@ sudo docker rm -f k3d-shamebot-serverlb
 sudo docker rename k3d-shamebot-serverlb-<suffix> k3d-shamebot-serverlb
 sudo docker start k3d-shamebot-serverlb
 ```
+
+The edit also drops the load balancer's pinned IP. Once it works, re-run `bash deploy/k3d/pin-ips.sh shamebot` (restarts the bot briefly).

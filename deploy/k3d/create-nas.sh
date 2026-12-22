@@ -29,3 +29,5 @@ k3d cluster create shamebot \
   --port "0.0.0.0:3003:30300@loadbalancer" \
   --volume "$DATA_DIR:/var/lib/shamebot/data@server:0" \
   --volume "$BACKUP_DIR:/var/lib/shamebot/backups@server:0"
+
+bash "$SCRIPT_DIR/pin-ips.sh" shamebot
