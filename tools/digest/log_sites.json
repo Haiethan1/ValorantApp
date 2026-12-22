@@ -102,6 +102,48 @@
     "method": "ProcessClaimedRowAsync"
   },
   {
+    "id": "146ece5b",
+    "level": "ERR",
+    "prefix": "Outbox row ",
+    "template": "Outbox row {*} ({*}) has invalid payload and was marked dead.",
+    "literals": [
+      "Outbox row ",
+      " (",
+      ") has invalid payload and was marked dead."
+    ],
+    "file": "ValorantApp/DiscordBot/OutboxDispatcher.cs",
+    "method": "ProcessRrUpdateAsync"
+  },
+  {
+    "id": "b7896b52",
+    "level": "INF",
+    "prefix": "Outbox row ",
+    "template": "Outbox row {*} ({*}) deferred on attempt {*}; retrying at {*}.",
+    "literals": [
+      "Outbox row ",
+      " (",
+      ") deferred on attempt ",
+      "; retrying at ",
+      "."
+    ],
+    "file": "ValorantApp/DiscordBot/OutboxDispatcher.cs",
+    "method": "ProcessRrUpdateAsync"
+  },
+  {
+    "id": "0f3ef6bd",
+    "level": "INF",
+    "prefix": "Outbox row ",
+    "template": "Outbox row {*} ({*}) gave up after {*} attempt(s).",
+    "literals": [
+      "Outbox row ",
+      " (",
+      ") gave up after ",
+      " attempt(s)."
+    ],
+    "file": "ValorantApp/DiscordBot/OutboxDispatcher.cs",
+    "method": "ProcessRrUpdateAsync"
+  },
+  {
     "id": "6f86ab0f",
     "level": "ERR",
     "prefix": "Outbox prune failed: ",
@@ -137,6 +179,17 @@
     ],
     "file": "ValorantApp/DiscordBot/OutboxDispatcher.cs",
     "method": "PruneIfDue"
+  },
+  {
+    "id": "3d84daa0",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*}: Could not find channel {*}",
+    "literals": [
+      ": Could not find channel "
+    ],
+    "file": "ValorantApp/GenericExtensions/DiscordExtensions.cs",
+    "method": "CheckChannelAndEditEmbedAsync"
   },
   {
     "id": "71dcdabb",
@@ -496,7 +549,7 @@
     "method": "LogMatch"
   },
   {
-    "id": "f03aef22",
+    "id": "241e2ac0",
     "level": "WRN",
     "prefix": "",
     "template": "{*}: Match list is null or empty, stopping send.",
@@ -504,7 +557,7 @@
       ": Match list is null or empty, stopping send."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "EnqueueMatchRecap"
+    "method": "BuildMatchRecapOutboxRow"
   },
   {
     "id": "bb07c538",
@@ -540,6 +593,58 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "GetValorantUser"
+  },
+  {
+    "id": "f52b551e",
+    "level": "INF",
+    "prefix": "rr_update MMR fetch failed for match ",
+    "template": "rr_update MMR fetch failed for match {*} ({*}).",
+    "literals": [
+      "rr_update MMR fetch failed for match ",
+      " (",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "ProcessRrUpdateAsync"
+  },
+  {
+    "id": "d1db938a",
+    "level": "INF",
+    "prefix": "rr_update embed edit deferred for outbox row ",
+    "template": "rr_update embed edit deferred for outbox row {*} ({*}).",
+    "literals": [
+      "rr_update embed edit deferred for outbox row ",
+      " (",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "ProcessRrUpdateAsync"
+  },
+  {
+    "id": "ec84069b",
+    "level": "ERR",
+    "prefix": "Failed to enqueue rr_update for match id ",
+    "template": "Failed to enqueue rr_update for match id {*}: {*}",
+    "literals": [
+      "Failed to enqueue rr_update for match id ",
+      ": "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "QueueRecaps"
+  },
+  {
+    "id": "cc4112ec",
+    "level": "ERR",
+    "prefix": "",
+    "template": "{*}: Failed to send recap for match id {*} to channel {*} (Discord code {*}). {*}",
+    "literals": [
+      ": Failed to send recap for match id ",
+      " to channel ",
+      " (Discord code ",
+      "). "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "QueueRecaps"
   },
   {
     "id": "a44c298a",
@@ -699,6 +804,38 @@
     "method": "SendNewMatches"
   },
   {
+    "id": "e89ba68d",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: {*}#{*}\n                        PreviousTier = {*}\n                        CurrentTier = {*}\n                        KDA = {*}\n                        MostSelectedAgent = {*}\n                        NumberOfMatchesAtPreviousTier = {*}\n                        NumberOfMinutesAtPreviousTier = {*}\n                        AverageHeadshots = {*}\n                        AverageBodyshots = {*}",
+    "literals": [
+      ": ",
+      "#",
+      "\n                        PreviousTier = ",
+      "\n                        CurrentTier = ",
+      "\n                        KDA = ",
+      "\n                        MostSelectedAgent = ",
+      "\n                        NumberOfMatchesAtPreviousTier = ",
+      "\n                        NumberOfMinutesAtPreviousTier = ",
+      "\n                        AverageHeadshots = ",
+      "\n                        AverageBodyshots = "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendOrEnqueueRankChangeAsync"
+  },
+  {
+    "id": "b28e4117",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*}: no act in the table for {*}; add the new year's acts to EpisodeActInfos.cs",
+    "literals": [
+      ": no act in the table for ",
+      "; add the new year's acts to EpisodeActInfos.cs"
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendOrEnqueueRankChangeAsync"
+  },
+  {
     "id": "3719f00c",
     "level": "ERR",
     "prefix": "Error: ",
@@ -810,38 +947,6 @@
     "method": "UpdateCurrentTierAllUsers"
   },
   {
-    "id": "f88a7bc1",
-    "level": "INF",
-    "prefix": "",
-    "template": "{*}: {*}#{*}\n                        PreviousTier = {*}\n                        CurrentTier = {*}\n                        KDA = {*}\n                        MostSelectedAgent = {*}\n                        NumberOfMatchesAtPreviousTier = {*}\n                        NumberOfMinutesAtPreviousTier = {*}\n                        AverageHeadshots = {*}\n                        AverageBodyshots = {*}",
-    "literals": [
-      ": ",
-      "#",
-      "\n                        PreviousTier = ",
-      "\n                        CurrentTier = ",
-      "\n                        KDA = ",
-      "\n                        MostSelectedAgent = ",
-      "\n                        NumberOfMatchesAtPreviousTier = ",
-      "\n                        NumberOfMinutesAtPreviousTier = ",
-      "\n                        AverageHeadshots = ",
-      "\n                        AverageBodyshots = "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateCurrentTierAllUsers"
-  },
-  {
-    "id": "744f159e",
-    "level": "WRN",
-    "prefix": "",
-    "template": "{*}: no act in the table for {*}; add the new year's acts to EpisodeActInfos.cs",
-    "literals": [
-      ": no act in the table for ",
-      "; add the new year's acts to EpisodeActInfos.cs"
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateCurrentTierAllUsers"
-  },
-  {
     "id": "2dd07e40",
     "level": "ERR",
     "prefix": "Error: ",
@@ -901,6 +1006,19 @@
       "#",
       ". Match ID: ",
       ", Match Date: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "35fd2f95",
+    "level": "WRN",
+    "prefix": "MMR history unavailable for match ",
+    "template": "MMR history unavailable for match {*}; saving as pending ({*}).",
+    "literals": [
+      "MMR history unavailable for match ",
+      "; saving as pending (",
+      ")."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateMatchQueueUsers"

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using ValorantApp.Database.Extensions;
@@ -58,7 +59,7 @@ namespace ValorantApp.Valorant
             _pollFailures = Meter.CreateCounter<long>("poll.player.failures");
             _sendFailures = Meter.CreateCounter<long>("discord.send.failures");
             _outboxSends = Meter.CreateCounter<long>("outbox.sends");
-            _outboxDispatcher = new OutboxDispatcher(_notifier, Logger, _timeProvider, _outboxSends, recapDelayHistogram: _recapDelay);
+            _outboxDispatcher = new OutboxDispatcher(_notifier, Logger, _timeProvider, _outboxSends, recapDelayHistogram: _recapDelay, rrUpdateHandler: ProcessRrUpdateAsync);
 
             // Read on the scrape thread, so it keeps rising while the poller is hung.
             Meter.CreateObservableGauge("poll.seconds.since.last.tick", () =>
@@ -126,6 +127,9 @@ namespace ValorantApp.Valorant
         private readonly SemaphoreSlim _tickGuard = new(1, 1);
         private static readonly TimeSpan DefaultTickDeadline = TimeSpan.FromMinutes(5);
         internal TimeSpan TickDeadline = DefaultTickDeadline;
+
+        /// <summary>Time one rr_update attempt may spend on MMR calls, for all its players together. Settable for tests.</summary>
+        internal TimeSpan RrUpdateMmrBudget { get; set; } = TimeSpan.FromSeconds(15);
 
         private static readonly TimeSpan DefaultPollInitialDelay = TimeSpan.FromMinutes(1);
         private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMinutes(0.5);
@@ -426,6 +430,9 @@ namespace ValorantApp.Valorant
                 HashSet<ulong> channelsToSend = [];
                 sortedByMatch.ForEach(x => channelsToSend.UnionWith(GetValorantUser(x.UserInfo.Val_puuid)?.ChannelIds ?? new HashSet<ulong>()));
 
+                List<Outbox> recapRows = [];
+                List<RrUpdateRecapTarget> recapTargets = [];
+
                 foreach (ulong channelId in channelsToSend)
                 {
                     List<BaseValorantMatch> sortedByMatchAndChannel = sortedByMatch.Where(x => GetValorantUser(x.UserInfo.Val_puuid)?.IsInChannel(channelId) ?? false).ToList();
@@ -439,13 +446,18 @@ namespace ValorantApp.Valorant
 
                     try
                     {
-                        if (_outboxEnabled)
-                        {
-                            EnqueueMatchRecap(sortedByMatchAndChannel, channelId);
-                        }
-                        else
+                        if (!_outboxEnabled)
                         {
                             await SendMatchRecap(sortedByMatchAndChannel, channelId);
+                        }
+                        else if (BuildMatchRecapOutboxRow(sortedByMatchAndChannel, channelId) is Outbox recapRow)
+                        {
+                            recapRows.Add(recapRow);
+                            recapTargets.Add(new RrUpdateRecapTarget
+                            {
+                                DedupeKey = recapRow.Dedupe_key,
+                                Players = sortedByMatchAndChannel.Select(m => m.UserInfo.Val_puuid).ToList(),
+                            });
                         }
                     }
                     catch (Exception ex)
@@ -454,6 +466,11 @@ namespace ValorantApp.Valorant
                         // One failing channel must not drop the other recaps or the tier update. The match is already stored, so this recap is not retried (#193).
                         Logger.LogError(ex, $"{nameof(SendMatchRecap)}: Failed to send recap for match id {matchid} to channel {channelId} (Discord code {(ex as Discord.Net.HttpException)?.DiscordCode}). {ex.Message}");
                     }
+                }
+
+                if (_outboxEnabled)
+                {
+                    QueueRecaps(matchid, sortedByMatch, recapRows, recapTargets);
                 }
             }
 
@@ -527,6 +544,7 @@ namespace ValorantApp.Valorant
                         }
 
                         IEnumerable<BaseValorantUser> usersInMatch = CheckValorantUsersInMatch(match, null);
+                        bool isComp = ModesExtension.ModeFromString(match.Metadata?.Mode ?? "") == Modes.Competitive;
 
                         foreach (BaseValorantUser userInMatch in usersInMatch)
                         {
@@ -538,7 +556,29 @@ namespace ValorantApp.Valorant
                                 continue;
                             }
 
-                            MmrHistoryJson? mmrHistory = await userInMatch.GetMatchMMR(match.Metadata.MatchId, tickToken);
+                            MmrHistoryJson? mmrHistory = null;
+                            if (isComp)
+                            {
+                                if (_outboxEnabled)
+                                {
+                                    if (!tickToken.IsCancellationRequested)
+                                    {
+                                        try
+                                        {
+                                            mmrHistory = await userInMatch.GetMatchMMR(match.Metadata.MatchId, tickToken);
+                                        }
+                                        catch (Exception ex)
+                                        {
+                                            Logger.LogWarning($"MMR history unavailable for match {match.Metadata.MatchId}; saving as pending ({ex.GetType().Name}).");
+                                            mmrHistory = null;
+                                        }
+                                    }
+                                }
+                                else
+                                {
+                                    mmrHistory = await userInMatch.GetMatchMMR(match.Metadata.MatchId, tickToken);
+                                }
+                            }
 
                             if (CheckMatch(match, mmrHistory, userInMatch.UserInfo.Val_puuid, userMatchStats, out string errorMessage))
                             {
@@ -549,6 +589,8 @@ namespace ValorantApp.Valorant
                                 Logger.LogWarning($"Match stats did not update for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}.\n{errorMessage}");
                             }
                         }
+
+                        tickToken.ThrowIfCancellationRequested();
                     }
                     catch (Exception ex) when (!tickToken.IsCancellationRequested)
                     {
@@ -614,7 +656,8 @@ namespace ValorantApp.Valorant
 
             MatchPlayerJson? player = match.Players?.All_Players?.FirstOrDefault(x => x.Puuid == puuid);
             bool isComp = ModesExtension.ModeFromString(match.Metadata?.Mode ?? "") == Modes.Competitive;
-            if (isComp
+            if (!_outboxEnabled
+                && isComp
                 && mmrHistory == null
                 && (player?.CurrentTier ?? 0) != 0)
             {
@@ -750,19 +793,100 @@ namespace ValorantApp.Valorant
             return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
         }
 
-        private void EnqueueMatchRecap(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
+        private static bool IsRrPending(MatchStats stats, string? mode) =>
+            ModesExtension.ModeFromString(mode.Safe()) == Modes.Competitive
+            && (stats.Current_Tier ?? 0) != 0
+            && (stats.New_Tier ?? 0) == 0;
+
+        private static string RrText(MatchStats stats, string? mode, bool unavailable)
+        {
+            if (!IsRrPending(stats, mode))
+            {
+                return stats.Rr_change.ToString();
+            }
+
+            return unavailable ? "unavailable" : "⏳ pending";
+        }
+
+        /// <summary>Queues a match's recaps in one transaction, with an rr_update row when a player's RR is still missing.</summary>
+        private void QueueRecaps(string matchid, List<BaseValorantMatch> sortedByMatch, List<Outbox> recapRows, List<RrUpdateRecapTarget> recapTargets)
+        {
+            DateTime now = NowUtc;
+            List<string> pendingPlayers = sortedByMatch
+                .Where(m => IsRrPending(m.MatchStats, m.Matches.Mode))
+                .Select(m => m.UserInfo.Val_puuid)
+                .Distinct()
+                .ToList();
+
+            Outbox? rrUpdateRow = null;
+            if (pendingPlayers.Count > 0)
+            {
+                string allPlayersHash = ComputePlayersHash(sortedByMatch.Select(m => m.UserInfo.Val_puuid));
+                string nextAttemptIso = OutboxExtension.FormatUtc(now.Add(OutboxDispatcher.RrUpdateFirstDelay));
+                RrUpdatePayload rrPayload = new()
+                {
+                    MatchId = matchid,
+                    PendingPlayers = pendingPlayers,
+                    Recaps = recapTargets,
+                };
+                rrUpdateRow = new Outbox(
+                    kind: Outbox.KindRrUpdate,
+                    target_channel_id: 0,
+                    payload_json: rrPayload.ToJson(),
+                    dedupe_key: $"{Outbox.KindRrUpdate}:{matchid}:{allPlayersHash}",
+                    status: Outbox.StatusPending,
+                    attempts: 0,
+                    next_attempt_at: nextAttemptIso,
+                    last_error: null,
+                    created_at: OutboxExtension.FormatUtc(now),
+                    sent_at: null);
+            }
+
+            if (recapRows.Count > 0 || rrUpdateRow != null)
+            {
+                List<(Outbox Row, Exception Error)> failures;
+                try
+                {
+                    failures = OutboxExtension.InsertRecaps(recapRows, rrUpdateRow);
+                }
+                catch (Exception ex)
+                {
+                    // The whole write failed (e.g. database busy). The other matches and the rank notices must still go out.
+                    failures = recapRows.Select(r => (r, ex)).ToList();
+                    if (rrUpdateRow != null)
+                    {
+                        failures.Add((rrUpdateRow, ex));
+                    }
+                }
+
+                foreach ((Outbox failedRow, Exception ex) in failures)
+                {
+                    if (failedRow.Kind == Outbox.KindRrUpdate)
+                    {
+                        Logger.LogError(ex, $"Failed to enqueue rr_update for match id {matchid}: {ex.Message}");
+                    }
+                    else
+                    {
+                        _sendFailures.Add(1, new KeyValuePair<string, object?>("kind", "recap"));
+                        Logger.LogError(ex, $"{nameof(SendMatchRecap)}: Failed to send recap for match id {matchid} to channel {failedRow.Target_channel_id} (Discord code {(ex as Discord.Net.HttpException)?.DiscordCode}). {ex.Message}");
+                    }
+                }
+            }
+        }
+
+        private Outbox? BuildMatchRecapOutboxRow(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
         {
             (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? built = BuildMatchRecapEmbed(baseValorantMatches);
             if (built == null)
             {
-                return;
+                return null;
             }
 
             string playersHash = ComputePlayersHash(baseValorantMatches.Select(m => m.UserInfo.Val_puuid));
             string nowIso = OutboxExtension.FormatUtc(NowUtc);
             OutboxEmbedPayload payload = OutboxEmbedPayload.FromEmbedBuilder(built.Value.userUpdated, built.Value.embed);
             payload.MatchEndUnix = built.Value.matchEndUnix;
-            Outbox row = new(
+            return new Outbox(
                 kind: Outbox.KindMatchRecap,
                 target_channel_id: channelId,
                 payload_json: payload.ToJson(),
@@ -773,7 +897,6 @@ namespace ValorantApp.Valorant
                 last_error: null,
                 created_at: nowIso,
                 sent_at: null);
-            OutboxExtension.InsertRow(row);
         }
 
         private (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? BuildMatchRecapEmbed(List<BaseValorantMatch> baseValorantMatches)
@@ -845,7 +968,7 @@ namespace ValorantApp.Valorant
                 Name = $"{AgentsExtension.AgentFromString(stats.Character).Id()} {userInfo.Val_username} | {((RankEmojis)(stats.Current_Tier ?? 0)).Id()}" +
                 $"{(stats.MVP ? $" {MemeEmojisEnum.Sparkles.Id()}" : "")}" +
                 $"{(legshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && legshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : "")}",
-                Value = $"Combat Score: {stats.Score / matches.Rounds_Played}, K/D/A: {stats.Kills}/{stats.Deaths}/{stats.Assists}\nHeadshot: {stats.Headshots:0.00}%, RR: {stats.Rr_change}"
+                Value = $"Combat Score: {stats.Score / matches.Rounds_Played}, K/D/A: {stats.Kills}/{stats.Deaths}/{stats.Assists}\nHeadshot: {stats.Headshots:0.00}%, RR: {RrText(stats, matches.Mode, unavailable: false)}"
             };
             embed.AddField(embedField);
         }
@@ -908,38 +1031,48 @@ namespace ValorantApp.Valorant
 
                 if (valorantUser.UpdateCurrentTier(match.MatchStats, match.Matches, out int previousTier))
                 {
-                    int currentTier = valorantUser.CurrentTier ?? 0;
-                    EpisodeActInfos? currentAct = EpisodeActExtension.GetEpisodeActInfosForDate(NowUtc);
-                    if (currentAct == null)
-                    {
-                        Logger.LogWarning($"{nameof(UpdateCurrentTierAllUsers)}: no act in the table for {NowUtc:O}; add the new year's acts to EpisodeActInfos.cs");
-                    }
-                    IEnumerable<BaseValorantMatch> seasonMatchStats = currentAct == null ? Enumerable.Empty<BaseValorantMatch>() : valorantUser.GetBaseValorantMatchBySeason(currentAct);
-                    IEnumerable<BaseValorantMatch> seasonMatchStatsPreviousTier = seasonMatchStats.Where(x => x.MatchStats.Current_Tier?.Equals((byte)previousTier) ?? false);
+                    await SendOrEnqueueRankChangeAsync(match.Matches, match.MatchStats, valorantUser, previousTier, valorantUser.CurrentTier ?? 0);
+                }
+            }
 
-                    string userUpdated = $"<@{match.UserInfo.Disc_id}>";
-                    string arrowIcon = currentTier - previousTier == 2 ? $"{MemeEmojisEnum.ArrowDoubleUp.Id()}"
-                        : currentTier > previousTier
-                            ? $"{MemeEmojisEnum.ArrowUp.Id()}"
-                            : $"{MemeEmojisEnum.ArrowDown.Id()}";
-                    int kills = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Kills);
-                    int deaths = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Deaths);
-                    int assists = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Assists);
-                    string numberOfMatchesAtPreviousTier = seasonMatchStatsPreviousTier.Count().ToString();
-                    string numberOfMinutesAtPreviousTier = Math.Floor(TimeSpan.FromSeconds(seasonMatchStatsPreviousTier.Sum(x => x.Matches.Game_Length)).TotalMinutes).ToString();
-                    string mostSelectedAgent = seasonMatchStatsPreviousTier
-                        .GroupBy(match => match.MatchStats.Character) // Group matches by agent
-                        .OrderByDescending(group => group.Count()) // Order groups by count in descending order
-                        .FirstOrDefault()?.Key ?? "";
-                    string kda = $"{kills}/{deaths}/{assists}";
-                    // DefaultIfEmpty: no matches at the old tier in the current act (just after an act change, or no act in the table) must not throw.
-                    double averageHeadshots = seasonMatchStatsPreviousTier.Select(x => (double)x.MatchStats.Headshots).DefaultIfEmpty(0).Average();
-                    double averageBodyshots = seasonMatchStatsPreviousTier.Select(x => (double)x.MatchStats.Bodyshots).DefaultIfEmpty(0).Average();
-                    double averageLegshots = 100.0 - (averageHeadshots + averageBodyshots);
-                    string clown = previousTier > currentTier ? $" {MemeEmojisEnum.Clown.Id()}" : $" {MemeEmojisEnum.Sunglasses.Id()}";
-                    string toeShooter = averageLegshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && averageLegshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : "";
+            return true;
+        }
 
-                    Logger.LogInformation($@"{nameof(UpdateCurrentTierAllUsers)}: {match.UserInfo.Val_username}#{match.UserInfo.Val_tagname}
+        private static string RankChangeKey(string matchId, string puuid, ulong channelId) => $"rank_change:{matchId}:{puuid}:{channelId}";
+
+        private async Task SendOrEnqueueRankChangeAsync(Matches match, MatchStats stats, BaseValorantUser valorantUser, int previousTier, int currentTier)
+        {
+            EpisodeActInfos? currentAct = EpisodeActExtension.GetEpisodeActInfosForDate(NowUtc);
+            if (currentAct == null)
+            {
+                Logger.LogWarning($"{nameof(UpdateCurrentTierAllUsers)}: no act in the table for {NowUtc:O}; add the new year's acts to EpisodeActInfos.cs");
+            }
+            IEnumerable<BaseValorantMatch> seasonMatchStats = currentAct == null ? Enumerable.Empty<BaseValorantMatch>() : valorantUser.GetBaseValorantMatchBySeason(currentAct);
+            IEnumerable<BaseValorantMatch> seasonMatchStatsPreviousTier = seasonMatchStats.Where(x => x.MatchStats.Current_Tier?.Equals((byte)previousTier) ?? false);
+
+            string userUpdated = $"<@{valorantUser.UserInfo.Disc_id}>";
+            string arrowIcon = currentTier - previousTier == 2 ? $"{MemeEmojisEnum.ArrowDoubleUp.Id()}"
+                : currentTier > previousTier
+                    ? $"{MemeEmojisEnum.ArrowUp.Id()}"
+                    : $"{MemeEmojisEnum.ArrowDown.Id()}";
+            int kills = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Kills);
+            int deaths = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Deaths);
+            int assists = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Assists);
+            string numberOfMatchesAtPreviousTier = seasonMatchStatsPreviousTier.Count().ToString();
+            string numberOfMinutesAtPreviousTier = Math.Floor(TimeSpan.FromSeconds(seasonMatchStatsPreviousTier.Sum(x => x.Matches.Game_Length)).TotalMinutes).ToString();
+            string mostSelectedAgent = seasonMatchStatsPreviousTier
+                .GroupBy(m => m.MatchStats.Character) // Group matches by agent
+                .OrderByDescending(group => group.Count()) // Order groups by count in descending order
+                .FirstOrDefault()?.Key ?? "";
+            string kda = $"{kills}/{deaths}/{assists}";
+            // DefaultIfEmpty: no matches at the old tier in the current act (just after an act change, or no act in the table) must not throw.
+            double averageHeadshots = seasonMatchStatsPreviousTier.Select(x => (double)x.MatchStats.Headshots).DefaultIfEmpty(0).Average();
+            double averageBodyshots = seasonMatchStatsPreviousTier.Select(x => (double)x.MatchStats.Bodyshots).DefaultIfEmpty(0).Average();
+            double averageLegshots = 100.0 - (averageHeadshots + averageBodyshots);
+            string clown = previousTier > currentTier ? $" {MemeEmojisEnum.Clown.Id()}" : $" {MemeEmojisEnum.Sunglasses.Id()}";
+            string toeShooter = averageLegshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && averageLegshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : "";
+
+            Logger.LogInformation($@"{nameof(UpdateCurrentTierAllUsers)}: {valorantUser.UserInfo.Val_username}#{valorantUser.UserInfo.Val_tagname}
                         PreviousTier = {previousTier}
                         CurrentTier = {currentTier}
                         KDA = {kda}
@@ -949,44 +1082,209 @@ namespace ValorantApp.Valorant
                         AverageHeadshots = {averageHeadshots:0.##}
                         AverageBodyshots = {averageBodyshots:0.##}");
 
-                    EmbedBuilder embed = new EmbedBuilder()
-                        .WithThumbnailUrl($"{AgentsExtension.AgentFromString(mostSelectedAgent).ImageURLFromAgent()}")
-                        .WithTitle($"{match.UserInfo.Val_username}#{match.UserInfo.Val_tagname}{clown}{toeShooter}")
-                        .WithDescription($"{((RankEmojis)previousTier).Id()} {arrowIcon} {((RankEmojis)(valorantUser.CurrentTier ?? 0)).Id()}")
-                        .AddField($"{((RankEmojis)previousTier).ToDescriptionString()} Competitive Stats", $"Matches: {numberOfMatchesAtPreviousTier} | Minutes: {numberOfMinutesAtPreviousTier}\nK/D/A: {kda}\nHeadshot: {averageHeadshots:0.##}% | Bodyshot: {averageBodyshots:0.##}%");
+            EmbedBuilder embed = new EmbedBuilder()
+                .WithThumbnailUrl($"{AgentsExtension.AgentFromString(mostSelectedAgent).ImageURLFromAgent()}")
+                .WithTitle($"{valorantUser.UserInfo.Val_username}#{valorantUser.UserInfo.Val_tagname}{clown}{toeShooter}")
+                .WithDescription($"{((RankEmojis)previousTier).Id()} {arrowIcon} {((RankEmojis)currentTier).Id()}")
+                .AddField($"{((RankEmojis)previousTier).ToDescriptionString()} Competitive Stats", $"Matches: {numberOfMatchesAtPreviousTier} | Minutes: {numberOfMinutesAtPreviousTier}\nK/D/A: {kda}\nHeadshot: {averageHeadshots:0.##}% | Bodyshot: {averageBodyshots:0.##}%");
 
-                    IReadOnlySet<ulong> channelIds = valorantUser.ChannelIds;
-                    if (_outboxEnabled)
+            IReadOnlySet<ulong> channelIds = valorantUser.ChannelIds;
+            if (_outboxEnabled)
+            {
+                string nowIso = OutboxExtension.FormatUtc(NowUtc);
+                string payloadJson = OutboxEmbedPayload.FromEmbedBuilder(userUpdated, embed).ToJson();
+                List<Outbox> rankRows = channelIds.Select(channelId => new Outbox(
+                    kind: Outbox.KindRankChange,
+                    target_channel_id: channelId,
+                    payload_json: payloadJson,
+                    dedupe_key: RankChangeKey(match.Match_Id, valorantUser.UserInfo.Val_puuid, channelId),
+                    status: Outbox.StatusPending,
+                    attempts: 0,
+                    next_attempt_at: nowIso,
+                    last_error: null,
+                    created_at: nowIso,
+                    sent_at: null)).ToList();
+                if (rankRows.Count > 0)
+                {
+                    OutboxExtension.InsertRows(rankRows);
+                }
+            }
+            else
+            {
+                foreach (ulong channelId in channelIds)
+                {
+                    await _notifier.SendEmbedAsync(channelId, userUpdated, embed);
+                }
+            }
+        }
+
+        private async Task<bool> ProcessRrUpdateAsync(Outbox row, RrUpdatePayload payload, CancellationToken ct)
+        {
+            Matches? match = MatchesExtension.GetRow(payload.MatchId);
+            if (match == null)
+            {
+                return true;
+            }
+
+            using CancellationTokenSource mmrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            mmrCts.CancelAfter(RrUpdateMmrBudget);
+
+            bool allResolved = true;
+            Dictionary<string, MatchStats> currentStatsByPuuid = new();
+
+            // Start at a different player each attempt, so one that always hangs can't use up the budget for the rest.
+            int start = row.Attempts % Math.Max(1, payload.PendingPlayers.Count);
+            foreach (string puuid in payload.PendingPlayers.Skip(start).Concat(payload.PendingPlayers.Take(start)))
+            {
+                MatchStats? stats = MatchStatsExtension.GetRow(payload.MatchId, puuid);
+                if (stats == null)
+                {
+                    continue;
+                }
+
+                if (IsRrPending(stats, match.Mode))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (mmrCts.IsCancellationRequested || !_users.TryGetValue(puuid, out BaseValorantUser? user))
                     {
-                        string nowIso = OutboxExtension.FormatUtc(NowUtc);
-                        string payloadJson = OutboxEmbedPayload.FromEmbedBuilder(userUpdated, embed).ToJson();
-                        List<Outbox> rankRows = channelIds.Select(channelId => new Outbox(
-                            kind: Outbox.KindRankChange,
-                            target_channel_id: channelId,
-                            payload_json: payloadJson,
-                            dedupe_key: $"rank_change:{match.Matches.Match_Id}:{match.UserInfo.Val_puuid}:{channelId}",
-                            status: Outbox.StatusPending,
-                            attempts: 0,
-                            next_attempt_at: nowIso,
-                            last_error: null,
-                            created_at: nowIso,
-                            sent_at: null)).ToList();
-                        if (rankRows.Count > 0)
-                        {
-                            OutboxExtension.InsertRows(rankRows);
-                        }
+                        allResolved = false;
+                        currentStatsByPuuid[puuid] = stats;
+                        continue;
                     }
-                    else
+
+                    MmrHistoryJson? mmr;
+                    try
                     {
-                        foreach (ulong channelId in channelIds)
-                        {
-                            await _notifier.SendEmbedAsync(channelId, userUpdated, embed);
-                        }
+                        mmr = await user.GetMatchMMR(payload.MatchId, mmrCts.Token);
                     }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        allResolved = false;
+                        Logger.LogInformation($"rr_update MMR fetch failed for match {payload.MatchId} ({ex.GetType().Name}).");
+                        currentStatsByPuuid[puuid] = stats;
+                        continue;
+                    }
+
+                    if (mmr == null || mmr.Currenttier == 0)
+                    {
+                        allResolved = false;
+                        currentStatsByPuuid[puuid] = stats;
+                        continue;
+                    }
+
+                    MatchStatsExtension.UpdateRrAndTier(payload.MatchId, puuid, mmr.Mmr_change_to_last_game, (byte)mmr.Currenttier);
+                    stats = MatchStatsExtension.GetRow(payload.MatchId, puuid) ?? stats;
+                }
+
+                currentStatsByPuuid[puuid] = stats;
+            }
+
+            foreach (string puuid in payload.PendingPlayers)
+            {
+                if (!currentStatsByPuuid.TryGetValue(puuid, out MatchStats? stats)
+                    || IsRrPending(stats, match.Mode)
+                    || stats.Current_Tier == stats.New_Tier
+                    || (stats.Current_Tier ?? 0) == 0
+                    || (stats.New_Tier ?? 0) == 0)
+                {
+                    continue;
+                }
+
+                // Retries of this row come back here; skip a notice that is already queued for every channel.
+                if (_users.TryGetValue(puuid, out BaseValorantUser? trackedUser)
+                    && !trackedUser.ChannelIds.All(c => OutboxExtension.GetByDedupeKey(RankChangeKey(payload.MatchId, puuid, c)) != null))
+                {
+                    await SendOrEnqueueRankChangeAsync(match, stats, trackedUser, stats.Current_Tier!.Value, stats.New_Tier!.Value);
                 }
             }
 
-            return true;
+            DateTime now = NowUtc;
+            DateTime createdAtUtc = DateTime.TryParse(
+                row.Created_at,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+                out DateTime parsedCreatedAt)
+                ? parsedCreatedAt
+                : now;
+            bool unavailable = now - createdAtUtc >= OutboxDispatcher.RrUpdateUnavailableAfter;
+            bool anyEditFailed = false;
+
+            foreach (RrUpdateRecapTarget recapTarget in payload.Recaps)
+            {
+                Outbox? recapRow = OutboxExtension.GetByDedupeKey(recapTarget.DedupeKey);
+                if (recapRow == null || recapRow.Status == Outbox.StatusDead)
+                {
+                    continue;
+                }
+
+                OutboxEmbedPayload? embedPayload = OutboxEmbedPayload.FromJson(recapRow.Payload_json);
+                if (embedPayload == null)
+                {
+                    continue;
+                }
+
+                bool changed = false;
+                for (int i = 0; i < recapTarget.Players.Count && i < embedPayload.Fields.Count; i++)
+                {
+                    string playerPuuid = recapTarget.Players[i];
+                    if (!currentStatsByPuuid.TryGetValue(playerPuuid, out MatchStats? stats))
+                    {
+                        stats = MatchStatsExtension.GetRow(payload.MatchId, playerPuuid);
+                        if (stats == null)
+                        {
+                            continue;
+                        }
+                    }
+
+                    string fieldValue = embedPayload.Fields[i].Value;
+                    int rrIdx = fieldValue.LastIndexOf("RR: ", StringComparison.Ordinal);
+                    if (rrIdx < 0)
+                    {
+                        continue;
+                    }
+
+                    string updatedValue = fieldValue[..(rrIdx + 4)] + RrText(stats, match.Mode, unavailable);
+                    if (updatedValue != fieldValue)
+                    {
+                        embedPayload.Fields[i].Value = updatedValue;
+                        changed = true;
+                    }
+                }
+
+                if (!changed)
+                {
+                    continue;
+                }
+
+                string updatedJson = embedPayload.ToJson();
+                if (recapRow.Status == Outbox.StatusSent && recapRow.Message_id is ulong messageId)
+                {
+                    try
+                    {
+                        await _notifier.EditEmbedAsync(recapRow.Target_channel_id, messageId, embedPayload.ToEmbedBuilder());
+                        OutboxExtension.UpdatePayload(recapRow.Id, updatedJson);
+                    }
+                    catch (Exception ex) when (OutboxDispatcher.IsNonRetryable(ex))
+                    {
+                        OutboxExtension.UpdatePayload(recapRow.Id, updatedJson);
+                    }
+                    catch (Exception ex)
+                    {
+                        anyEditFailed = true;
+                        Logger.LogInformation($"rr_update embed edit deferred for outbox row {recapRow.Id} ({ex.GetType().Name}).");
+                    }
+                }
+                else
+                {
+                    OutboxExtension.UpdatePayload(recapRow.Id, updatedJson);
+                }
+            }
+
+            return allResolved && !anyEditFailed;
         }
 
         #endregion Check users

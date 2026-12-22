@@ -25,7 +25,7 @@ namespace ValorantAppTests
 
         private static readonly DateTime Now = new(2026, 11, 23, 12, 0, 0, DateTimeKind.Utc);
 
-        private static string LoadMatchJson(string matchId, string puuid)
+        private static string LoadMatchJson(string matchId, string puuid, bool competitive = false, int? currentTier = null)
         {
             string path = File.Exists(Path.Combine("../../../MockJsonResponse", "Matches_10_31_2023.json"))
                 ? Path.Combine("../../../MockJsonResponse", "Matches_10_31_2023.json")
@@ -37,7 +37,16 @@ namespace ValorantAppTests
             match["metadata"]!["matchid"] = matchId;
             match["metadata"]!["game_start"] = new DateTimeOffset(matchTime).ToUnixTimeSeconds();
             match["metadata"]!["game_start_patched"] = matchTime.ToString("dddd, MMMM d, yyyy h:mm tt", CultureInfo.InvariantCulture);
-            match["players"]!["all_players"]![0]!["puuid"] = puuid;
+            if (competitive)
+            {
+                match["metadata"]!["mode"] = "Competitive";
+            }
+            var player = match["players"]!["all_players"]![0]!;
+            player["puuid"] = puuid;
+            if (currentTier.HasValue)
+            {
+                player["currenttier"] = currentTier.Value;
+            }
             return root.ToString(Newtonsoft.Json.Formatting.None);
         }
 
@@ -147,7 +156,7 @@ namespace ValorantAppTests
         public async Task StopAsync_MidBatch_StillPostsTheStoredMatch()
         {
             string match1 = LoadMatchJson(MatchId1, Puuid1);
-            string match2 = LoadMatchJson(MatchId2, Puuid2);
+            string match2 = LoadMatchJson(MatchId2, Puuid2, competitive: true, currentTier: 0);
             var secondMmrArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             bool hangSecondMmr = true;
             var notifier = new RecordingNotifier();
@@ -350,12 +359,15 @@ namespace ValorantAppTests
         {
             public int GuildCount => 1;
 
-            public async Task SendEmbedAsync(ulong channelId, string? text, EmbedBuilder embed)
+            public async Task<ulong?> SendEmbedAsync(ulong channelId, string? text, EmbedBuilder embed)
             {
                 started.TrySetResult();
                 await release.Task;
                 finished.TrySetResult();
+                return 1UL;
             }
+
+            public Task<bool> EditEmbedAsync(ulong channelId, ulong messageId, EmbedBuilder embed) => Task.FromResult(false);
 
             public Task SetStatusAsync(string text) => Task.CompletedTask;
         }

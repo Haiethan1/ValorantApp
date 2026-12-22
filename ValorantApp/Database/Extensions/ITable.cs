@@ -24,6 +24,7 @@ namespace ValorantApp.Database.Extensions
                 createTableCommand.ExecuteNonQuery();
 
                 ValorantUsersExtension.EnsureColumns(connection);
+                OutboxExtension.EnsureColumns(connection);
             }
             catch (Exception ex)
             {
