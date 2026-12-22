@@ -61,7 +61,7 @@ Never read `dotnet user-secrets` or `<env-file>` from a test. (SQL Server code a
 | Characterization | `MatchCreateFromJsonTests` | Golden values for `MatchesExtension`/`MatchStatsExtension.CreateFromJson`. Some pin suspected bugs (marked `NOTE: possible bug`, tracked in issue #140). When you fix one, update the pinned value. |
 | API client | `HenrikApiTests` | Mocked HTTP + JSON fixtures in `MockJsonResponse/`. Old and due for a refactor. |
 | Component | `DbSettingsTests`, `DevToolsTests`, `BaseValorantProgramTests`, `LinkCommandServiceTests`, `AppStartupTests` (DI composition) | Real DAOs against the temp SQLite DB, `RecordingNotifier` for Discord. `LinkCommandServiceTests` pins every message of `/addme`, `/addchannel`, `/deletechannel`, `/deleteuser`. |
-| End-to-end (in-process) | `PollTickE2ETests`, `DailyReportE2ETests` | Real engine, stubbed `HenrikApiClient` HTTP client, temp SQLite, `RecordingNotifier`, and an injected clock. Poll tick: new match stored and posted once, same match polled twice posts once, two tracked players post one combined recap, the 3-day cutoff on both sides. Daily job: the exact report window boundaries and the act-end report. |
+| End-to-end (in-process) | `PollTickE2ETests`, `DailyReportE2ETests`, `ShutdownE2ETests` | Real engine, stubbed `HenrikApiClient` HTTP client, temp SQLite, `RecordingNotifier`, and an injected clock. Poll tick: new match stored and posted once, same match polled twice posts once, two tracked players post one combined recap, the 3-day cutoff on both sides. Daily job: the exact report window boundaries and the act-end report. Shutdown: non-blocking ticks, `StopAsync` cancellation and in-flight recap draining, and poll-interval spacing. |
 | End-to-end (out-of-process) | `OutOfProcessE2ETests` | Starts the real `ValorantApp.dll` as a child process in test mode, with a fake HenrikDev server on loopback (`HttpListener`) and a seeded temp SQLite file. Asserts what lands in the recorder file and the DB, that a re-polled match is not posted twice, and that test mode refuses a non-loopback URL. This is the "build it, run it, prove it works" check for agents. The helper always sets `VALORANTAPP_TESTMODE=1`; never add a test that launches the executable without it. |
 | Snapshot | `EmbedSnapshotTests` | Approval-style snapshot tests of full Discord embeds (single/combined non-comp recaps, competitive recaps, tier changes, daily and act reports). |
 | Real Discord (local only) | `RealDiscordSmokeTests` | Opt-in, see below. Skipped by default and in CI. |
@@ -72,9 +72,10 @@ Shared helpers: `RecordingNotifier` (fake `IDiscordNotifier`: records sent embed
 ## Seams (how production code is made testable)
 - `DbSettings` (`Sqlite`): swap the database path.
 - `IDiscordNotifier` / `DiscordNotifier`: all outbound Discord posts and the bot status go through it.
-- `BaseValorantProgram.Start()` starts the timers (called from `RunBotAsync`); the constructor does not.
+- `BaseValorantProgram.Start()` starts the poll, daily, and outbox loops (called from `RunBotAsync`); the constructor does not.
+  `StopAsync(TimeSpan)` cancels pending HenrikDev calls and waits for running work to finish.
   `internal RunPollTickAsync()` and `RunDailyCheckAsync()` run one tick/daily job on demand
-  (`InternalsVisibleTo ValorantAppTests`). Exceptions propagate, unlike the timer wrappers.
+  (`InternalsVisibleTo ValorantAppTests`). Exceptions propagate, unlike the loop wrappers.
 - `TimeProvider` (optional constructor argument, system clock by default): the 3-day cutoff, the daily report window,
   the act-end check, the tier-change season lookup and the daily timer start all read it. Slash-command time reads
   (`DiscordBotSlashCommands`) and `EpisodeActInfos.cs:83` still use the system clock.

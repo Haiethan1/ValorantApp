@@ -36,7 +36,7 @@ namespace ValorantApp.DiscordBot
             await DeferAsync(); // calls HenrikDev, can take longer than Discord's 3 second limit (#198)
             IUser user = ((ISlashCommandInteraction)Context.Interaction).Data.Options.FirstOrDefault()?.Value as IUser ?? Context.User;
 
-            MmrCommandResult result = _mmrCommands.GetMmr(user.Id, user.Username, Context.Channel.Id);
+            MmrCommandResult result = await _mmrCommands.GetMmr(user.Id, user.Username, Context.Channel.Id);
             if (!result.Success)
             {
                 await RespondErrorAsync(result.ErrorMessage!);
@@ -72,7 +72,7 @@ namespace ValorantApp.DiscordBot
             string username = slashCommandOptions.FirstOrDefault()!.Value.ToString()!;
             string tagname = slashCommandOptions.ElementAtOrDefault(1)!.Value.ToString()!;
 
-            await RespondAsync(_linkCommands.AddUser(Context.User.Id, username, tagname, Context.Channel.Id));
+            await RespondAsync(await _linkCommands.AddUser(Context.User.Id, username, tagname, Context.Channel.Id));
         }
 
         [SlashCommand("addchannel", "Add this channel to shamebot's send messages for you")]
@@ -90,7 +90,7 @@ namespace ValorantApp.DiscordBot
             await DeferAsync();
             IUser user = Context.User;
 
-            await RespondAsync(_linkCommands.RemoveChannel(user.Id, user.Username, Context.Channel.Id));
+            await RespondAsync(await _linkCommands.RemoveChannel(user.Id, user.Username, Context.Channel.Id));
         }
 
         [SlashCommand("deleteuser", "Delete a discord user from shamebot (Admins only)")]
@@ -104,7 +104,7 @@ namespace ValorantApp.DiscordBot
                 return;
             }
 
-            await RespondAsync(_linkCommands.RemoveChannel(user.Id, user.Username, Context.Channel.Id));
+            await RespondAsync(await _linkCommands.RemoveChannel(user.Id, user.Username, Context.Channel.Id));
         }
 
         /// <summary>

@@ -20,8 +20,8 @@ to paste the output, or tell them where to save the files. Work on copies, never
 ### Retired: how the bot ran on the Pi (rollback only)
 Don't start it while the NAS bot is running (they would double-post). Follow the rollback in [plans/nas-move.md](plans/nas-move.md).
 From 2026-12-03 to 2026-12-14 the bot ran as the systemd service `valorantapp` (see below). It starts at boot and restarts after a crash.
-- **Start/stop/restart:** `sudo systemctl start|stop|restart valorantapp`. Don't `pkill` it: systemd treats that as a crash and
-  restarts it 30 s later.
+- **Start/stop/restart:** `sudo systemctl start|stop|restart valorantapp`. Don't `pkill` it: the bot shuts down cleanly on SIGTERM,
+  so systemd does not start it again.
 - **Status:** `systemctl status valorantapp`, or `pgrep -af ValorantApp` (exactly one process)
 - **Console output:** `journalctl -u valorantapp` (crashes and unhandled errors land here, not in `logs.txt`)
 

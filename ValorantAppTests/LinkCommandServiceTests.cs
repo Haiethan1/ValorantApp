@@ -149,16 +149,16 @@ namespace ValorantAppTests
         #region RemoveChannel Tests
 
         [TestMethod]
-        public void RemoveChannel_UnknownUser_ReturnsError()
+        public async Task RemoveChannel_UnknownUser_ReturnsError()
         {
             var (service, _) = CreateService();
-            var result = service.RemoveChannel(100004UL, "GhostUser", 200001UL);
+            var result = await service.RemoveChannel(100004UL, "GhostUser", 200001UL);
             Assert.IsFalse(result.Success);
             Assert.AreEqual("Could not find Valorant User for Discord User GhostUser", result.Message);
         }
 
         [TestMethod]
-        public void RemoveChannel_UserNotInChannel_ReturnsError()
+        public async Task RemoveChannel_UserNotInChannel_ReturnsError()
         {
             const string puuid = "10000000-0000-0000-0000-000000000005";
             const ulong discordId = 100005UL, userChannel = 200005UL, nonUserChannel = 200099UL;
@@ -166,7 +166,7 @@ namespace ValorantAppTests
             var (service, _) = CreateService();
             try
             {
-                var result = service.RemoveChannel(discordId, "TestDiscord", nonUserChannel);
+                var result = await service.RemoveChannel(discordId, "TestDiscord", nonUserChannel);
                 Assert.IsFalse(result.Success);
                 Assert.AreEqual("Channel is not present or could not be removed for Discord User TestDiscord", result.Message);
             }
@@ -177,7 +177,7 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void RemoveChannel_UserWithTwoChannels_RemovesOneAndKeepsUser()
+        public async Task RemoveChannel_UserWithTwoChannels_RemovesOneAndKeepsUser()
         {
             const string puuid = "10000000-0000-0000-0000-000000000006";
             const ulong discordId = 100006UL, channel1 = 200006UL, channel2 = 200007UL;
@@ -185,7 +185,7 @@ namespace ValorantAppTests
             var (service, program) = CreateService();
             try
             {
-                var result = service.RemoveChannel(discordId, "TestDiscord", channel1);
+                var result = await service.RemoveChannel(discordId, "TestDiscord", channel1);
                 Assert.IsTrue(result.Success);
                 Assert.AreEqual("Channel is deleted for Discord User TestDiscord", result.Message);
                 Assert.IsNotNull(ValorantUsersExtension.GetRow(puuid));
@@ -201,7 +201,7 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void RemoveChannel_UserWithOneChannel_RemovesChannelAndUnlinksUser()
+        public async Task RemoveChannel_UserWithOneChannel_RemovesChannelAndUnlinksUser()
         {
             const string puuid = "10000000-0000-0000-0000-000000000007";
             const ulong discordId = 100007UL, channelId = 200008UL;
@@ -209,7 +209,7 @@ namespace ValorantAppTests
             var (service, program) = CreateService();
             try
             {
-                var result = service.RemoveChannel(discordId, "TestDiscord", channelId);
+                var result = await service.RemoveChannel(discordId, "TestDiscord", channelId);
                 Assert.IsTrue(result.Success);
                 Assert.AreEqual("Discord User TestDiscord is no longer associated to Shamebot.", result.Message);
                 Assert.IsNull(ValorantUsersExtension.GetRow(puuid));
@@ -230,16 +230,16 @@ namespace ValorantAppTests
         [DataRow("", "NA1")]
         [DataRow("TestUser", null)]
         [DataRow("TestUser", "")]
-        public void AddUser_NullOrEmptyUsernameOrTag_ReturnsError(string? username, string? tagname)
+        public async Task AddUser_NullOrEmptyUsernameOrTag_ReturnsError(string? username, string? tagname)
         {
             var (service, _) = CreateService();
-            var result = service.AddUser(100008UL, username, tagname, 200001UL);
+            var result = await service.AddUser(100008UL, username, tagname, 200001UL);
             Assert.IsFalse(result.Success);
             Assert.AreEqual("Riot username or tagname cannot be empty", result.Message);
         }
 
         [TestMethod]
-        public void AddUser_DiscordUserAlreadyLinked_ReturnsError()
+        public async Task AddUser_DiscordUserAlreadyLinked_ReturnsError()
         {
             const string puuid = "10000000-0000-0000-0000-000000000009";
             const ulong discordId = 100009UL, channelId = 200009UL;
@@ -247,7 +247,7 @@ namespace ValorantAppTests
             var (service, _) = CreateService();
             try
             {
-                var result = service.AddUser(discordId, "NewName", "NewTag", channelId);
+                var result = await service.AddUser(discordId, "NewName", "NewTag", channelId);
                 Assert.IsFalse(result.Success);
                 Assert.AreEqual("Shamebot only accepts one valorant account per discord user!", result.Message);
             }
@@ -258,7 +258,7 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void AddUser_HappyPath_CreatesUserAndMapping()
+        public async Task AddUser_HappyPath_CreatesUserAndMapping()
         {
             const string puuid = "10000000-0000-0000-0000-000000000010";
             const ulong discordId = 100010UL, channelId = 200010UL;
@@ -267,7 +267,7 @@ namespace ValorantAppTests
             var (service, program) = CreateService(handler);
             try
             {
-                var result = service.AddUser(discordId, username, tagname, channelId);
+                var result = await service.AddUser(discordId, username, tagname, channelId);
                 Assert.IsTrue(result.Success);
                 Assert.AreEqual($"Valorant User {username}#{tagname} created!", result.Message);
 
@@ -291,7 +291,7 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void AddUser_CreatesUserWithNaAffinity()
+        public async Task AddUser_CreatesUserWithNaAffinity()
         {
             const string puuid = "10000000-0000-0000-0000-000000000020";
             const ulong discordId = 100020UL, channelId = 200020UL;
@@ -300,7 +300,7 @@ namespace ValorantAppTests
             var (service, program) = CreateService(handler);
             try
             {
-                var result = service.AddUser(discordId, username, tagname, channelId);
+                var result = await service.AddUser(discordId, username, tagname, channelId);
                 Assert.IsTrue(result.Success);
 
                 var userRow = ValorantUsersExtension.GetRow(puuid);
@@ -318,7 +318,7 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void AddUser_PuuidAlreadyLinkedToDifferentDiscordUser_ReturnsError()
+        public async Task AddUser_PuuidAlreadyLinkedToDifferentDiscordUser_ReturnsError()
         {
             const string puuid = "10000000-0000-0000-0000-000000000011";
             const ulong discordId1 = 100011UL, discordId2 = 100012UL, channelId = 200011UL;
@@ -328,7 +328,7 @@ namespace ValorantAppTests
             var (service, _) = CreateService(handler);
             try
             {
-                var result = service.AddUser(discordId2, username, tagname, channelId);
+                var result = await service.AddUser(discordId2, username, tagname, channelId);
                 Assert.IsFalse(result.Success);
                 Assert.AreEqual("Shamebot only accepts one instance of a valorant account! Please ensure no one else is using your account.", result.Message);
                 Assert.IsNull(ValorantUsersExtension.GetRowDiscordId(discordId2));
@@ -341,13 +341,13 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void AddUser_AccountLookupFails_ReturnsError()
+        public async Task AddUser_AccountLookupFails_ReturnsError()
         {
             const ulong discordId = 100013UL, channelId = 200013UL;
             var handler = new StubHttpMessageHandler(statusCode: HttpStatusCode.NotFound);
             var (service, _) = CreateService(handler);
 
-            var result = service.AddUser(discordId, "NotFoundUser", "0000", channelId);
+            var result = await service.AddUser(discordId, "NotFoundUser", "0000", channelId);
             Assert.IsFalse(result.Success);
             Assert.AreEqual("Valorant user cannot be found or API failed to respond. Please check the user info again.", result.Message);
             Assert.IsNull(ValorantUsersExtension.GetRowDiscordId(discordId));

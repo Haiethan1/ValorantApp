@@ -36,7 +36,7 @@ namespace ValorantApp.DiscordBot
         }
 
         /// <summary>/addme: link a Riot account to the calling Discord user and subscribe the current channel.</summary>
-        public CommandResult AddUser(ulong discordUserId, string? username, string? tagname, ulong channelId)
+        public async Task<CommandResult> AddUser(ulong discordUserId, string? username, string? tagname, ulong channelId)
         {
             if (username.IsNullOrEmpty() || tagname.IsNullOrEmpty())
             {
@@ -53,7 +53,7 @@ namespace ValorantApp.DiscordBot
             try
             {
                 // Try creating the user. Returns null if the username, tagname, and affinity don't match to a valorant account
-                valorantUser = BaseValorantUser.CreateFromAccountLookupAsync(username!, tagname!, "na", discordUserId, _henrikApi, _servicesProvider.GetRequiredService<ILogger<BaseValorantProgram>>()).GetAwaiter().GetResult();
+                valorantUser = await BaseValorantUser.CreateFromAccountLookupAsync(username!, tagname!, "na", discordUserId, _henrikApi, _servicesProvider.GetRequiredService<ILogger<BaseValorantProgram>>());
                 if (valorantUser == null)
                 {
                     // No name or tag here: player names stay out of the logs.
@@ -84,7 +84,7 @@ namespace ValorantApp.DiscordBot
 
             // Reload the program. This will restart the queue of users.
             // Grab the reloaded user to ensure it created in the valorant program
-            _program.ReloadFromDB();
+            await _program.ReloadFromDB();
             valorantUser = _program.GetValorantUser(valorantUser.Puuid);
 
             if (valorantUser == null)
@@ -116,7 +116,7 @@ namespace ValorantApp.DiscordBot
         /// /deletechannel and /deleteuser: stop posting this user's updates to the current channel, and unlink the
         /// account entirely if that was its only channel.
         /// </summary>
-        public CommandResult RemoveChannel(ulong discordUserId, string discordUsername, ulong channelId)
+        public async Task<CommandResult> RemoveChannel(ulong discordUserId, string discordUsername, ulong channelId)
         {
             if (!TryGetUser(discordUserId, out BaseValorantUser? valorantUser) || valorantUser == null)
             {
@@ -132,7 +132,7 @@ namespace ValorantApp.DiscordBot
             // Remove user if this is their only channel.
             if (valorantUser.ChannelIds.IsNullOrEmpty())
             {
-                _program.DeleteUser(valorantUser.Puuid);
+                await _program.DeleteUser(valorantUser.Puuid);
                 return CommandResult.Ok($"Discord User {discordUsername} is no longer associated to Shamebot.");
             }
 

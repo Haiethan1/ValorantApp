@@ -229,24 +229,24 @@ namespace ValorantApp.Valorant
 
         #region Henrik API
 
-        public MmrV2Json? GetMMR(CancellationToken cancellationToken = default)
+        public async Task<MmrV2Json?> GetMMR(CancellationToken cancellationToken = default)
         {
-            return HenrikApi.Mmr(affinity, puuid, cancellationToken)?.Result?.Data;
+            return (await HenrikApi.Mmr(affinity, puuid, cancellationToken))?.Data;
         }
 
-        private List<MmrHistoryJson>? GetMMRHistory(CancellationToken cancellationToken = default)
+        private async Task<List<MmrHistoryJson>?> GetMMRHistory(CancellationToken cancellationToken = default)
         {
-            return HenrikApi.MmrHistory(affinity, puuid, cancellationToken)?.Result?.Data;
+            return (await HenrikApi.MmrHistory(affinity, puuid, cancellationToken))?.Data;
         }
 
-        public MmrHistoryJson? GetMatchMMR(string? matchId, CancellationToken cancellationToken = default)
+        public async Task<MmrHistoryJson?> GetMatchMMR(string? matchId, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrEmpty(matchId))
             {
                 return null;
             }
 
-            List<MmrHistoryJson>? mmrHistoryJsons = GetMMRHistory(cancellationToken);
+            List<MmrHistoryJson>? mmrHistoryJsons = await GetMMRHistory(cancellationToken);
 
             if (mmrHistoryJsons == null || mmrHistoryJsons.Count == 0)
             {
@@ -256,26 +256,14 @@ namespace ValorantApp.Valorant
             return mmrHistoryJsons.FirstOrDefault(mmrHistory => mmrHistory.Match_id == matchId);
         }
 
-        public MmrHistoryJson? GetLastMatchMMR(CancellationToken cancellationToken = default)
+        private async Task<List<MatchJson>?> GetMatch(Modes mode = Modes.Unknown, Maps map = Maps.Unknown, int size = 1, CancellationToken cancellationToken = default)
         {
-            List<MmrHistoryJson>? mmrHistoryJsons = GetMMRHistory(cancellationToken);
-
-            if (mmrHistoryJsons == null || mmrHistoryJsons.Count == 0)
-            {
-                return null;
-            }
-
-            return mmrHistoryJsons.MaxBy(mmrHistory => mmrHistory.Date_raw);
+            return (await HenrikApi.Match(affinity, puuid, mode, map, size, cancellationToken))?.Data;
         }
 
-        private List<MatchJson>? GetMatch(Modes mode = Modes.Unknown, Maps map = Maps.Unknown, int size = 1, CancellationToken cancellationToken = default)
+        public async Task<MatchJson?> GetLastMatch(CancellationToken cancellationToken = default)
         {
-            return HenrikApi.Match(affinity, puuid, mode, map, size, cancellationToken)?.Result?.Data;
-        }
-
-        public MatchJson? GetLastMatch(CancellationToken cancellationToken = default)
-        {
-            List<MatchJson>? matchJsons = GetMatch(Modes.Unknown, Maps.Unknown, 1, cancellationToken);
+            List<MatchJson>? matchJsons = await GetMatch(Modes.Unknown, Maps.Unknown, 1, cancellationToken);
 
             if (matchJsons == null || matchJsons.Count == 0)
             {

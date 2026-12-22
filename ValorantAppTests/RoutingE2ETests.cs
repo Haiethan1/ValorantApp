@@ -467,7 +467,7 @@ namespace ValorantAppTests
                 DevToolsExtension.DeleteMatchEverywhere(matchId);
 
                 // Delete Ethan between ticks
-                bool deleted = program.DeleteUser(EthanPuuid);
+                bool deleted = await program.DeleteUser(EthanPuuid);
                 Assert.IsTrue(deleted, "DeleteUser should succeed");
 
                 // Tick 2: Ethan deleted, OreoZ remains

@@ -1,5 +1,4 @@
 ﻿using Discord;
-using Discord.Commands;
 using Discord.Interactions;
 using Discord.Net;
 using Discord.WebSocket;
@@ -14,6 +13,7 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Net;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using ValorantApp.Database.Extensions;
 using ValorantApp.DiscordBot;
 using ValorantApp.Valorant;
@@ -23,7 +23,6 @@ namespace ValorantApp
     public class ValorantApp
     {
         private DiscordSocketClient _client;
-        private CommandService _commands;
         private InteractionService _interactions;
         private IServiceProvider _servicesProvider;
         private readonly BaseValorantProgram _program;
@@ -73,7 +72,18 @@ namespace ValorantApp
             StartMetricsServer(AppConfig.Current.MetricsPort, serviceProvider.GetRequiredService<BaseValorantProgram>(), serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
             StartHealthServer(AppConfig.Current.HealthPort, serviceProvider.GetRequiredService<BaseValorantProgram>(), serviceProvider.GetRequiredService<ILogger<ValorantApp>>());
 
-            program.RunBotAsync().GetAwaiter().GetResult();
+            // docker stop and Ctrl+C: finish running work instead of dying in the middle of it.
+            using CancellationTokenSource shutdown = new();
+            void OnSignal(PosixSignalContext context)
+            {
+                context.Cancel = true;
+                shutdown.Cancel();
+            }
+            using PosixSignalRegistration sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, OnSignal);
+            using PosixSignalRegistration sigint = PosixSignalRegistration.Create(PosixSignal.SIGINT, OnSignal);
+
+            program.RunBotAsync(shutdown.Token).GetAwaiter().GetResult();
+            Log.CloseAndFlush();
         }
 
         /// <summary>Runs the daily report once and exits: no Discord login, timers, metrics or health server (#274).</summary>
@@ -246,7 +256,6 @@ namespace ValorantApp
             services.AddSingleton<BaseValorantProgram>();
             services.AddSingleton(new DiscordSocketClient(discordSocketConfig));
             //services.AddSingleton(new DiscordRestClient(discordRestConfig));
-            services.AddSingleton<CommandService>();
             services.AddSingleton(x => new InteractionService(x.GetRequiredService<DiscordSocketClient>()));
             //services.AddSingleton<InteractionHandler>();
             services.AddSingleton<ValorantApp>();
@@ -316,11 +325,10 @@ namespace ValorantApp
             public override DateTimeOffset GetUtcNow() => now;
         }
 
-        public ValorantApp(BaseValorantProgram program, DiscordSocketClient client, CommandService commands, InteractionService interaction, IServiceProvider servicesProvider, ILogger<ValorantApp> logger)
+        public ValorantApp(BaseValorantProgram program, DiscordSocketClient client, InteractionService interaction, IServiceProvider servicesProvider, ILogger<ValorantApp> logger)
         {
             _program = program;
             _servicesProvider = servicesProvider;
-            _commands = commands;
             _interactions = interaction;
             _client = client;
             _logger = logger;
@@ -368,7 +376,10 @@ namespace ValorantApp
                 : rev;
         }
 
-        public async Task RunBotAsync()
+        // Docker kills the container 10 s after SIGTERM.
+        private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(8);
+
+        public async Task RunBotAsync(CancellationToken shutdown)
         {
             string? token = AppConfig.Current.BotToken;
 
@@ -379,13 +390,23 @@ namespace ValorantApp
 
             await RegisterCommandsAsync();
 
-            await _client.LoginAsync(TokenType.Bot, token);
-            await _client.StartAsync();
+            try
+            {
+                await _client.LoginAsync(TokenType.Bot, token).WaitAsync(shutdown);
+                await _client.StartAsync().WaitAsync(shutdown);
 
-            _client.Ready += ReadyAsync;
+                _client.Ready += ReadyAsync;
 
-            // Block the program until it is closed
-            await Task.Delay(-1);
+                // Block the program until it is closed
+                await Task.Delay(Timeout.Infinite, shutdown);
+            }
+            catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
+            {
+                // Shutting down, possibly during a slow login.
+            }
+
+            // Discord stays connected until here, so a running tick can still post.
+            await _program.StopAsync(ShutdownTimeout);
         }
 
         private Task LogAsync(LogMessage log)
@@ -507,7 +528,6 @@ namespace ValorantApp
 
         public async Task RegisterCommandsAsync()
         {
-            //_client.MessageReceived += HandleCommandAsync;
             _client.SlashCommandExecuted += HandleInteractionAsync;
             _client.SelectMenuExecuted += HandleInteractionAsync;
 
@@ -515,7 +535,6 @@ namespace ValorantApp
             _interactions.Log += LogAsync;
             _interactions.InteractionExecuted += LogFailedCommand;
 
-            //await _commands.AddModulesAsync(Assembly.GetEntryAssembly(), _servicesProvider);
             await _interactions.AddModulesAsync(Assembly.GetEntryAssembly(), _servicesProvider);
         }
 
@@ -541,30 +560,6 @@ namespace ValorantApp
                 _logger.LogWarning(ex, $"Command {command?.Name ?? "unknown"}: could not tell the user it failed");
             }
         }
-
-        /// <summary>
-        /// Handles the commands asynchronously
-        /// </summary>
-        /// <param name="arg"></param>
-        /// <returns></returns>
-        //private async Task HandleCommandAsync(SocketMessage messageParam)
-        //{
-        //    if (!(messageParam is SocketUserMessage message)) return;
-        //    if (message.Author.IsBot) return;
-
-        //    int argPos = 0;
-        //    if (message.HasStringPrefix("!", ref argPos))
-        //    {
-        //        _logger.LogInformation($"Starting discord command async. Command {message.Content}");
-        //        var context = new SocketCommandContext(_client, message);
-
-        //        var result = await _commands.ExecuteAsync(context, argPos, _servicesProvider);
-        //        if (!result.IsSuccess)
-        //        {
-        //            await context.Channel.SendMessageAsync($"Error: {result.ErrorReason}");
-        //        }
-        //    }
-        //}
 
         private async Task HandleInteractionAsync(SocketInteraction arg)
         {
