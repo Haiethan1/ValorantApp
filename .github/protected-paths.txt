@@ -35,6 +35,7 @@ ValorantApp/AppOptions.cs
 # Snapshots, fixtures, test helpers and settings that can skip tests
 ValorantAppTests/Snapshots/**
 ValorantAppTests/MockJsonResponse/**
+ValorantAppTests/PersistedEnumTests.cs
 ValorantAppTests/FixedTimeProvider.cs
 ValorantAppTests/GlobalUsings.cs
 ValorantAppTests/RecordedEmbed.cs
