@@ -36,7 +36,7 @@ ValorantApp/
   Valorant/Enums/            Agents, Maps, Modes, ranks, emojis (game content lives here)
   Valorant/Helpers/          EpisodeActInfos (hardcoded episode/act dates), constants
   HenrikApi.cs, HenrikJson/  HenrikDev API client + JSON models
-  DiscordBot/                DiscordBotSlashCommands.cs (live); DiscordBotCommand.cs (dead text commands)
+  DiscordBot/                DiscordBotSlashCommands.cs, command services, outbox dispatcher
   Database/Tables/           row models; Database/Extensions/ static DAO classes (raw ADO.NET SQL)
   GenericExtensions/, GenericUtils/  helpers (SQL retry, HTTP logging, timers)
 ValorantAppTests/            MSTest: unit, component, and end-to-end tests; JSON fixtures in MockJsonResponse/

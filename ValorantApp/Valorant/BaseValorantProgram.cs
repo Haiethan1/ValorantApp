@@ -82,12 +82,12 @@ namespace ValorantApp.Valorant
                 Meter.CreateObservableGauge("outbox.pending.count", () => GetPendingStatsCached().PendingCount);
                 Meter.CreateObservableGauge("outbox.pending.oldest.age", () => GetPendingStatsCached().OldestPendingAgeSeconds, "s");
             }
-            ReloadFromDB();
+            ReloadUsers();
         }
 
         /// <summary>
-        /// Starts the poll and daily timers. Called once from <c>ValorantApp.RunBotAsync</c>; the constructor no longer
-        /// starts timers, so tests can build the program and drive ticks themselves. Safe to call more than once.
+        /// Starts the poll, daily and outbox loops. Called once from <c>ValorantApp.RunBotAsync</c>; the constructor does not
+        /// start them, so tests can build the program and drive ticks themselves. Safe to call more than once.
         /// </summary>
         public void Start(TimeSpan? pollInitialDelay = null, TimeSpan? pollInterval = null, TimeSpan? stallLimit = null, Action? onStall = null)
         {
@@ -99,11 +99,14 @@ namespace ValorantApp.Valorant
                 }
 
                 _pollInterval = pollInterval ?? DefaultPollInterval;
-                ScheduledMessageTimer = new Timer(SendScheduledMessageTimer, null, pollInitialDelay ?? DefaultPollInitialDelay, _pollInterval);
-                DailyCheckTimer = new Timer(SendDailyCheckTimer, null, TimerUtils.TimeSpanUntilUTC(11, 0, 0, NowUtc), TimeSpan.FromDays(1));
+                CancellationToken stopping = _stopping.Token;
+                TimeSpan untilDaily = TimerUtils.TimeSpanUntilUTC(11, 0, 0, NowUtc);
+                // Task.Run: with a zero delay the first tick would otherwise run inside this lock.
+                ScheduledMessageTimer = Task.Run(() => PollLoopAsync(pollInitialDelay ?? DefaultPollInitialDelay, stopping));
+                DailyCheckTimer = Task.Run(() => DailyLoopAsync(untilDaily, stopping));
                 if (_outboxEnabled)
                 {
-                    OutboxDispatcherTimer = new Timer(SendOutboxTimer, null, DefaultOutboxPollInterval, DefaultOutboxPollInterval);
+                    OutboxDispatcherTimer = Task.Run(() => OutboxLoopAsync(stopping));
                 }
 
                 _lastTickFinished = Stopwatch.GetTimestamp();
@@ -119,16 +122,17 @@ namespace ValorantApp.Valorant
 
         internal Action<IEnumerable<string>, DateTime, DateTime> PersistPollCursor = ValorantUsersExtension.UpdatePollCursor;
 
-        private static readonly object QueueUsersLock = new();
+        private static readonly SemaphoreSlim QueueUsersLock = new(1, 1);
 
         private static readonly TimeSpan DefaultPollInitialDelay = TimeSpan.FromMinutes(1);
         private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMinutes(0.5);
         private TimeSpan _pollInterval = DefaultPollInterval;
 
-        private Timer? ScheduledMessageTimer;
+        // Cancelled on shutdown. Never disposed: a loop may still be reading its token, and it holds no timer.
+        private readonly CancellationTokenSource _stopping = new();
+        private Task? ScheduledMessageTimer, DailyCheckTimer, OutboxDispatcherTimer;
         private readonly object SendMessageTimerLock = new();
 
-        private Timer? DailyCheckTimer;
         private sealed record PendingStatsSnapshot(long MutationVersion, DateTime NowUtc, long StopwatchTicks, long PendingCount, double OldestPendingAgeSeconds);
         private PendingStatsSnapshot? _pendingStatsCache;
         private readonly object _pendingStatsLock = new();
@@ -153,9 +157,7 @@ namespace ValorantApp.Valorant
                 return fresh;
             }
         }
-        private Timer? OutboxDispatcherTimer;
         private static readonly TimeSpan DefaultOutboxPollInterval = TimeSpan.FromSeconds(5);
-        private int _outboxDispatchRunning;
 
         private bool _disposed;
 
@@ -298,7 +300,7 @@ namespace ValorantApp.Valorant
 
         #region Delete users
 
-        public bool DeleteUser(string puuid)
+        public async Task<bool> DeleteUser(string puuid)
         {
             BaseValorantUser? valorantUser = GetValorantUser(puuid);
             if (valorantUser == null)
@@ -307,7 +309,7 @@ namespace ValorantApp.Valorant
             }
 
             valorantUser.DeleteUser();
-            ReloadFromDB();
+            await ReloadFromDB();
             return true;
         }
 
@@ -315,13 +317,12 @@ namespace ValorantApp.Valorant
 
         #region Reloads
 
-        public void ReloadFromDB()
+        public async Task ReloadFromDB()
         {
             ReloadUsers();
-            lock (QueueUsersLock)
-            {
-                // Keep lock ordering with ReloadUsers() so callers wait for an in-flight tick to finish.
-            }
+            // Keep lock ordering with ReloadUsers() so callers wait for an in-flight tick to finish.
+            await QueueUsersLock.WaitAsync();
+            QueueUsersLock.Release();
         }
 
         private void ReloadUsers()
@@ -334,12 +335,29 @@ namespace ValorantApp.Valorant
 
         #region Check matches
 
-        public async void SendScheduledMessageTimer(object? state)
+        private async Task PollLoopAsync(TimeSpan initialDelay, CancellationToken cancellationToken)
         {
-            StopScheduledMessageTimer();
             try
             {
-                await SendScheduledMessage();
+                await Task.Delay(initialDelay, cancellationToken);
+                while (true)
+                {
+                    await SendScheduledMessageTimer(cancellationToken);
+                    // Not a PeriodicTimer: the interval runs from the end of a tick, so a slow tick doesn't bunch up HenrikDev calls.
+                    await Task.Delay(_pollInterval, cancellationToken);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Shutting down.
+            }
+        }
+
+        private async Task SendScheduledMessageTimer(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await SendScheduledMessage(cancellationToken);
             }
             catch (Exception ex)
             {
@@ -348,7 +366,6 @@ namespace ValorantApp.Valorant
             finally
             {
                 Interlocked.Exchange(ref _lastTickFinished, Stopwatch.GetTimestamp());
-                StartScheduledMessageTimer();
             }
         }
 
@@ -356,7 +373,7 @@ namespace ValorantApp.Valorant
         /// Runs one poll tick on demand (no timer involved). Exceptions propagate, unlike the timer wrapper.
         /// Used by tests.
         /// </summary>
-        internal Task RunPollTickAsync() => SendScheduledMessage();
+        internal Task RunPollTickAsync(CancellationToken cancellationToken = default) => SendScheduledMessage(cancellationToken);
 
         internal void SetCounterTouchCallback(Action callback) => _touchExternalCounters = callback;
 
@@ -382,14 +399,14 @@ namespace ValorantApp.Valorant
             _touchExternalCounters?.Invoke();
         }
 
-        private async Task SendScheduledMessage()
+        private async Task SendScheduledMessage(CancellationToken cancellationToken)
         {
             long started = Stopwatch.GetTimestamp();
             _tickPolled = _tickMatches = _tickFailed = 0;
             bool aborted = false;
             try
             {
-                await SendNewMatches();
+                await SendNewMatches(cancellationToken);
             }
             catch
             {
@@ -407,12 +424,12 @@ namespace ValorantApp.Valorant
             }
         }
 
-        private async Task SendNewMatches()
+        private async Task SendNewMatches(CancellationToken cancellationToken)
         {
-            ConcurrentDictionary<string, BaseValorantMatch> usersMatchStats;
-            UpdateMatchQueueUsers(out usersMatchStats);
+            // The token stops here: these matches are already stored, so a recap not posted now would never be.
+            ConcurrentDictionary<string, BaseValorantMatch> usersMatchStats = await UpdateMatchQueueUsers(cancellationToken);
 
-            if (usersMatchStats == null || usersMatchStats.IsEmpty)
+            if (usersMatchStats.IsEmpty)
             {
                 return;
             }
@@ -482,14 +499,18 @@ namespace ValorantApp.Valorant
             return;
         }
 
-        public bool UpdateMatchQueueUsers(out ConcurrentDictionary<string, BaseValorantMatch> userMatchStats)
+        /// <summary>
+        /// Polls the next batch and stores its new matches. Returns the stored matches, also when cancelled part way.
+        /// </summary>
+        public async Task<ConcurrentDictionary<string, BaseValorantMatch>> UpdateMatchQueueUsers(CancellationToken cancellationToken = default)
         {
-            lock (QueueUsersLock)
+            ConcurrentDictionary<string, BaseValorantMatch> userMatchStats = new();
+            await QueueUsersLock.WaitAsync();
+            try
             {
-                userMatchStats = new ConcurrentDictionary<string, BaseValorantMatch>();
                 if (Users.IsNullOrEmpty())
                 {
-                    return false;
+                    return userMatchStats;
                 }
 
                 List<string> queueUsers = ValorantUsersExtension.GetNextUsersToPoll(UsersPerTick)
@@ -497,18 +518,16 @@ namespace ValorantApp.Valorant
                     .ToList();
                 if (queueUsers.IsNullOrEmpty())
                 {
-                    return false;
+                    return userMatchStats;
                 }
 
                 _tickPolled = queueUsers.Count;
 
                 try
                 {
-                    (Dictionary<string, Task<MatchJson?>>, Dictionary<string, MmrHistoryJson>) MatchStatsAndMMRHistories = GetQueueUsersMatchStats(queueUsers).Result;
+                    Dictionary<string, Task<MatchJson?>> matchTasks = await GetQueueUsersMatchStats(queueUsers, cancellationToken);
                     // TODO: this will skip a users match if they have multiple entries
                     // an example of multiple entries - restarts app, 3 games have passed with different users.
-                    Dictionary<string, Task<MatchJson?>> matchTasks = MatchStatsAndMMRHistories.Item1;
-                    Dictionary<string, MmrHistoryJson> matchHistories = MatchStatsAndMMRHistories.Item2;
 
                     foreach (string userId in queueUsers)
                     {
@@ -524,7 +543,7 @@ namespace ValorantApp.Valorant
                                 Logger.LogWarning($"MatchTasks not found for PUUID: {user.Puuid}");
                                 continue;
                             }
-                            MatchJson? match = matchTasks[user.Puuid].Result;
+                            MatchJson? match = await matchTasks[user.Puuid];
 
                             if (match == null
                                 || match.Metadata?.MatchId == null)
@@ -555,7 +574,7 @@ namespace ValorantApp.Valorant
                                     continue;
                                 }
 
-                                MmrHistoryJson? mmrHistory = matchHistories.TryGetValue(userInMatch.Puuid, out MmrHistoryJson? value) ? value : userInMatch.GetMatchMMR(match.Metadata.MatchId);
+                                MmrHistoryJson? mmrHistory = await userInMatch.GetMatchMMR(match.Metadata.MatchId, cancellationToken);
 
                                 if (CheckMatch(match, mmrHistory, userInMatch.UserInfo.Val_puuid, userMatchStats, out string errorMessage))
                                 {
@@ -567,18 +586,21 @@ namespace ValorantApp.Valorant
                                 }
                             }
                         }
-                        catch (Exception ex)
+                        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                         {
                             Logger.LogError(ex, $"Error: {ex.Message} - when updating user {user.UserInfo.Val_username}");
                             _tickFailed++;
                         }
                     }
                 }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    // Shutting down. Matches stored so far are still returned, so their recaps go out.
+                }
                 catch (Exception e)
                 {
                     // A stack trace per network error would push the log history out during an outage.
-                    Exception cause = e is AggregateException aggregate ? aggregate.Flatten().InnerExceptions[0] : e;
-                    bool network = cause is HttpRequestException or TaskCanceledException;
+                    bool network = e is HttpRequestException or TaskCanceledException;
                     Logger.LogError(network ? null : e, $"Error: {e.Message} - in {nameof(UpdateMatchQueueUsers)}");
                     _tickFailed = _tickPolled;
                 }
@@ -586,11 +608,15 @@ namespace ValorantApp.Valorant
                 {
                     try
                     {
-                        DateTime now = NowUtc;
-                        int activeUsers = ValorantUsersExtension.GetActiveUserCount();
-                        int cycles = Math.Max(1, (int)Math.Ceiling(activeUsers / (double)UsersPerTick));
-                        DateTime nextPollAt = now + TimeSpan.FromTicks(DefaultPollInterval.Ticks * cycles);
-                        PersistPollCursor(queueUsers, now, nextPollAt);
+                        // A cancelled batch keeps its place, so the next start polls it first.
+                        if (!cancellationToken.IsCancellationRequested)
+                        {
+                            DateTime now = NowUtc;
+                            int activeUsers = ValorantUsersExtension.GetActiveUserCount();
+                            int cycles = Math.Max(1, (int)Math.Ceiling(activeUsers / (double)UsersPerTick));
+                            DateTime nextPollAt = now + TimeSpan.FromTicks(DefaultPollInterval.Ticks * cycles);
+                            PersistPollCursor(queueUsers, now, nextPollAt);
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -599,8 +625,12 @@ namespace ValorantApp.Valorant
                     }
                 }
             }
+            finally
+            {
+                QueueUsersLock.Release();
+            }
 
-            return true;
+            return userMatchStats;
         }
 
         private bool CheckMatch(MatchJson? match, MmrHistoryJson? mmrHistory, string puuid, ConcurrentDictionary<string, BaseValorantMatch> userMatchStats, out string errorMessage)
@@ -717,7 +747,7 @@ namespace ValorantApp.Valorant
             return usersInMatch;
         }
 
-        private async Task<(Dictionary<string, Task<MatchJson?>>, Dictionary<string, MmrHistoryJson>)> GetQueueUsersMatchStats(IEnumerable<string> users)
+        private async Task<Dictionary<string, Task<MatchJson?>>> GetQueueUsersMatchStats(IEnumerable<string> users, CancellationToken cancellationToken)
         {
             Dictionary<string, Task<MatchJson?>> matchTasks = new();
             foreach (string userId in users)
@@ -728,26 +758,27 @@ namespace ValorantApp.Valorant
                     continue;
                 }
 
-                // One user's thrown error must not fail the whole batch (#239); the caller treats null as a failed user.
-                matchTasks.Add(user.Puuid, Task.Run(() =>
-                {
-                    try
-                    {
-                        return user.GetLastMatch();
-                    }
-                    catch (Exception ex)
-                    {
-                        // No stack trace for network errors (as in the outer catch): up to 15 per tick would flood the log during an outage.
-                        Exception cause = ex is AggregateException aggregate ? aggregate.Flatten().InnerExceptions[0] : ex;
-                        bool network = cause is HttpRequestException or TaskCanceledException;
-                        Logger.LogError(network ? null : ex, $"Failed to get the last match for PUUID: {user.Puuid}. {ex.Message}");
-                        return null;
-                    }
-                }));
+                matchTasks.Add(user.Puuid, GetLastMatchOrNull(user, cancellationToken));
             }
 
-            await Task.WhenAll(matchTasks.Values.ToArray());
-            return (matchTasks, new Dictionary<string, MmrHistoryJson>());
+            await Task.WhenAll(matchTasks.Values);
+            return matchTasks;
+        }
+
+        // One user's thrown error must not fail the whole batch (#239); the caller treats null as a failed user.
+        private async Task<MatchJson?> GetLastMatchOrNull(BaseValorantUser user, CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await user.GetLastMatch(cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                // No stack trace for network errors (as in the caller's catch): up to 15 per tick would flood the log during an outage.
+                bool network = ex is HttpRequestException or TaskCanceledException;
+                Logger.LogError(network ? null : ex, $"Failed to get the last match for PUUID: {user.Puuid}. {ex.Message}");
+                return null;
+            }
         }
 
         #region Check Matches - Helpers Discord Message
@@ -1002,11 +1033,28 @@ namespace ValorantApp.Valorant
 
         #region Daily Check
 
+        private async Task DailyLoopAsync(TimeSpan initialDelay, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await Task.Delay(initialDelay, cancellationToken);
+                using PeriodicTimer timer = new(TimeSpan.FromDays(1));
+                do
+                {
+                    await SendDailyCheckTimer();
+                }
+                while (await timer.WaitForNextTickAsync(cancellationToken));
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Shutting down.
+            }
+        }
+
         /// <summary>
         /// Daily timer function.
         /// </summary>
-        /// <param name="state"></param>
-        public async void SendDailyCheckTimer(object? state)
+        private async Task SendDailyCheckTimer()
         {
             Logger.LogInformation($"Starting {nameof(SendDailyCheckTimer)}");
             try
@@ -1357,63 +1405,74 @@ namespace ValorantApp.Valorant
             Environment.Exit(1);
         }
 
-        private void StopScheduledMessageTimer()
-        {
-            lock (SendMessageTimerLock)
-            {
-                ScheduledMessageTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-            }
-        }
-
-        private void StartScheduledMessageTimer()
-        {
-            lock (SendMessageTimerLock)
-            {
-                ScheduledMessageTimer?.Change(_pollInterval, _pollInterval);
-            }
-        }
-
-        /// <summary>
-        /// Stops and releases both timers (production never calls this; tests and the DI container do). A poll tick
-        /// already running finishes, and its re-arm becomes a no-op. <see cref="Start"/> does nothing afterwards.
-        /// </summary>
         /// <summary>Runs one outbox dispatch pass on demand. Used by tests.</summary>
         internal Task<int> RunOutboxDispatchAsync(CancellationToken cancellationToken = default) => _outboxDispatcher.DispatchDueAsync(cancellationToken);
 
-        private async void SendOutboxTimer(object? state)
+        private async Task OutboxLoopAsync(CancellationToken cancellationToken)
         {
-            if (Interlocked.CompareExchange(ref _outboxDispatchRunning, 1, 0) != 0)
-            {
-                return;
-            }
-
             try
             {
-                await _outboxDispatcher.DispatchDueAsync();
+                using PeriodicTimer timer = new(DefaultOutboxPollInterval);
+                while (await timer.WaitForNextTickAsync(cancellationToken))
+                {
+                    await SendOutboxTimer(cancellationToken);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Shutting down.
+            }
+        }
+
+        private async Task SendOutboxTimer(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await _outboxDispatcher.DispatchDueAsync(cancellationToken);
             }
             catch (Exception ex)
             {
                 Logger.LogError(ex, $"Error: {nameof(SendOutboxTimer)} - {ex.Message}");
             }
-            finally
+        }
+
+        /// <summary>
+        /// Graceful shutdown: cancels the HenrikDev calls and waits for running work, so stored matches still get their recap.
+        /// Gives up after <paramref name="timeout"/>.
+        /// </summary>
+        public async Task StopAsync(TimeSpan timeout)
+        {
+            Task[] loops;
+            lock (SendMessageTimerLock)
             {
-                Interlocked.Exchange(ref _outboxDispatchRunning, 0);
+                loops = new[] { ScheduledMessageTimer, DailyCheckTimer, OutboxDispatcherTimer }.OfType<Task>().ToArray();
+            }
+
+            await _stopping.CancelAsync();
+            try
+            {
+                await Task.WhenAll(loops).WaitAsync(timeout);
+                Logger.LogInformation("Shutdown: all running work finished.");
+            }
+            catch (TimeoutException)
+            {
+                Logger.LogWarning($"Shutdown: work was still running after {timeout.TotalSeconds:0}s, exiting anyway.");
             }
         }
 
+        /// <summary>
+        /// Stops the loops without waiting for them (production shuts down through <see cref="StopAsync"/>).
+        /// <see cref="Start"/> does nothing afterwards.
+        /// </summary>
         public void Dispose()
         {
+            _stopping.Cancel();
             lock (SendMessageTimerLock)
             {
                 _disposed = true;
                 _watchdogStop.Set();
                 Meter.Dispose();
-                ScheduledMessageTimer?.Dispose();
-                ScheduledMessageTimer = null;
-                DailyCheckTimer?.Dispose();
-                DailyCheckTimer = null;
-                OutboxDispatcherTimer?.Dispose();
-                OutboxDispatcherTimer = null;
+                ScheduledMessageTimer = DailyCheckTimer = OutboxDispatcherTimer = null;
             }
 
             GC.SuppressFinalize(this);

@@ -39,7 +39,7 @@ namespace ValorantAppTests
                 {
                     release.TrySetResult();
                     // Waits for the tick to let go of the static queue lock before other tests run.
-                    program.UpdateMatchQueueUsers(out _);
+                    await program.UpdateMatchQueueUsers();
                 }
             }
             finally

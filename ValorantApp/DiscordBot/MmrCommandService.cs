@@ -41,7 +41,7 @@ namespace ValorantApp.DiscordBot
             _logger = logger;
         }
 
-        public MmrCommandResult GetMmr(ulong discordUserId, string discordUsername, ulong channelId)
+        public async Task<MmrCommandResult> GetMmr(ulong discordUserId, string discordUsername, ulong channelId)
         {
             if (!TryGetUser(discordUserId, out BaseValorantUser? valorantUser) || valorantUser == null)
             {
@@ -54,7 +54,7 @@ namespace ValorantApp.DiscordBot
                 return MmrCommandResult.Error("Valorant user must be connected to this channel to use this command.");
             }
 
-            MmrV2Json? mmr = valorantUser.GetMMR();
+            MmrV2Json? mmr = await valorantUser.GetMMR();
             if (mmr == null)
             {
                 return MmrCommandResult.Error("API failed to respond.");

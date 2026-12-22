@@ -374,7 +374,7 @@ namespace ValorantAppTests
                 // Tick 2: second tracked player is added and their CheckMatch succeeds for the same match
                 ValorantUsersExtension.InsertRow(new ValorantUsers("Player02", "NA1", "na", secondPuuid, secondDiscordId));
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(secondPuuid, TestChannelId));
-                program.ReloadFromDB();
+                await program.ReloadFromDB();
 
                 await program.RunPollTickAsync();
 

@@ -242,7 +242,7 @@ namespace ValorantAppTests
                     // Runtime addition (/addme): next_poll_at is NULL, so due immediately on next tick
                     clock.Set(clock.GetUtcNow().AddSeconds(30));
                     ValorantUsersExtension.InsertRow(runtimeUser);
-                    program.ReloadFromDB();
+                    await program.ReloadFromDB();
 
                     Assert.AreEqual("cursor-runtime-puuid-01", ValorantUsersExtension.GetNextUsersToPoll(15)[0].Val_puuid);
                     await program.RunPollTickAsync();

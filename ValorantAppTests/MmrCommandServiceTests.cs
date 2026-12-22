@@ -101,11 +101,11 @@ namespace ValorantAppTests
         #region Tests
 
         [TestMethod]
-        public void GetMmr_UserNotLinked_ReturnsError()
+        public async Task GetMmr_UserNotLinked_ReturnsError()
         {
             var (service, _) = CreateService();
 
-            var result = service.GetMmr(9999999999UL, "UnlinkedUser", TestChannelId);
+            var result = await service.GetMmr(9999999999UL, "UnlinkedUser", TestChannelId);
 
             Assert.IsFalse(result.Success);
             Assert.AreEqual("Could not find Valorant User for Discord User UnlinkedUser", result.ErrorMessage);
@@ -113,7 +113,7 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void GetMmr_UserNotInChannel_ReturnsError()
+        public async Task GetMmr_UserNotInChannel_ReturnsError()
         {
             const ulong wrongChannelId = 8888888888UL;
             try
@@ -121,7 +121,7 @@ namespace ValorantAppTests
                 SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
                 var (service, _) = CreateService();
 
-                var result = service.GetMmr(TestDiscordId, "FakePlayer", wrongChannelId);
+                var result = await service.GetMmr(TestDiscordId, "FakePlayer", wrongChannelId);
 
                 Assert.IsFalse(result.Success);
                 Assert.AreEqual("Valorant user must be connected to this channel to use this command.", result.ErrorMessage);
@@ -134,7 +134,7 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void GetMmr_ApiReturnsNull_ReturnsError()
+        public async Task GetMmr_ApiReturnsNull_ReturnsError()
         {
             var handler = new StubHttpMessageHandler(statusCode: HttpStatusCode.InternalServerError);
             try
@@ -142,7 +142,7 @@ namespace ValorantAppTests
                 SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
                 var (service, _) = CreateService(handler);
 
-                var result = service.GetMmr(TestDiscordId, "FakePlayer", TestChannelId);
+                var result = await service.GetMmr(TestDiscordId, "FakePlayer", TestChannelId);
 
                 Assert.IsFalse(result.Success);
                 Assert.AreEqual("API failed to respond.", result.ErrorMessage);
@@ -155,7 +155,7 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void GetMmr_HappyPath_ReturnsExpectedEmbedData()
+        public async Task GetMmr_HappyPath_ReturnsExpectedEmbedData()
         {
             string fixtureJson = LoadMmrFixture("MmrV2.json");
             var handler = new StubHttpMessageHandler(fixtureJson);
@@ -164,7 +164,7 @@ namespace ValorantAppTests
                 SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
                 var (service, _) = CreateService(handler);
 
-                var result = service.GetMmr(TestDiscordId, "FakePlayer", TestChannelId);
+                var result = await service.GetMmr(TestDiscordId, "FakePlayer", TestChannelId);
 
                 Assert.IsTrue(result.Success);
                 Assert.IsNull(result.ErrorMessage);
@@ -184,7 +184,7 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void GetMmr_NullMissingNestedFields_DoesNotThrow()
+        public async Task GetMmr_NullMissingNestedFields_DoesNotThrow()
         {
             string jsonWithNulls = "{\"status\":200,\"data\":{\"name\":\"FakePlayer\",\"tag\":\"NA1\",\"current_data\":{\"currenttier\":0,\"ranking_in_tier\":0,\"mmr_change_to_last_game\":0,\"images\":null,\"currenttierpatched\":null}}}";
             var handler = new StubHttpMessageHandler(jsonWithNulls);
@@ -193,7 +193,7 @@ namespace ValorantAppTests
                 SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
                 var (service, _) = CreateService(handler);
 
-                var result = service.GetMmr(TestDiscordId, "FakePlayer", TestChannelId);
+                var result = await service.GetMmr(TestDiscordId, "FakePlayer", TestChannelId);
 
                 Assert.IsTrue(result.Success);
                 Assert.IsNull(result.ErrorMessage);
@@ -213,7 +213,7 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void GetMmr_NullCurrentData_DoesNotThrow()
+        public async Task GetMmr_NullCurrentData_DoesNotThrow()
         {
             string jsonWithNullCurrentData = "{\"status\":200,\"data\":{\"name\":null,\"tag\":null,\"current_data\":null}}";
             var handler = new StubHttpMessageHandler(jsonWithNullCurrentData);
@@ -222,7 +222,7 @@ namespace ValorantAppTests
                 SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
                 var (service, _) = CreateService(handler);
 
-                var result = service.GetMmr(TestDiscordId, "FakePlayer", TestChannelId);
+                var result = await service.GetMmr(TestDiscordId, "FakePlayer", TestChannelId);
 
                 Assert.IsTrue(result.Success);
                 Assert.IsNull(result.ErrorMessage);

@@ -1,16 +1,5 @@
 [
   {
-    "id": "506fb6ce",
-    "level": "INF",
-    "prefix": "Match stats found",
-    "template": "Match stats found",
-    "literals": [
-      "Match stats found"
-    ],
-    "file": "ValorantApp/DiscordBot/DiscordBotCommand.cs",
-    "method": "GetOverallMatchStats"
-  },
-  {
     "id": "9a8281d0",
     "level": "WRN",
     "prefix": "DEV: deleted match ",
@@ -507,18 +496,6 @@
     "method": "LogMatch"
   },
   {
-    "id": "7440506d",
-    "level": "ERR",
-    "prefix": "Failed to get the last match for PUUID: ",
-    "template": "Failed to get the last match for PUUID: {*}. {*}",
-    "literals": [
-      "Failed to get the last match for PUUID: ",
-      ". "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "CheckValorantUsersInMatch"
-  },
-  {
     "id": "f03aef22",
     "level": "WRN",
     "prefix": "",
@@ -540,6 +517,18 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "ExitForRestart"
+  },
+  {
+    "id": "2466271a",
+    "level": "ERR",
+    "prefix": "Failed to get the last match for PUUID: ",
+    "template": "Failed to get the last match for PUUID: {*}. {*}",
+    "literals": [
+      "Failed to get the last match for PUUID: ",
+      ". "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "GetLastMatchOrNull"
   },
   {
     "id": "9a2048ed",
@@ -759,6 +748,29 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "SendScheduledMessageTimer"
+  },
+  {
+    "id": "5a844abb",
+    "level": "INF",
+    "prefix": "Shutdown: all running work finished.",
+    "template": "Shutdown: all running work finished.",
+    "literals": [
+      "Shutdown: all running work finished."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "StopAsync"
+  },
+  {
+    "id": "3b48df88",
+    "level": "WRN",
+    "prefix": "Shutdown: work was still running after ",
+    "template": "Shutdown: work was still running after {*}s, exiting anyway.",
+    "literals": [
+      "Shutdown: work was still running after ",
+      "s, exiting anyway."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "StopAsync"
   },
   {
     "id": "aebcdfce",
