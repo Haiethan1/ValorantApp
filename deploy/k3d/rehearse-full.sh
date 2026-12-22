@@ -61,6 +61,7 @@ rm -rf "$CERT_DIR"
 # Loopback only: the dev Grafana password is public. The NAS publishes it on the home network (create-nas.sh).
 if ! docker port "k3d-${CLUSTER_NAME}-serverlb" | grep -q '^30300/'; then
   k3d cluster edit "$CLUSTER_NAME" --port-add "127.0.0.1:3003:30300@loadbalancer"
+  bash "$SCRIPT_DIR/pin-ips.sh" "$CLUSTER_NAME"
 fi
 
 helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \

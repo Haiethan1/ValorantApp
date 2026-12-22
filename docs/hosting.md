@@ -167,6 +167,19 @@ Note that re-running `kubectl apply -k` resets `replicas` back to `1`.
 kubectl -n shamebot scale deployment/bot --replicas=0
 ```
 
+**Surviving reboots (pinned container IPs, #315):**
+After a power cut, `k3d-shamebot-serverlb` can start before `k3d-shamebot-server-0` and take its dynamic Docker IP, leaving k3s restart-looping (`failed to find interface with specified node ip`). `deploy/k3d/pin-ips.sh` pins both containers to their current IPs on `k3d-shamebot` (`create-nas.sh` calls it automatically).
+- **Existing NAS cluster (one-time):** copy `deploy/` over as described above, then run `bash deploy/k3d/pin-ips.sh shamebot`. The bot restarts briefly; no data or secrets are affected.
+- **If the cluster is already restart-looping** (`pin-ips.sh` refuses until this is done): run the commands below, wait for the node to be Ready, then run `bash deploy/k3d/pin-ips.sh shamebot`.
+  ```bash
+  docker stop k3d-shamebot-server-0 k3d-shamebot-serverlb
+  docker start k3d-shamebot-server-0
+  docker start k3d-shamebot-serverlb
+  ```
+- **After `k3d cluster edit`:** `edit` replaces `serverlb` and drops its pin, so re-run `bash deploy/k3d/pin-ips.sh shamebot`.
+- **Check pins:** `docker inspect -f '{{.Name}} {{with index .NetworkSettings.Networks "k3d-shamebot"}}{{.IPAddress}} pinned={{with .IPAMConfig}}{{.IPv4Address}}{{end}}{{end}}' k3d-shamebot-server-0 k3d-shamebot-serverlb`
+- **Power loss:** pinning does not turn the NAS back on. Set "restore power after AC loss" in the NAS settings separately.
+
 ## Monitoring (k3d cluster)
 Cluster monitoring manifests live in [`deploy/k8s/monitoring/`](../deploy/k8s/monitoring/README.md) (`kube-prometheus-stack` Helm values, `PodMonitor` for `app=bot` port `9464` in `shamebot`, `PrometheusRule` alerts, and the `Shamebot` dashboard `ConfigMap`). Cluster Prometheus scrapes the bot pod via `PodMonitor` and Alertmanager posts to Discord via a Secret; Grafana is served over HTTPS (self-signed) on port 3003 to the home network only (no public exposure). Neither stack can report the NAS itself being down (see the `Watchdog` dead-man's-switch follow-up in [`deploy/k8s/monitoring/README.md`](../deploy/k8s/monitoring/README.md)).
 

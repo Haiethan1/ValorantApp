@@ -62,6 +62,8 @@ kubectl -n monitoring rollout status deploy/kube-prometheus-stack-grafana
 sudo "$(command -v k3d)" cluster edit shamebot --port-add "0.0.0.0:3003:30300@loadbalancer"
 ```
 
+`k3d cluster edit` replaces the load balancer container and drops its pinned IP, so re-run `bash deploy/k3d/pin-ips.sh shamebot` afterwards.
+
 The bot keeps running during this. If it sits at `Starting new node` for more than a few minutes, stop it (Ctrl+C) and put the old load balancer back.
 Run these only if `sudo docker ps -a --filter name=serverlb` shows a container named `k3d-shamebot-serverlb-<suffix>` (the old one). Without it, removing the load balancer would leave nothing to restore:
 
