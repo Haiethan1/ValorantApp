@@ -104,11 +104,10 @@ namespace ValorantAppTests
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
 
-            var factoryMock = new Mock<IHttpClientFactory>();
-            factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+            var henrikApi = new ValorantApp.HenrikApi(httpClient, logger ?? NullLogger<BaseValorantProgram>.Instance);
 
             var notifier = new RecordingNotifier();
-            var program = new BaseValorantProgram(sendThrough ?? notifier, factoryMock.Object, logger ?? NullLogger<BaseValorantProgram>.Instance, timeProvider);
+            var program = new BaseValorantProgram(sendThrough ?? notifier, henrikApi, logger ?? NullLogger<BaseValorantProgram>.Instance, timeProvider);
             return (program, notifier, handler);
         }
 
@@ -485,7 +484,7 @@ namespace ValorantAppTests
                 StringAssert.Contains(scrape, "valorantapp_match_recap_delay_bucket{le=\"60\"}");
 
                 // Restarting a program against the populated DB initializes match.last.found.timestamp to the same value.
-                using var restarted = new BaseValorantProgram(new RecordingNotifier(), Mock.Of<IHttpClientFactory>(), NullLogger<BaseValorantProgram>.Instance, clock);
+                using var restarted = new BaseValorantProgram(new RecordingNotifier(), Mock.Of<ValorantApp.IHenrikApi>(), NullLogger<BaseValorantProgram>.Instance, clock);
                 long? restartedLastMatch = null;
                 using var restartedListener = new MeterListener();
                 restartedListener.InstrumentPublished = (i, l) => { if (i.Meter == restarted.Meter && i.Name == "match.last.found.timestamp") l.EnableMeasurementEvents(i); };

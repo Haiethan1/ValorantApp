@@ -12,6 +12,7 @@ using Serilog;
 using Serilog.Extensions.Logging;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Net;
 using System.Reflection;
 using ValorantApp.Database.Extensions;
 using ValorantApp.DiscordBot;
@@ -215,11 +216,21 @@ namespace ValorantApp
             //};
 
             ServiceCollection services = new ServiceCollection();
-            services.AddHttpClient("HenrikApiClient", client =>
+            services.AddHttpClient<IHenrikApi, HenrikApi>("HenrikApiClient", client =>
             {
                 client.BaseAddress = new Uri(options.HenrikBaseUrl);
                 // Test mode never reads real credentials.
-                client.DefaultRequestHeaders.Add("Authorization", options.TestMode ? "test-mode-token" : AppConfig.Current.HenrikApiKey);
+                string? apiKey = options.TestMode ? "test-mode-token" : AppConfig.Current.HenrikApiKey;
+                if (apiKey != null)
+                {
+                    client.DefaultRequestHeaders.Add("Authorization", apiKey);
+                }
+                client.Timeout = TimeSpan.FromSeconds(100);
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AutomaticDecompression = DecompressionMethods.All,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             });
             services.AddLogging(loggingBuilder => loggingBuilder.AddSerilog(dispose: true));
             services.UseMinimalHttpLogger();

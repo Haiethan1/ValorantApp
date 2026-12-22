@@ -123,11 +123,10 @@ namespace ValorantAppTests
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
 
-            var factoryMock = new Mock<IHttpClientFactory>();
-            factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+            var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
             var notifier = new RecordingNotifier();
-            var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, timeProvider);
+            var program = new BaseValorantProgram(notifier, henrikApi, NullLogger<BaseValorantProgram>.Instance, timeProvider);
             return (program, notifier, handler);
         }
 
@@ -645,12 +644,9 @@ namespace ValorantAppTests
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
 
-            var factoryMock = new Mock<IHttpClientFactory>();
-            factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+            var api = new HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
-            var api = new HenrikApi("UnknownUser", "0000", "na", TrackedPuuid, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance);
-
-            var result = await api.AccountQuery()!;
+            var result = await api.AccountQuery("UnknownUser", "0000")!;
 
             Assert.IsNull(result, "HenrikApi.AccountQuery() must cleanly return null when response status is 404");
         }
@@ -698,8 +694,6 @@ namespace ValorantAppTests
                 Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
             });
             var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
-            var factoryMock = new Mock<IHttpClientFactory>();
-            factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
 
             var logs = new List<(Microsoft.Extensions.Logging.LogLevel, string)>();
             var scopes = new List<object>();
@@ -714,8 +708,8 @@ namespace ValorantAppTests
                     (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()))
                 .Callback(new InvocationAction(i => logs.Add(((Microsoft.Extensions.Logging.LogLevel)i.Arguments[0], i.Arguments[2].ToString()!))));
 
-            var api = new HenrikApi("UnknownUser", "0000", "na", TrackedPuuid, factoryMock.Object, loggerMock.Object);
-            var result = await api.AccountQuery()!;
+            var api = new HenrikApi(httpClient, loggerMock.Object);
+            var result = await api.AccountQuery("UnknownUser", "0000")!;
             Assert.IsNull(result);
             return (logs, scopes);
         }

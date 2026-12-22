@@ -71,10 +71,9 @@ namespace ValorantAppTests
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
-            var factoryMock = new Mock<IHttpClientFactory>();
-            factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+            var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
-            var program = new BaseValorantProgram(new RecordingNotifier(), factoryMock.Object, NullLogger<BaseValorantProgram>.Instance);
+            var program = new BaseValorantProgram(new RecordingNotifier(), henrikApi, NullLogger<BaseValorantProgram>.Instance);
             var service = new MmrCommandService(program, NullLogger<MmrCommandService>.Instance);
             return (service, program);
         }
