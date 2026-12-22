@@ -90,19 +90,24 @@ namespace ValorantApp.Valorant
             }
         }
 
-        private HashSet<ulong>? channelIds { get; set; }
+        private readonly object _channelIdsLock = new();
+        // Never changed in place, only replaced, so readers can enumerate it without the lock. Not an ImmutableHashSet: that reorders the channels.
+        private HashSet<ulong>? _channelIds;
 
-        public HashSet<ulong> ChannelIds
+        public IReadOnlySet<ulong> ChannelIds
         {
             get
             {
-                if (channelIds == null)
+                lock (_channelIdsLock)
                 {
-                    channelIds = ValorantChannelMappingsExtension.GetRowDiscordId(Puuid).ToHashSet();
+                    return _channelIds ??= LoadChannelIds();
                 }
-
-                return channelIds;
             }
+        }
+
+        private HashSet<ulong> LoadChannelIds()
+        {
+            return ValorantChannelMappingsExtension.GetRowDiscordId(Puuid).ToHashSet();
         }
 
         #endregion Globals
@@ -154,22 +159,34 @@ namespace ValorantApp.Valorant
 
         public bool AddChannelId(ulong channelId)
         {
-            if (!ChannelIds.Add(channelId))
+            lock (_channelIdsLock)
             {
-                return false;
-            }
+                HashSet<ulong> next = new(ChannelIds);
+                if (!next.Add(channelId))
+                {
+                    return false;
+                }
 
-            return ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(Puuid, channelId));
+                bool inserted = ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(Puuid, channelId));
+                _channelIds = next;
+                return inserted;
+            }
         }
 
         public bool RemoveChannelId(ulong channelId)
         {
-            if (!ChannelIds.Remove(channelId))
+            lock (_channelIdsLock)
             {
-                return false;
-            }
+                HashSet<ulong> next = new(ChannelIds);
+                if (!next.Remove(channelId))
+                {
+                    return false;
+                }
 
-            return ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(Puuid, channelId));
+                bool removed = ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(Puuid, channelId));
+                _channelIds = next;
+                return removed;
+            }
         }
 
         #endregion Database - Channel Mappings

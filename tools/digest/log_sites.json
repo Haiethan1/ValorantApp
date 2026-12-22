@@ -738,6 +738,17 @@
     "method": "SendScheduledMessage"
   },
   {
+    "id": "8478d87b",
+    "level": "WRN",
+    "prefix": "Poll tick skipped: previous tick is still running.",
+    "template": "Poll tick skipped: previous tick is still running.",
+    "literals": [
+      "Poll tick skipped: previous tick is still running."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendScheduledMessage"
+  },
+  {
     "id": "e2c50d7a",
     "level": "ERR",
     "prefix": "Error: ",
@@ -862,6 +873,20 @@
     "literals": [
       "Error: ",
       " - when updating user "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "23895e92",
+    "level": "ERR",
+    "prefix": "Poll tick exceeded ",
+    "template": "Poll tick exceeded {*}s deadline: {*} of {*} players were not finished.",
+    "literals": [
+      "Poll tick exceeded ",
+      "s deadline: ",
+      " of ",
+      " players were not finished."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateMatchQueueUsers"
