@@ -25,6 +25,7 @@ ValorantApp/Database/**
 ValorantApp/DiscordBot/OutboxDispatcher.cs
 ValorantApp/DiscordBot/OutboxEmbedPayload.cs
 ValorantApp/DiscordBot/RrUpdatePayload.cs
+ValorantApp/Valorant/BaseValorantUser.cs
 ValorantApp/Valorant/Enums/EventTypeEnum.cs
 ValorantApp/Valorant/Enums/TeamEnum.cs
 

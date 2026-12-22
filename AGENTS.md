@@ -131,6 +131,7 @@ When the owner names a release scope (an ordered list of issues, tracked on the 
     - nothing in the list below applies. A bug fix also has a test that failed before (say so in the PR).
   - **The owner merges** a PR that touches a file in `.github/protected-paths.txt` or has any of these (the list is the
     minimum; these still apply to files it misses):
+    - guardrails (agent rules, CI, tooling) and startup safety checks;
     - data and secrets: database schema or migrations, code that deletes stored data, persisted enums
       (appending members for game content is fine), secrets;
     - behavior people would see or that spends shared budget: visible Discord changes, a replay that is DIFFERENT or SKIPPED, rate limits;

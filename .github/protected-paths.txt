@@ -6,21 +6,18 @@
 tools/**
 .claude/**
 .agents/**
-AGENTS.md
-CLAUDE.md
+**/AGENTS.md
+**/CLAUDE.md
 REVIEW.md
 
-# Database schema and table definitions
+# Database schema, table definitions and data access (the DDL lives in the DAO classes)
 db/**
-ValorantApp/Database/Tables/**
+ValorantApp/Database/**
 
 # Code that deletes stored data
-ValorantApp/Database/Extensions/DevToolsExtension.cs
-ValorantApp/Database/Extensions/MatchStatsExtension.cs
-ValorantApp/Database/Extensions/OutboxExtension.cs
-ValorantApp/Database/Extensions/ValorantChannelMappingsExtension.cs
-ValorantApp/Database/Extensions/ValorantUsersExtension.cs
+ValorantApp/DiscordBot/LinkCommandService.cs
 ValorantApp/DiscordBot/OutboxDispatcher.cs
+ValorantApp/Valorant/BaseValorantUser.cs
 deploy/k8s/cronjobs/backup/**
 
 # Persisted enums that aren't game content
