@@ -23,14 +23,14 @@ namespace ValorantApp.DiscordBot
     public class LinkCommandService
     {
         private readonly BaseValorantProgram _program;
-        private readonly IHttpClientFactory _httpClientFactory;
+        private readonly IHenrikApi _henrikApi;
         private readonly IServiceProvider _servicesProvider;
         private readonly ILogger<LinkCommandService> _logger;
 
-        public LinkCommandService(BaseValorantProgram program, IHttpClientFactory httpClientFactory, IServiceProvider servicesProvider, ILogger<LinkCommandService> logger)
+        public LinkCommandService(BaseValorantProgram program, IHenrikApi henrikApi, IServiceProvider servicesProvider, ILogger<LinkCommandService> logger)
         {
             _program = program;
-            _httpClientFactory = httpClientFactory;
+            _henrikApi = henrikApi;
             _servicesProvider = servicesProvider;
             _logger = logger;
         }
@@ -52,8 +52,13 @@ namespace ValorantApp.DiscordBot
             BaseValorantUser? valorantUser = null;
             try
             {
-                // Try creating the user. This can throw an exception if the username, tagname, and affinity don't match to a valorant account
-                valorantUser = new BaseValorantUser(username!, tagname!, "na", discordUserId, _httpClientFactory, _servicesProvider.GetRequiredService<ILogger<BaseValorantProgram>>());
+                // Try creating the user. Returns null if the username, tagname, and affinity don't match to a valorant account
+                valorantUser = BaseValorantUser.CreateFromAccountLookupAsync(username!, tagname!, "na", discordUserId, _henrikApi, _servicesProvider.GetRequiredService<ILogger<BaseValorantProgram>>()).GetAwaiter().GetResult();
+                if (valorantUser == null)
+                {
+                    // No name or tag here: player names stay out of the logs.
+                    _logger.LogWarning($"{nameof(AddUser)} - no Valorant account found, or the lookup failed");
+                }
             }
             catch (Exception e)
             {

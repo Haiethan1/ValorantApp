@@ -23,7 +23,7 @@ namespace ValorantApp.Valorant
     {
         private static readonly object DbLock = new object();
 
-        private readonly IHttpClientFactory _httpClientFactory;
+        private readonly IHenrikApi _henrikApi;
         private readonly IDiscordNotifier _notifier;
         private readonly TimeProvider _timeProvider;
         private readonly ILogger<BaseValorantProgram> Logger;
@@ -40,15 +40,15 @@ namespace ValorantApp.Valorant
         private Action? _touchExternalCounters;
 
         [ActivatorUtilitiesConstructor]
-        public BaseValorantProgram(IDiscordNotifier notifier, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider = null)
-            : this(notifier, httpClientFactory, logger, timeProvider, AppConfig.Current.OutboxEnabled)
+        public BaseValorantProgram(IDiscordNotifier notifier, IHenrikApi henrikApi, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider = null)
+            : this(notifier, henrikApi, logger, timeProvider, AppConfig.Current.OutboxEnabled)
         {
         }
 
-        internal BaseValorantProgram(IDiscordNotifier notifier, IHttpClientFactory httpClientFactory, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider, bool outboxEnabled)
+        internal BaseValorantProgram(IDiscordNotifier notifier, IHenrikApi henrikApi, ILogger<BaseValorantProgram> logger, TimeProvider? timeProvider, bool outboxEnabled)
         {
             Users = new();
-            _httpClientFactory = httpClientFactory;
+            _henrikApi = henrikApi;
             _notifier = notifier;
             _timeProvider = timeProvider ?? TimeProvider.System;
             Logger = logger;
@@ -255,7 +255,7 @@ namespace ValorantApp.Valorant
                         continue;
                     }
 
-                    Users.TryAdd(user.Val_puuid, new BaseValorantUser(user, _httpClientFactory, Logger));
+                    Users.TryAdd(user.Val_puuid, new BaseValorantUser(user, _henrikApi, Logger));
                 }
 
                 return true;
@@ -283,7 +283,7 @@ namespace ValorantApp.Valorant
                     return false;
                 }
 
-                Users.TryAdd(valorantUser.Val_puuid, new BaseValorantUser(valorantUser, _httpClientFactory, Logger));
+                Users.TryAdd(valorantUser.Val_puuid, new BaseValorantUser(valorantUser, _henrikApi, Logger));
 
                 return true;
             }

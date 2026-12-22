@@ -21,7 +21,7 @@ namespace ValorantAppTests
             var notifier = new RecordingNotifier();
             var program = new BaseValorantProgram(
                 notifier,
-                new Mock<IHttpClientFactory>().Object,
+                Mock.Of<ValorantApp.IHenrikApi>(),
                 NullLogger<BaseValorantProgram>.Instance);
             return (program, notifier);
         }
@@ -40,7 +40,7 @@ namespace ValorantAppTests
         public async Task RunPollTickAsync_LogsOneSummaryLine()
         {
             var logger = new ListLogger<BaseValorantProgram>();
-            var program = new BaseValorantProgram(new RecordingNotifier(), new Mock<IHttpClientFactory>().Object, logger);
+            var program = new BaseValorantProgram(new RecordingNotifier(), Mock.Of<ValorantApp.IHenrikApi>(), logger);
 
             await program.RunPollTickAsync();
 

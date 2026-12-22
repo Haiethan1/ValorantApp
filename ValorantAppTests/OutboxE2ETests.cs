@@ -112,11 +112,10 @@ namespace ValorantAppTests
 
                 var handler = new StubHttpMessageHandler(matchesJson, mmrHistoryJson);
                 var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
-                var factoryMock = new Mock<IHttpClientFactory>();
-                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+                var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
                 var notifier = new RecordingNotifier();
-                using var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
+                using var program = new BaseValorantProgram(notifier, henrikApi, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
 
                 var gauges = new Dictionary<string, double>();
                 using var listener = new MeterListener();
@@ -182,11 +181,10 @@ namespace ValorantAppTests
 
                 var handler = new StubHttpMessageHandler(matchesJson, mmrHistoryJson);
                 var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
-                var factoryMock = new Mock<IHttpClientFactory>();
-                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+                var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
                 var notifier = new RecordingNotifier();
-                using var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: false);
+                using var program = new BaseValorantProgram(notifier, henrikApi, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: false);
 
                 var publishedInstruments = new List<string>();
                 using var listener = new MeterListener();
@@ -233,9 +231,8 @@ namespace ValorantAppTests
                 ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
                 var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
-                var factoryMock = new Mock<IHttpClientFactory>();
-                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
-                using var directProgram = new BaseValorantProgram(directNotifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: false);
+                var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
+                using var directProgram = new BaseValorantProgram(directNotifier, henrikApi, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: false);
                 await directProgram.RunPollTickAsync();
             }
             finally
@@ -251,9 +248,8 @@ namespace ValorantAppTests
                 ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
                 var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
-                var factoryMock = new Mock<IHttpClientFactory>();
-                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
-                using var outboxProgram = new BaseValorantProgram(outboxNotifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
+                var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
+                using var outboxProgram = new BaseValorantProgram(outboxNotifier, henrikApi, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
                 await outboxProgram.RunPollTickAsync();
                 await outboxProgram.RunOutboxDispatchAsync();
             }
@@ -317,11 +313,10 @@ namespace ValorantAppTests
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, healthyChannelId));
 
                 var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
-                var factoryMock = new Mock<IHttpClientFactory>();
-                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+                var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
                 var notifier = new RecordingNotifier();
-                using var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
+                using var program = new BaseValorantProgram(notifier, henrikApi, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
 
                 await program.RunPollTickAsync();
 
@@ -368,11 +363,10 @@ namespace ValorantAppTests
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
 
                 var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
-                var factoryMock = new Mock<IHttpClientFactory>();
-                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+                var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
                 var notifier = new RecordingNotifier();
-                using var program = new BaseValorantProgram(notifier, factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
+                using var program = new BaseValorantProgram(notifier, henrikApi, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
 
                 await program.RunPollTickAsync();
                 Assert.AreEqual(1, OutboxExtension.GetAllRows().Count(r => r.Kind == Outbox.KindMatchRecap));
@@ -420,13 +414,11 @@ namespace ValorantAppTests
                 ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
 
-                var factoryMock1 = new Mock<IHttpClientFactory>();
-                factoryMock1.Setup(x => x.CreateClient("HenrikApiClient"))
-                    .Returns(() => new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") });
+                var henrikApi1 = new ValorantApp.HenrikApi(new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
 
                 // (a) Process 1: poll, enqueue, dispatch -> sent
                 var notifier1 = new RecordingNotifier();
-                using (var program1 = new BaseValorantProgram(notifier1, factoryMock1.Object, NullLogger<BaseValorantProgram>.Instance, clock1, outboxEnabled: true))
+                using (var program1 = new BaseValorantProgram(notifier1, henrikApi1, NullLogger<BaseValorantProgram>.Instance, clock1, outboxEnabled: true))
                 {
                     await program1.RunPollTickAsync();
                     Assert.AreEqual(1, await program1.RunOutboxDispatchAsync());
@@ -449,11 +441,9 @@ namespace ValorantAppTests
 
                 // Simulated restart: new program/dispatcher instance on the same SQLite file
                 var notifier2 = new RecordingNotifier();
-                var factoryMock2 = new Mock<IHttpClientFactory>();
-                factoryMock2.Setup(x => x.CreateClient("HenrikApiClient"))
-                    .Returns(() => new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") });
+                var henrikApi2 = new ValorantApp.HenrikApi(new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
 
-                using (var program2 = new BaseValorantProgram(notifier2, factoryMock2.Object, NullLogger<BaseValorantProgram>.Instance, clock1, outboxEnabled: true))
+                using (var program2 = new BaseValorantProgram(notifier2, henrikApi2, NullLogger<BaseValorantProgram>.Instance, clock1, outboxEnabled: true))
                 {
                     await program2.RunPollTickAsync();
                     Assert.AreEqual(0, await program2.RunOutboxDispatchAsync());
@@ -470,11 +460,9 @@ namespace ValorantAppTests
                 string matchesJson2 = root2.ToString(Newtonsoft.Json.Formatting.None);
                 string mmrHistoryJson2 = LoadRewrittenMmrHistoryFixture(matchId2, newTier: 22, rrChange: 15);
 
-                var factoryMock3 = new Mock<IHttpClientFactory>();
-                factoryMock3.Setup(x => x.CreateClient("HenrikApiClient"))
-                    .Returns(() => new HttpClient(new StubHttpMessageHandler(matchesJson2, mmrHistoryJson2)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") });
+                var henrikApi3 = new ValorantApp.HenrikApi(new HttpClient(new StubHttpMessageHandler(matchesJson2, mmrHistoryJson2)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
 
-                using (var program3 = new BaseValorantProgram(new RecordingNotifier(), factoryMock3.Object, NullLogger<BaseValorantProgram>.Instance, clock1, outboxEnabled: true))
+                using (var program3 = new BaseValorantProgram(new RecordingNotifier(), henrikApi3, NullLogger<BaseValorantProgram>.Instance, clock1, outboxEnabled: true))
                 {
                     await program3.RunPollTickAsync();
                     Outbox? claimed = OutboxExtension.ClaimNextDueRow(t0, OutboxDispatcher.DefaultLeaseTimeout, OutboxDispatcher.DefaultMaxAttempts);
@@ -487,7 +475,7 @@ namespace ValorantAppTests
                 // accepted the message, one duplicate is possible), so we only assert the reclaim sends and ends 'sent'.
                 var clockAfterLease = new FixedTimeProvider(new DateTimeOffset(t0.Add(OutboxDispatcher.DefaultLeaseTimeout).AddSeconds(1)));
                 var notifier4 = new RecordingNotifier();
-                using (var program4 = new BaseValorantProgram(notifier4, factoryMock3.Object, NullLogger<BaseValorantProgram>.Instance, clockAfterLease, outboxEnabled: true))
+                using (var program4 = new BaseValorantProgram(notifier4, henrikApi3, NullLogger<BaseValorantProgram>.Instance, clockAfterLease, outboxEnabled: true))
                 {
                     Assert.AreEqual(1, await program4.RunOutboxDispatchAsync());
                     Assert.AreEqual(1, notifier4.Sent.Count, "Reclaimed row must be posted once by the restarted dispatcher");
@@ -522,8 +510,7 @@ namespace ValorantAppTests
 
                 var handler = new StubHttpMessageHandler(matchesJson, mmrHistoryJson);
                 var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
-                var factoryMock = new Mock<IHttpClientFactory>();
-                factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+                var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
                 var initializedOutcomes = new List<(string Outcome, long Value)>();
                 var recapDelays = new List<double>();
@@ -549,7 +536,7 @@ namespace ValorantAppTests
                 });
                 listener.Start();
 
-                using var program = new BaseValorantProgram(new RecordingNotifier(), factoryMock.Object, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
+                using var program = new BaseValorantProgram(new RecordingNotifier(), henrikApi, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
                 global::ValorantApp.ValorantApp.InitializeMetrics(program);
 
                 CollectionAssert.IsSubsetOf(

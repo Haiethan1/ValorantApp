@@ -48,6 +48,17 @@
     "method": "AddUser"
   },
   {
+    "id": "ae614a4f",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*} - no Valorant account found, or the lookup failed",
+    "literals": [
+      " - no Valorant account found, or the lookup failed"
+    ],
+    "file": "ValorantApp/DiscordBot/LinkCommandService.cs",
+    "method": "AddUser"
+  },
+  {
     "id": "b2c1c10f",
     "level": "ERR",
     "prefix": "Outbox row ",

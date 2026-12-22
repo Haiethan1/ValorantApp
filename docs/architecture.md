@@ -56,6 +56,9 @@
 is commented out.
 
 ## HenrikDev API (`HenrikApi.cs`)
+`HenrikApi` is a stateless typed client (`IHenrikApi`), registered in `Program.BuildServices` with decompression,
+a 100s timeout and pooled connection lifetime. Every call takes a `CancellationToken`.
+
 Endpoints: `v1/account/{name}/{tag}`, `v2/by-puuid/mmr/{region}/{puuid}`,
 `v1/by-puuid/mmr-history/{region}/{puuid}`, `v3/by-puuid/matches/{region}/{puuid}?mode=&map=&size=`.
 Rate limiting is passive. The client reads `x-ratelimit-*` headers and logs a warning at 60% used and
