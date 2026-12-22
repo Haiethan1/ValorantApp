@@ -178,7 +178,7 @@ heuristic, so it can't see a weakened fixture or a widened tolerance in a helper
   daily report only counts **competitive** matches, so its tests use the competitive fixture seeded straight into SQLite.
 - **Time:** inject a `FixedTimeProvider` instead of relying on the real date.
 - **E2E recipe** (copy `PollTickE2ETests`): seed via DAOs, build the program with `RecordingNotifier` and a
-  `Mock<IHttpClientFactory>` returning an `HttpClient` over a stub handler (route by path; unknown endpoints return
+  `new HenrikApi(httpClient, logger)` whose `HttpClient` sits over a stub handler (route by path; unknown endpoints return
   404, which `HenrikApi` tolerates), call `RunPollTickAsync()`, assert, then clean up in `finally`
   (`DevToolsExtension.DeleteMatchEverywhere` + remove the seeded user/channel).
 - A "does not happen" assertion (e.g. no duplicate post) must also prove the action was attempted (e.g. the second

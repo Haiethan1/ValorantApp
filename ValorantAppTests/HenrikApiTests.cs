@@ -553,6 +553,18 @@ namespace ValorantAppTests
             Assert.AreEqual(string.Empty, captured.Fragment);
         }
 
+        [TestMethod]
+        public async Task AccountQuery_IgnoresTrailingWhitespaceInTag()
+        {
+            string endpoint = $"https://api.henrikdev.xyz/valorant/v1/account/{_username}/{_tagName}";
+            SetEndpoint(endpoint, V1AccountMock);
+            HenrikApi api = CreateHenrikApi();
+
+            var result = await api.AccountQuery(_username, _tagName + " ");
+
+            Assert.IsNotNull(result?.Data);
+        }
+
         private sealed class TrackingHttpContent(string body, CancellationToken? waitForCancel = null) : HttpContent
         {
             public bool Disposed { get; private set; }

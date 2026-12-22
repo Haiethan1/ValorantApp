@@ -54,6 +54,11 @@ namespace ValorantApp.DiscordBot
             {
                 // Try creating the user. Returns null if the username, tagname, and affinity don't match to a valorant account
                 valorantUser = BaseValorantUser.CreateFromAccountLookupAsync(username!, tagname!, "na", discordUserId, _henrikApi, _servicesProvider.GetRequiredService<ILogger<BaseValorantProgram>>()).GetAwaiter().GetResult();
+                if (valorantUser == null)
+                {
+                    // No name or tag here: player names stay out of the logs.
+                    _logger.LogWarning($"{nameof(AddUser)} - no Valorant account found, or the lookup failed");
+                }
             }
             catch (Exception e)
             {
@@ -63,8 +68,6 @@ namespace ValorantApp.DiscordBot
             // Could not find the valorant account
             if (valorantUser == null)
             {
-                // No name or tag here: player names stay out of the logs.
-                _logger.LogWarning($"{nameof(AddUser)} - no Valorant account found, or the lookup failed");
                 return CommandResult.Error("Valorant user cannot be found or API failed to respond. Please check the user info again.");
             }
 

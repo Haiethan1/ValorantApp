@@ -27,7 +27,8 @@ namespace ValorantApp
 
         public Task<JsonObjectHenrik<AccountJson>?> AccountQuery(string username, string tagName, CancellationToken cancellationToken = default)
         {
-            string endpoint = $"v1/account/{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(tagName)}";
+            // TrimEnd: Uri used to drop whitespace at the end of the path, so a trailing space in the tag still matched.
+            string endpoint = $"v1/account/{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(tagName.TrimEnd())}";
             return GetAndParseAsync<JsonObjectHenrik<AccountJson>>(endpoint, nameof(AccountQuery), cancellationToken);
         }
 
