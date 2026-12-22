@@ -1,0 +1,896 @@
+using Discord;
+using Discord.Interactions;
+using Discord.WebSocket;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
+using Newtonsoft.Json.Linq;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using ValorantApp;
+using ValorantApp.Database.Extensions;
+using ValorantApp.Database.Tables;
+using ValorantApp.DiscordBot;
+using ValorantApp.HenrikJson;
+using ValorantApp.Valorant;
+
+namespace ValorantAppTests
+{
+    /// <summary>
+    /// Handler tests for DiscordBotSlashCommands (option parsing, caller vs target IDs,
+    /// embed building, dev-owner/env gating, defer/follow-up routing, and InteractionService loading).
+    /// Note: These tests share static DB state (SQLite connection) and AppConfig.Current, so MSTest runs them sequentially.
+    /// </summary>
+    [TestClass]
+    [DoNotParallelize]
+    public class SlashCommandHandlerTests
+    {
+        private const string CallerPuuid = "11111111-2222-3333-4444-000000000001";
+        private const string TargetPuuid = "11111111-2222-3333-4444-000000000002";
+        private const ulong CallerDiscordId = 100000000000000001UL;
+        private const ulong TargetDiscordId = 100000000000000002UL;
+        private const ulong OwnerDiscordId = 200000000000000001UL;
+        private const ulong TeamOwnerDiscordId = 200000000000000002UL;
+        private const ulong NonOwnerDiscordId = 300000000000000001UL;
+        private const ulong TestChannelId = 900000000000000001UL;
+        private const ulong SecondChannelId = 900000000000000002UL;
+
+        #region Helpers
+
+        private sealed class StubHttpMessageHandler : HttpMessageHandler
+        {
+            private readonly string? _mmrJson;
+            private readonly string? _accountJson;
+            private readonly HttpStatusCode _statusCode;
+
+            public string? LastRequestUrl { get; private set; }
+
+            public StubHttpMessageHandler(string? mmrJson = null, string? accountJson = null, HttpStatusCode statusCode = HttpStatusCode.OK)
+            {
+                _mmrJson = mmrJson;
+                _accountJson = accountJson;
+                _statusCode = statusCode;
+            }
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
+            {
+                string url = req.RequestUri?.ToString() ?? string.Empty;
+                LastRequestUrl = url;
+
+                if (_statusCode == HttpStatusCode.OK && _mmrJson != null && url.Contains("v2/by-puuid/mmr", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(_mmrJson, Encoding.UTF8, "application/json")
+                    });
+                }
+
+                if (_statusCode == HttpStatusCode.OK && _accountJson != null && url.Contains("v1/account", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(_accountJson, Encoding.UTF8, "application/json")
+                    });
+                }
+
+                return Task.FromResult(new HttpResponseMessage(_statusCode == HttpStatusCode.OK ? HttpStatusCode.NotFound : _statusCode)
+                {
+                    Content = new StringContent("{\"status\":404,\"message\":\"Not Found\"}", Encoding.UTF8, "application/json")
+                });
+            }
+        }
+
+        private sealed class InteractionHarness
+        {
+            public DiscordBotSlashCommands Module { get; init; } = null!;
+            public BaseValorantProgram Program { get; init; } = null!;
+            public RecordingNotifier Notifier { get; init; } = null!;
+            public Mock<IInteractionContext> ContextMock { get; init; } = null!;
+            public Mock<ISlashCommandInteraction> SlashInteractionMock { get; init; } = null!;
+            public Mock<IComponentInteraction> ComponentInteractionMock { get; init; } = null!;
+            public bool HasResponded { get; set; }
+            public int DeferCount { get; set; }
+            public int RespondCount { get; set; }
+            public int FollowupCount { get; set; }
+            public string? LastText { get; set; }
+            public Embed? LastEmbed { get; set; }
+            public MessageComponent? LastComponents { get; set; }
+        }
+
+        private static string LoadFixture(string fixtureName)
+        {
+            string path = File.Exists(Path.Combine("../../../MockJsonResponse", fixtureName))
+                ? Path.Combine("../../../MockJsonResponse", fixtureName)
+                : Path.Combine(AppContext.BaseDirectory, "../../../MockJsonResponse", fixtureName);
+            return File.ReadAllText(path);
+        }
+
+        private static string CreateAccountJson(string puuid, string name, string tag) =>
+            $"{{\"status\":200,\"data\":{{\"puuid\":\"{puuid}\",\"region\":\"na\",\"account_level\":50,\"name\":\"{name}\",\"tag\":\"{tag}\"}}}}";
+
+        private static (Matches Match, MatchStats Stats, string MatchId) CreateTestMatch(
+            string puuid,
+            DateTime matchTime,
+            string customMatchId,
+            int rrChange = 18,
+            int newTier = 19)
+        {
+            string raw = LoadFixture("Matches_11_4_2023.json");
+            var root = JObject.Parse(raw);
+            var metadata = root["data"]![0]!["metadata"]!;
+            metadata["matchid"] = customMatchId;
+            metadata["game_start"] = new DateTimeOffset(matchTime).ToUnixTimeSeconds();
+            metadata["game_start_patched"] = matchTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+
+            var matchJson = root["data"]![0]!.ToObject<MatchJson>()!;
+            // Point the fixture player at the seeded puuid so SetupReport finds the row.
+            foreach (var p in matchJson.Players.All_Players)
+            {
+                if (p.Puuid == matchJson.Players.All_Players[0].Puuid)
+                {
+                    p.Puuid = puuid;
+                    break;
+                }
+            }
+
+            var mmr = new MmrHistoryJson { Mmr_change_to_last_game = rrChange, Currenttier = newTier };
+            var matches = MatchesExtension.CreateFromJson(matchJson)!;
+            var stats = MatchStatsExtension.CreateFromJson(matchJson, mmr, puuid)!;
+            return (matches, stats, customMatchId);
+        }
+
+        private static BaseValorantProgram CreateProgram(
+            HttpMessageHandler? handler,
+            RecordingNotifier notifier,
+            TimeProvider? timeProvider,
+            out Mock<IHttpClientFactory> factoryMock)
+        {
+            var httpClient = new HttpClient(handler ?? new StubHttpMessageHandler())
+            {
+                BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
+            };
+            factoryMock = new Mock<IHttpClientFactory>();
+            factoryMock.Setup(x => x.CreateClient("HenrikApiClient")).Returns(httpClient);
+
+            return new BaseValorantProgram(
+                notifier,
+                factoryMock.Object,
+                NullLogger<BaseValorantProgram>.Instance,
+                timeProvider,
+                outboxEnabled: false);
+        }
+
+        private static IUser MockUser(ulong id, string username)
+        {
+            var userMock = new Mock<IUser>();
+            userMock.SetupGet(u => u.Id).Returns(id);
+            userMock.SetupGet(u => u.Username).Returns(username);
+            return userMock.Object;
+        }
+
+        private static IApplicationCommandInteractionDataOption MockOption(object? value)
+        {
+            var opt = new Mock<IApplicationCommandInteractionDataOption>();
+            opt.SetupGet(o => o.Value).Returns(value);
+            return opt.Object;
+        }
+
+        private static IApplication MockApplication(ulong? ownerId, ulong? teamOwnerId = null)
+        {
+            var appMock = new Mock<IApplication>();
+            if (ownerId.HasValue)
+            {
+                appMock.SetupGet(a => a.Owner).Returns(MockUser(ownerId.Value, "BotOwner"));
+            }
+
+            if (teamOwnerId.HasValue)
+            {
+                var teamMock = new Mock<ITeam>();
+                teamMock.SetupGet(t => t.OwnerUserId).Returns(teamOwnerId.Value);
+                appMock.SetupGet(a => a.Team).Returns(teamMock.Object);
+            }
+
+            return appMock.Object;
+        }
+
+        private static InteractionHarness CreateHarness(
+            ulong callerId = CallerDiscordId,
+            string callerUsername = "CallerUser",
+            ulong channelId = TestChannelId,
+            IReadOnlyCollection<IApplicationCommandInteractionDataOption>? options = null,
+            HttpMessageHandler? handler = null,
+            TimeProvider? timeProvider = null,
+            IApplication? application = null,
+            bool isComponent = false)
+        {
+            var notifier = new RecordingNotifier();
+            var program = CreateProgram(handler, notifier, timeProvider, out var factoryMock);
+
+            var services = new ServiceCollection();
+            services.AddSingleton(program);
+            services.AddSingleton<ILogger<BaseValorantProgram>>(NullLogger<BaseValorantProgram>.Instance);
+            var serviceProvider = services.BuildServiceProvider();
+
+            var linkService = new LinkCommandService(program, factoryMock.Object, serviceProvider, NullLogger<LinkCommandService>.Instance);
+            var mmrService = new MmrCommandService(program, NullLogger<MmrCommandService>.Instance);
+            var socketClient = new DiscordSocketClient();
+            var module = new DiscordBotSlashCommands(socketClient, serviceProvider, NullLogger<global::ValorantApp.ValorantApp>.Instance, linkService, mmrService);
+
+            var harness = new InteractionHarness
+            {
+                Module = module,
+                Program = program,
+                Notifier = notifier,
+                ContextMock = new Mock<IInteractionContext>(),
+                SlashInteractionMock = new Mock<ISlashCommandInteraction>(),
+                ComponentInteractionMock = new Mock<IComponentInteraction>(),
+            };
+
+            var channelMock = new Mock<IMessageChannel>();
+            channelMock.SetupGet(c => c.Id).Returns(channelId);
+
+            var clientMock = new Mock<IDiscordClient>();
+            clientMock.Setup(c => c.GetApplicationInfoAsync(It.IsAny<RequestOptions>()))
+                .ReturnsAsync(application ?? MockApplication(OwnerDiscordId));
+
+            var dataMock = new Mock<IApplicationCommandInteractionData>();
+            dataMock.SetupGet(d => d.Options).Returns(options ?? Array.Empty<IApplicationCommandInteractionDataOption>());
+            harness.SlashInteractionMock.SetupGet(i => i.Data).Returns(dataMock.Object);
+
+            void WireInteraction<T>(Mock<T> mock) where T : class, IDiscordInteraction
+            {
+                mock.SetupGet(i => i.HasResponded).Returns(() => harness.HasResponded);
+                mock.Setup(i => i.DeferAsync(It.IsAny<bool>(), It.IsAny<RequestOptions>()))
+                    .Callback(() =>
+                    {
+                        harness.DeferCount++;
+                        harness.HasResponded = true;
+                    })
+                    .Returns(Task.CompletedTask);
+                mock.Setup(i => i.RespondAsync(
+                        It.IsAny<string?>(), It.IsAny<Embed[]?>(), It.IsAny<bool>(), It.IsAny<bool>(),
+                        It.IsAny<AllowedMentions?>(), It.IsAny<MessageComponent?>(), It.IsAny<Embed?>(),
+                        It.IsAny<RequestOptions?>(), It.IsAny<PollProperties?>(), It.IsAny<MessageFlags>()))
+                    .Callback<string?, Embed[]?, bool, bool, AllowedMentions?, MessageComponent?, Embed?, RequestOptions?, PollProperties?, MessageFlags>(
+                        (text, _, _, _, _, components, embed, _, _, _) =>
+                        {
+                            harness.RespondCount++;
+                            harness.LastText = text;
+                            harness.LastEmbed = embed;
+                            harness.LastComponents = components;
+                        })
+                    .Returns(Task.CompletedTask);
+                mock.Setup(i => i.FollowupAsync(
+                        It.IsAny<string?>(), It.IsAny<Embed[]?>(), It.IsAny<bool>(), It.IsAny<bool>(),
+                        It.IsAny<AllowedMentions?>(), It.IsAny<MessageComponent?>(), It.IsAny<Embed?>(),
+                        It.IsAny<RequestOptions?>(), It.IsAny<PollProperties?>(), It.IsAny<MessageFlags>()))
+                    .Callback<string?, Embed[]?, bool, bool, AllowedMentions?, MessageComponent?, Embed?, RequestOptions?, PollProperties?, MessageFlags>(
+                        (text, _, _, _, _, components, embed, _, _, _) =>
+                        {
+                            harness.FollowupCount++;
+                            harness.LastText = text;
+                            harness.LastEmbed = embed;
+                            harness.LastComponents = components;
+                        })
+                    .ReturnsAsync(new Mock<IUserMessage>().Object);
+            }
+
+            WireInteraction(harness.SlashInteractionMock);
+            WireInteraction(harness.ComponentInteractionMock);
+
+            harness.ContextMock.SetupGet(c => c.User).Returns(MockUser(callerId, callerUsername));
+            harness.ContextMock.SetupGet(c => c.Channel).Returns(channelMock.Object);
+            harness.ContextMock.SetupGet(c => c.Client).Returns(clientMock.Object);
+            harness.ContextMock.SetupGet(c => c.Interaction).Returns(isComponent ? harness.ComponentInteractionMock.Object : harness.SlashInteractionMock.Object);
+
+            ((IInteractionModuleBase)module).SetContext(harness.ContextMock.Object);
+            return harness;
+        }
+
+        private static void SeedUser(string puuid, string username, string tag, ulong discordId, params ulong[] channelIds)
+        {
+            ValorantUsersExtension.InsertRow(new ValorantUsers(username, tag, "na", puuid, discordId));
+            foreach (ulong channelId in channelIds)
+            {
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(puuid, channelId));
+            }
+        }
+
+        private static void CleanupUser(string puuid, ulong discordId)
+        {
+            foreach (ulong channelId in ValorantChannelMappingsExtension.GetRowDiscordId(puuid).ToList())
+            {
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(puuid, channelId));
+            }
+
+            ValorantUsersExtension.DeleteRow(puuid, discordId);
+        }
+
+        private static async Task WithEnvAsync(string envValue, Func<Task> action)
+        {
+            string? previousEnv = Environment.GetEnvironmentVariable(AppConfig.EnvVar);
+            bool previousIsProd = AppConfig.Current.IsProduction;
+            try
+            {
+                Environment.SetEnvironmentVariable(AppConfig.EnvVar, envValue);
+                AppConfig.Load(new AppOptions { TestMode = true });
+                await action();
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(AppConfig.EnvVar, previousIsProd ? "Production" : "Development");
+                AppConfig.Load(new AppOptions { TestMode = true });
+                Environment.SetEnvironmentVariable(AppConfig.EnvVar, previousEnv);
+            }
+        }
+
+        #endregion
+
+        #region /mmr
+
+        [TestMethod]
+        public async Task Mmr_DefaultsToCaller_BuildsExpectedEmbedAndUsesFollowup()
+        {
+            var handler = new StubHttpMessageHandler(mmrJson: LoadFixture("MmrV2.json"));
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                var h = CreateHarness(callerId: CallerDiscordId, callerUsername: "Caller", handler: handler);
+
+                await h.Module.SlashGetMMROfDiscordUser();
+
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(Color.DarkGreen, h.LastEmbed.Color);
+                Assert.AreEqual("FakePlayer#NA1", h.LastEmbed.Author?.Name);
+                Assert.AreEqual("Ascendant 2", h.LastEmbed.Title);
+                Assert.AreEqual("Current RR: 50", h.LastEmbed.Description);
+                Assert.AreEqual("RR Change to last game: 18", h.LastEmbed.Footer?.Text);
+                Assert.AreEqual("https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/22/smallicon.png", h.LastEmbed.Thumbnail?.Url);
+            }
+            finally
+            {
+                CleanupUser(CallerPuuid, CallerDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public async Task Mmr_OptionUser_QueriesTargetInsteadOfCaller()
+        {
+            var handler = new StubHttpMessageHandler(mmrJson: LoadFixture("MmrV2.json"));
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                SeedUser(TargetPuuid, "TargetVal", "NA1", TargetDiscordId, TestChannelId);
+                var targetUser = MockUser(TargetDiscordId, "Target");
+                var h = CreateHarness(
+                    callerId: CallerDiscordId,
+                    callerUsername: "Caller",
+                    options: [MockOption(targetUser)],
+                    handler: handler);
+
+                await h.Module.SlashGetMMROfDiscordUser();
+
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.IsNotNull(handler.LastRequestUrl);
+                StringAssert.Contains(handler.LastRequestUrl, TargetPuuid);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(Color.DarkGreen, h.LastEmbed.Color);
+            }
+            finally
+            {
+                CleanupUser(CallerPuuid, CallerDiscordId);
+                CleanupUser(TargetPuuid, TargetDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public async Task Mmr_ErrorReply_SendsDarkRedEmbedViaFollowup()
+        {
+            var h = CreateHarness(callerId: CallerDiscordId, callerUsername: "UnlinkedCaller");
+
+            await h.Module.SlashGetMMROfDiscordUser();
+
+            Assert.AreEqual(1, h.DeferCount);
+            Assert.AreEqual(1, h.FollowupCount);
+            Assert.AreEqual(0, h.RespondCount);
+            Assert.IsNotNull(h.LastEmbed);
+            Assert.AreEqual(Color.DarkRed, h.LastEmbed.Color);
+            Assert.AreEqual("Could not find Valorant User for Discord User UnlinkedCaller", h.LastEmbed.Description);
+        }
+
+        #endregion
+
+        #region /addme, /addchannel, /deletechannel, /deleteuser
+
+        [TestMethod]
+        public async Task AddUser_PassesOptionsInOrderAndChannelIdToLinkService()
+        {
+            var handler = new StubHttpMessageHandler(accountJson: CreateAccountJson(CallerPuuid, "MyName", "1234"));
+            try
+            {
+                var h = CreateHarness(
+                    callerId: CallerDiscordId,
+                    channelId: TestChannelId,
+                    options: [MockOption("MyName"), MockOption("1234")],
+                    handler: handler);
+
+                await h.Module.AddUser();
+
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(handler.LastRequestUrl);
+                StringAssert.Contains(handler.LastRequestUrl, "v1/account/MyName/1234");
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(Color.DarkGreen, h.LastEmbed.Color);
+                Assert.AreEqual("Valorant User MyName#1234 created!", h.LastEmbed.Description);
+
+                var stored = ValorantUsersExtension.GetRowDiscordId(CallerDiscordId);
+                Assert.IsNotNull(stored);
+                Assert.AreEqual(CallerPuuid, stored.Val_puuid);
+                CollectionAssert.Contains(ValorantChannelMappingsExtension.GetRowDiscordId(CallerPuuid).ToList(), TestChannelId);
+            }
+            finally
+            {
+                CleanupUser(CallerPuuid, CallerDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public async Task AddUser_MissingOption_ThrowsNullReferenceLikeSocketOptionCast()
+        {
+            var h = CreateHarness(options: [MockOption("OnlyUsername")]);
+
+            await Assert.ThrowsExactlyAsync<NullReferenceException>(() => h.Module.AddUser());
+            Assert.AreEqual(1, h.DeferCount);
+        }
+
+        [TestMethod]
+        public async Task AddChannel_UsesCallerId()
+        {
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                SeedUser(TargetPuuid, "TargetVal", "NA1", TargetDiscordId, TestChannelId);
+                var h = CreateHarness(callerId: CallerDiscordId, callerUsername: "Caller", channelId: SecondChannelId);
+
+                await h.Module.AddChannel();
+
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(Color.DarkGreen, h.LastEmbed.Color);
+                Assert.AreEqual("Channel is added for Discord User Caller", h.LastEmbed.Description);
+                CollectionAssert.Contains(ValorantChannelMappingsExtension.GetRowDiscordId(CallerPuuid).ToList(), SecondChannelId);
+                CollectionAssert.DoesNotContain(ValorantChannelMappingsExtension.GetRowDiscordId(TargetPuuid).ToList(), SecondChannelId);
+            }
+            finally
+            {
+                CleanupUser(CallerPuuid, CallerDiscordId);
+                CleanupUser(TargetPuuid, TargetDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public async Task DeleteChannel_UsesCallerId()
+        {
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                SeedUser(TargetPuuid, "TargetVal", "NA1", TargetDiscordId, TestChannelId);
+                var h = CreateHarness(callerId: CallerDiscordId, callerUsername: "Caller", channelId: TestChannelId);
+
+                await h.Module.DeleteChannel();
+
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(Color.DarkGreen, h.LastEmbed.Color);
+                Assert.AreEqual("Discord User Caller is no longer associated to Shamebot.", h.LastEmbed.Description);
+                Assert.IsNull(ValorantUsersExtension.GetRowDiscordId(CallerDiscordId));
+                Assert.IsNotNull(ValorantUsersExtension.GetRowDiscordId(TargetDiscordId));
+            }
+            finally
+            {
+                CleanupUser(CallerPuuid, CallerDiscordId);
+                CleanupUser(TargetPuuid, TargetDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public async Task DeleteUser_MissingOption_ReturnsError()
+        {
+            var h = CreateHarness(options: Array.Empty<IApplicationCommandInteractionDataOption>());
+
+            await h.Module.DeleteUser();
+
+            Assert.AreEqual(1, h.DeferCount);
+            Assert.AreEqual(1, h.FollowupCount);
+            Assert.AreEqual(0, h.RespondCount);
+            Assert.IsNotNull(h.LastEmbed);
+            Assert.AreEqual(Color.DarkRed, h.LastEmbed.Color);
+            Assert.AreEqual("Invalid Discord User", h.LastEmbed.Description);
+        }
+
+        [TestMethod]
+        public async Task DeleteUser_UsesTargetIdNotCallerId()
+        {
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                SeedUser(TargetPuuid, "TargetVal", "NA1", TargetDiscordId, TestChannelId);
+                var target = MockUser(TargetDiscordId, "Target");
+                var h = CreateHarness(
+                    callerId: CallerDiscordId,
+                    callerUsername: "Caller",
+                    channelId: TestChannelId,
+                    options: [MockOption(target)]);
+
+                await h.Module.DeleteUser();
+
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(Color.DarkGreen, h.LastEmbed.Color);
+                Assert.AreEqual("Discord User Target is no longer associated to Shamebot.", h.LastEmbed.Description);
+                Assert.IsNotNull(ValorantUsersExtension.GetRowDiscordId(CallerDiscordId));
+                Assert.IsNull(ValorantUsersExtension.GetRowDiscordId(TargetDiscordId));
+            }
+            finally
+            {
+                CleanupUser(CallerPuuid, CallerDiscordId);
+                CleanupUser(TargetPuuid, TargetDiscordId);
+            }
+        }
+
+        #endregion
+
+        #region /devdeletematch
+
+        [TestMethod]
+        public async Task DevDeleteMatch_RefusedInProduction()
+        {
+            await WithEnvAsync("Production", async () =>
+            {
+                var h = CreateHarness(callerId: OwnerDiscordId, application: MockApplication(OwnerDiscordId));
+
+                await h.Module.DevDeleteLastMatch();
+
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(Color.DarkRed, h.LastEmbed.Color);
+                Assert.AreEqual("This command is only available on the dev bot.", h.LastEmbed.Description);
+            });
+        }
+
+        [TestMethod]
+        public async Task DevDeleteMatch_RefusedForNonOwner()
+        {
+            await WithEnvAsync("Development", async () =>
+            {
+                var h = CreateHarness(callerId: NonOwnerDiscordId, application: MockApplication(OwnerDiscordId, TeamOwnerDiscordId));
+
+                await h.Module.DevDeleteLastMatch();
+
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(Color.DarkRed, h.LastEmbed.Color);
+                Assert.AreEqual("Only the bot owner can use this command.", h.LastEmbed.Description);
+            });
+        }
+
+        [TestMethod]
+        public async Task DevDeleteMatch_TeamOwnerAllowed_NotLinked()
+        {
+            await WithEnvAsync("Development", async () =>
+            {
+                var h = CreateHarness(callerId: TeamOwnerDiscordId, application: MockApplication(OwnerDiscordId, TeamOwnerDiscordId));
+
+                await h.Module.DevDeleteLastMatch();
+
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(Color.DarkRed, h.LastEmbed.Color);
+                Assert.AreEqual("No Valorant account is linked to you. Use /addme first.", h.LastEmbed.Description);
+            });
+        }
+
+        [TestMethod]
+        public async Task DevDeleteMatch_OwnerWithNoMatch_ReturnsError()
+        {
+            await WithEnvAsync("Development", async () =>
+            {
+                try
+                {
+                    SeedUser(CallerPuuid, "OwnerVal", "NA1", OwnerDiscordId, TestChannelId);
+                    var h = CreateHarness(callerId: OwnerDiscordId, application: MockApplication(OwnerDiscordId));
+
+                    await h.Module.DevDeleteLastMatch();
+
+                    Assert.AreEqual(1, h.DeferCount);
+                    Assert.AreEqual(1, h.FollowupCount);
+                    Assert.IsNotNull(h.LastEmbed);
+                    Assert.AreEqual(Color.DarkRed, h.LastEmbed.Color);
+                    Assert.AreEqual("No stored match found for your account.", h.LastEmbed.Description);
+                }
+                finally
+                {
+                    CleanupUser(CallerPuuid, OwnerDiscordId);
+                }
+            });
+        }
+
+        [TestMethod]
+        public async Task DevDeleteMatch_Success_DeletesLatestMatch()
+        {
+            const string matchId = "dev-delete-match-001";
+            await WithEnvAsync("Development", async () =>
+            {
+                try
+                {
+                    SeedUser(CallerPuuid, "OwnerVal", "NA1", OwnerDiscordId, TestChannelId);
+                    var (match, stats, _) = CreateTestMatch(CallerPuuid, new DateTime(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc), matchId);
+                    MatchesExtension.InsertRow(match);
+                    MatchStatsExtension.InsertRow(stats);
+
+                    var h = CreateHarness(callerId: OwnerDiscordId, application: MockApplication(OwnerDiscordId));
+
+                    await h.Module.DevDeleteLastMatch();
+
+                    Assert.AreEqual(1, h.DeferCount);
+                    Assert.AreEqual(1, h.FollowupCount);
+                    Assert.AreEqual(0, h.RespondCount);
+                    Assert.IsNotNull(h.LastEmbed);
+                    Assert.AreEqual(Color.DarkGreen, h.LastEmbed.Color);
+                    StringAssert.Contains(h.LastEmbed.Description, matchId);
+                    Assert.IsNull(DevToolsExtension.GetLatestMatchIdForUser(CallerPuuid));
+                }
+                finally
+                {
+                    DevToolsExtension.DeleteMatchEverywhere(matchId);
+                    CleanupUser(CallerPuuid, OwnerDiscordId);
+                }
+            });
+        }
+
+        #endregion
+
+        #region /devdailyreport
+
+        [TestMethod]
+        public async Task DevDailyReport_RefusedInProduction()
+        {
+            await WithEnvAsync("Production", async () =>
+            {
+                var h = CreateHarness(callerId: OwnerDiscordId, application: MockApplication(OwnerDiscordId));
+
+                await h.Module.DevDailyReport();
+
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(Color.DarkRed, h.LastEmbed.Color);
+                Assert.AreEqual("This command is only available on the dev bot.", h.LastEmbed.Description);
+            });
+        }
+
+        [TestMethod]
+        public async Task DevDailyReport_RefusedForNonOwner()
+        {
+            await WithEnvAsync("Development", async () =>
+            {
+                var h = CreateHarness(callerId: NonOwnerDiscordId, application: MockApplication(OwnerDiscordId, TeamOwnerDiscordId));
+
+                await h.Module.DevDailyReport();
+
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(Color.DarkRed, h.LastEmbed.Color);
+                Assert.AreEqual("Only the bot owner can use this command.", h.LastEmbed.Description);
+            });
+        }
+
+        [TestMethod]
+        public async Task DevDailyReport_TeamOwnerAllowed_ZeroPlayersMessagesForActFalseAndTrue()
+        {
+            await WithEnvAsync("Development", async () =>
+            {
+                var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+                var hDaily = CreateHarness(callerId: TeamOwnerDiscordId, application: MockApplication(OwnerDiscordId, TeamOwnerDiscordId), timeProvider: clock);
+                await hDaily.Module.DevDailyReport(days: 1, act: false);
+
+                Assert.AreEqual(1, hDaily.DeferCount);
+                Assert.AreEqual(1, hDaily.FollowupCount);
+                Assert.AreEqual(Color.DarkGreen, hDaily.LastEmbed?.Color);
+                Assert.AreEqual("No stored matches in that window, so nothing to report. Try a larger days value.", hDaily.LastEmbed?.Description);
+
+                var hAct = CreateHarness(callerId: TeamOwnerDiscordId, application: MockApplication(OwnerDiscordId, TeamOwnerDiscordId), timeProvider: clock);
+                await hAct.Module.DevDailyReport(days: 1, act: true);
+
+                Assert.AreEqual(1, hAct.DeferCount);
+                Assert.AreEqual(1, hAct.FollowupCount);
+                Assert.AreEqual(Color.DarkGreen, hAct.LastEmbed?.Color);
+                Assert.AreEqual("No stored matches in the current act (or no act covers today), so nothing to report.", hAct.LastEmbed?.Description);
+            });
+        }
+
+        [TestMethod]
+        public async Task DevDailyReport_ClampsDaysToOneAndThreeSixtyFive()
+        {
+            var now = new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);
+            const string recentMatchId = "dev-daily-recent-001";
+            const string oldMatchId = "dev-daily-old-001";
+
+            await WithEnvAsync("Development", async () =>
+            {
+                try
+                {
+                    SeedUser(CallerPuuid, "OwnerVal", "NA1", OwnerDiscordId, TestChannelId);
+                    var (recentMatch, recentStats, _) = CreateTestMatch(CallerPuuid, now.UtcDateTime.AddHours(-12), recentMatchId);
+                    MatchesExtension.InsertRow(recentMatch);
+                    MatchStatsExtension.InsertRow(recentStats);
+
+                    var clock = new FixedTimeProvider(now);
+                    var hLow = CreateHarness(callerId: OwnerDiscordId, application: MockApplication(OwnerDiscordId), timeProvider: clock);
+                    await hLow.Module.DevDailyReport(days: 0, act: false);
+
+                    Assert.AreEqual("Report for 1 player(s) sent, or queued if the outbox is on.", hLow.LastEmbed?.Description);
+
+                    // Replace with a match 400 days old: days=9999 clamped to 365 must exclude it.
+                    DevToolsExtension.DeleteMatchEverywhere(recentMatchId);
+                    var (oldMatch, oldStats, _) = CreateTestMatch(CallerPuuid, now.UtcDateTime.AddDays(-400), oldMatchId);
+                    MatchesExtension.InsertRow(oldMatch);
+                    MatchStatsExtension.InsertRow(oldStats);
+
+                    var hHigh = CreateHarness(callerId: OwnerDiscordId, application: MockApplication(OwnerDiscordId), timeProvider: clock);
+                    await hHigh.Module.DevDailyReport(days: 9999, act: false);
+
+                    Assert.AreEqual("No stored matches in that window, so nothing to report. Try a larger days value.", hHigh.LastEmbed?.Description);
+                }
+                finally
+                {
+                    DevToolsExtension.DeleteMatchEverywhere(recentMatchId);
+                    DevToolsExtension.DeleteMatchEverywhere(oldMatchId);
+                    CleanupUser(CallerPuuid, OwnerDiscordId);
+                }
+            });
+        }
+
+        #endregion
+
+        #region /heatmap and component handlers (non-owner only)
+
+        [TestMethod]
+        public async Task Heatmap_NonOwner_ReturnsUnderConstructionViaRespond()
+        {
+            var h = CreateHarness(callerId: NonOwnerDiscordId);
+
+            await h.Module.HeatMap();
+
+            Assert.AreEqual(0, h.DeferCount);
+            Assert.AreEqual(0, h.FollowupCount);
+            Assert.AreEqual(1, h.RespondCount);
+            Assert.IsNotNull(h.LastEmbed);
+            Assert.AreEqual(Color.DarkRed, h.LastEmbed.Color);
+            Assert.AreEqual("This feature is under construction!", h.LastEmbed.Description);
+        }
+
+        [TestMethod]
+        public async Task MatchSelection_NonOwner_ReturnsUnderConstruction()
+        {
+            var h = CreateHarness(callerId: NonOwnerDiscordId, isComponent: true);
+
+            await h.Module.MatchSelection(["match-1"]);
+
+            Assert.AreEqual(0, h.DeferCount);
+            Assert.AreEqual(1, h.RespondCount);
+            Assert.AreEqual(Color.DarkRed, h.LastEmbed?.Color);
+            Assert.AreEqual("This feature is under construction!", h.LastEmbed?.Description);
+        }
+
+        [TestMethod]
+        public async Task RoundSelection_NonOwner_ReturnsUnderConstruction()
+        {
+            var h = CreateHarness(callerId: NonOwnerDiscordId, isComponent: true);
+
+            await h.Module.RoundSelection(["1"]);
+
+            Assert.AreEqual(0, h.DeferCount);
+            Assert.AreEqual(1, h.RespondCount);
+            Assert.AreEqual(Color.DarkRed, h.LastEmbed?.Color);
+            Assert.AreEqual("This feature is under construction!", h.LastEmbed?.Description);
+        }
+
+        [TestMethod]
+        public async Task KillEventSelection_NonOwner_ReturnsUnderConstruction()
+        {
+            var h = CreateHarness(callerId: NonOwnerDiscordId, isComponent: true);
+
+            await h.Module.KillEventSelection(["1"]);
+
+            Assert.AreEqual(0, h.DeferCount);
+            Assert.AreEqual(1, h.RespondCount);
+            Assert.AreEqual(Color.DarkRed, h.LastEmbed?.Color);
+            Assert.AreEqual("This feature is under construction!", h.LastEmbed?.Description);
+        }
+
+        #endregion
+
+        #region Framework compatibility
+
+        [TestMethod]
+        public async Task InteractionService_LoadsModuleWithExpectedCommandNames()
+        {
+            var socketClient = new DiscordSocketClient();
+            var interactionService = new InteractionService(socketClient);
+
+            var notifier = new RecordingNotifier();
+            var program = CreateProgram(null, notifier, null, out var factoryMock);
+            var services = new ServiceCollection();
+            services.AddSingleton(socketClient);
+            services.AddSingleton(program);
+            services.AddSingleton<ILogger<global::ValorantApp.ValorantApp>>(NullLogger<global::ValorantApp.ValorantApp>.Instance);
+            services.AddSingleton<ILogger<BaseValorantProgram>>(NullLogger<BaseValorantProgram>.Instance);
+            services.AddSingleton(new LinkCommandService(program, factoryMock.Object, services.BuildServiceProvider(), NullLogger<LinkCommandService>.Instance));
+            services.AddSingleton(new MmrCommandService(program, NullLogger<MmrCommandService>.Instance));
+            var serviceProvider = services.BuildServiceProvider();
+
+            var moduleInfo = await interactionService.AddModuleAsync<DiscordBotSlashCommands>(serviceProvider);
+
+            var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
+            CollectionAssert.AreEqual(
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "heatmap", "mmr" },
+                slashNames);
+
+            var componentIds = moduleInfo.ComponentCommands.Select(c => c.Name).OrderBy(n => n).ToList();
+            CollectionAssert.AreEqual(
+                new[] { "kill_event_selection", "match_selection", "round_selection" },
+                componentIds);
+        }
+
+        [TestMethod]
+        public async Task DiscordSocketClient_AsIDiscordClient_GetApplicationInfoAsync_IsNotNotSupportedStub()
+        {
+            using var socketClient = new DiscordSocketClient();
+            IDiscordClient client = socketClient;
+
+            try
+            {
+                await client.GetApplicationInfoAsync();
+            }
+            catch (NotSupportedException ex)
+            {
+                Assert.Fail($"IDiscordClient.GetApplicationInfoAsync hit a NotSupportedException stub: {ex.Message}");
+            }
+            catch (Exception)
+            {
+                // Expected offline when not logged in (e.g., InvalidOperationException / HttpException).
+            }
+        }
+
+        #endregion
+    }
+}
