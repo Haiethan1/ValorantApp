@@ -29,7 +29,8 @@ namespace ValorantApp.GenericExtensions
         public static async Task<bool> CheckChannelAndEditEmbedAsync<T>(this DiscordSocketClient client, ulong channelId, ulong messageId, EmbedBuilder embed, ILogger<T> logger)
         {
             IChannel? channel = await client.GetChannelAsync(channelId);
-            if (channel is null || channel is not ISocketMessageChannel socketMessageChannel)
+            // Not ISocketMessageChannel: on a cache miss the lookup returns a REST channel, which can be edited too.
+            if (channel is not IMessageChannel messageChannel)
             {
                 logger.LogWarning($"{nameof(CheckChannelAndEditEmbedAsync)}: Could not find channel {channelId}");
                 return false;
@@ -37,7 +38,7 @@ namespace ValorantApp.GenericExtensions
 
             try
             {
-                await socketMessageChannel.ModifyMessageAsync(messageId, props => props.Embed = embed.Build());
+                await messageChannel.ModifyMessageAsync(messageId, props => props.Embed = embed.Build());
                 return true;
             }
             catch (HttpException ex) when (ex.DiscordCode is DiscordErrorCode.UnknownMessage or DiscordErrorCode.UnknownChannel)

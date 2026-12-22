@@ -1,4 +1,5 @@
 using Discord;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Newtonsoft.Json.Linq;
@@ -820,6 +821,104 @@ namespace ValorantAppTests
             {
                 CleanAll();
             }
+        }
+
+        [TestMethod]
+        public async Task WholeQueueWriteFailsForOneMatch_LaterRecapAndRankNoticesStillQueued()
+        {
+            const string failingId = "rr-write-fails-001";
+            const string laterId = "rr-write-later-001";
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            // One tracked player per match.
+            string failingJson = LoadCompMatch(now.AddMinutes(-90), matchId: failingId, player1Tier: 21).Replace(Player2Puuid, "aaaaaaaa-0000-4000-8000-0000000005f2");
+            string laterJson = LoadCompMatch(now.AddMinutes(-20), matchId: laterId, player2Tier: 21).Replace(Player1Puuid, "aaaaaaaa-0000-4000-8000-0000000005f1");
+            string mmrP1 = LoadMmrHistory(failingId, newTier: 22, rrChange: 18);
+            string mmrP2 = LoadMmrHistory(laterId, newTier: 22, rrChange: 19);
+
+            SeedUser(Player1Puuid, "Player01", Player1Discord, Channel1);
+            SeedUser(Player2Puuid, "Player42", Player2Discord, Channel1);
+            var handler = new RouterHttpHandler((req, _) =>
+            {
+                string url = req.RequestUri?.ToString() ?? string.Empty;
+                bool first = url.Contains(Player1Puuid, StringComparison.OrdinalIgnoreCase);
+                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(first ? failingJson : laterJson));
+                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(first ? mmrP1 : mmrP2));
+                return Task.FromResult(NotFound());
+            });
+            using var program = CreateProgram(handler, new RecordingNotifier(), clock);
+
+            // ROLLBACK ends the transaction, so the commit throws, unlike a single failed insert.
+            ExecuteSql($"CREATE TRIGGER tr_test_fail_write BEFORE INSERT ON outbox WHEN NEW.dedupe_key LIKE '%{failingId}%' AND NEW.kind = '{Outbox.KindMatchRecap}' BEGIN SELECT RAISE(ROLLBACK, 'simulated write failure'); END;");
+            try
+            {
+                await program.RunPollTickAsync();
+
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(failingId, Player1Puuid));
+                List<Outbox> rows = OutboxExtension.GetAllRows();
+                StringAssert.Contains(rows.Single(r => r.Kind == Outbox.KindMatchRecap).Dedupe_key, laterId);
+                Assert.AreEqual(2, rows.Count(r => r.Kind == Outbox.KindRankChange));
+            }
+            finally
+            {
+                ExecuteSql("DROP TRIGGER IF EXISTS tr_test_fail_write;");
+                CleanAll(failingId);
+                CleanAll(laterId);
+            }
+        }
+
+        [TestMethod]
+        [Timeout(30000)]
+        public async Task OnePlayersMmrAlwaysHangs_OtherPlayerStillResolves()
+        {
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+            string matchJson = LoadCompMatch(clock.GetUtcNow().UtcDateTime.AddMinutes(-20));
+            string mmrJson = LoadMmrHistory(DefaultMatchId, newTier: 22, rrChange: 18);
+            string? hangingPuuid = null;
+
+            SeedUser(Player1Puuid, "Player01", Player1Discord, Channel1);
+            SeedUser(Player2Puuid, "Player42", Player2Discord, Channel1);
+            var handler = new RouterHttpHandler(async (req, ct) =>
+            {
+                string url = req.RequestUri?.ToString() ?? string.Empty;
+                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return JsonOk(matchJson);
+                if (hangingPuuid == null || !url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return NotFound();
+                if (url.Contains(hangingPuuid, StringComparison.OrdinalIgnoreCase)) await Task.Delay(Timeout.Infinite, ct);
+                return JsonOk(mmrJson);
+            });
+            using var program = CreateProgram(handler, new RecordingNotifier(), clock);
+            program.RrUpdateMmrBudget = TimeSpan.FromSeconds(1);
+
+            try
+            {
+                await program.RunPollTickAsync();
+                Outbox rr = OutboxExtension.GetAllRows().Single(r => r.Kind == Outbox.KindRrUpdate);
+                List<string> pending = RrUpdatePayload.FromJson(rr.Payload_json)!.PendingPlayers;
+                Assert.AreEqual(2, pending.Count);
+                hangingPuuid = pending[0];
+
+                for (int i = 0; i < 2; i++)
+                {
+                    rr = OutboxExtension.GetAllRows().Single(r => r.Kind == Outbox.KindRrUpdate);
+                    clock.Advance(DateTime.Parse(rr.Next_attempt_at).ToUniversalTime() - clock.GetUtcNow().UtcDateTime);
+                    await program.RunOutboxDispatchAsync();
+                }
+
+                Assert.AreEqual(18, MatchStatsExtension.GetRow(DefaultMatchId, pending[1])!.Rr_change);
+                Assert.AreEqual((byte)0, MatchStatsExtension.GetRow(DefaultMatchId, hangingPuuid)!.New_Tier);
+            }
+            finally
+            {
+                CleanAll();
+            }
+        }
+
+        private static void ExecuteSql(string sql)
+        {
+            using var conn = new SqliteConnection(DbSettings.Sqlite);
+            conn.Open();
+            using var cmd = new SqliteCommand(sql, conn);
+            cmd.ExecuteNonQuery();
         }
     }
 }

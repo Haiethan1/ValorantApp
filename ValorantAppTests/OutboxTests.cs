@@ -528,6 +528,9 @@ namespace ValorantAppTests
             Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 100UL, rrJson, "rr-pending-20", Outbox.StatusPending, 20, iso, null, iso, null)));
             Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 100UL, rrJson, "rr-expired-10", Outbox.StatusSending, 10, iso, null, iso, null)));
 
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 100UL, rrJson, "rr-pending-40", Outbox.StatusPending, 40, iso, null, iso, null)));
+            Assert.IsTrue(OutboxExtension.InsertRow(new Outbox(Outbox.KindRrUpdate, 100UL, rrJson, "rr-expired-40", Outbox.StatusSending, 40, iso, null, iso, null)));
+
             Outbox? first = OutboxExtension.ClaimNextDueRow(now, OutboxDispatcher.DefaultLeaseTimeout, OutboxDispatcher.DefaultMaxAttempts, OutboxDispatcher.RrUpdateMaxAttempts);
             Outbox? second = OutboxExtension.ClaimNextDueRow(now, OutboxDispatcher.DefaultLeaseTimeout, OutboxDispatcher.DefaultMaxAttempts, OutboxDispatcher.RrUpdateMaxAttempts);
             Outbox? third = OutboxExtension.ClaimNextDueRow(now, OutboxDispatcher.DefaultLeaseTimeout, OutboxDispatcher.DefaultMaxAttempts, OutboxDispatcher.RrUpdateMaxAttempts);
@@ -539,6 +542,8 @@ namespace ValorantAppTests
 
             Assert.AreEqual(Outbox.StatusPending, OutboxExtension.GetByDedupeKey("recap-max")!.Status);
             Assert.AreNotEqual(Outbox.StatusDead, OutboxExtension.GetByDedupeKey("rr-expired-10")!.Status);
+            Assert.AreEqual(Outbox.StatusDead, OutboxExtension.GetByDedupeKey("rr-expired-40")!.Status);
+            Assert.AreEqual(Outbox.StatusPending, OutboxExtension.GetByDedupeKey("rr-pending-40")!.Status);
         }
 
         [TestMethod]

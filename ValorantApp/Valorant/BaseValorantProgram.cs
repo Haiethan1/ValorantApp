@@ -128,6 +128,9 @@ namespace ValorantApp.Valorant
         private static readonly TimeSpan DefaultTickDeadline = TimeSpan.FromMinutes(5);
         internal TimeSpan TickDeadline = DefaultTickDeadline;
 
+        /// <summary>Time one rr_update attempt may spend on MMR calls, for all its players together. Settable for tests.</summary>
+        internal TimeSpan RrUpdateMmrBudget { get; set; } = TimeSpan.FromSeconds(15);
+
         private static readonly TimeSpan DefaultPollInitialDelay = TimeSpan.FromMinutes(1);
         private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMinutes(0.5);
         private TimeSpan _pollInterval = DefaultPollInterval;
@@ -841,7 +844,22 @@ namespace ValorantApp.Valorant
 
             if (recapRows.Count > 0 || rrUpdateRow != null)
             {
-                foreach ((Outbox failedRow, Exception ex) in OutboxExtension.InsertRecaps(recapRows, rrUpdateRow))
+                List<(Outbox Row, Exception Error)> failures;
+                try
+                {
+                    failures = OutboxExtension.InsertRecaps(recapRows, rrUpdateRow);
+                }
+                catch (Exception ex)
+                {
+                    // The whole write failed (e.g. database busy). The other matches and the rank notices must still go out.
+                    failures = recapRows.Select(r => (r, ex)).ToList();
+                    if (rrUpdateRow != null)
+                    {
+                        failures.Add((rrUpdateRow, ex));
+                    }
+                }
+
+                foreach ((Outbox failedRow, Exception ex) in failures)
                 {
                     if (failedRow.Kind == Outbox.KindRrUpdate)
                     {
@@ -1020,6 +1038,8 @@ namespace ValorantApp.Valorant
             return true;
         }
 
+        private static string RankChangeKey(string matchId, string puuid, ulong channelId) => $"rank_change:{matchId}:{puuid}:{channelId}";
+
         private async Task SendOrEnqueueRankChangeAsync(Matches match, MatchStats stats, BaseValorantUser valorantUser, int previousTier, int currentTier)
         {
             EpisodeActInfos? currentAct = EpisodeActExtension.GetEpisodeActInfosForDate(NowUtc);
@@ -1077,7 +1097,7 @@ namespace ValorantApp.Valorant
                     kind: Outbox.KindRankChange,
                     target_channel_id: channelId,
                     payload_json: payloadJson,
-                    dedupe_key: $"rank_change:{match.Match_Id}:{valorantUser.UserInfo.Val_puuid}:{channelId}",
+                    dedupe_key: RankChangeKey(match.Match_Id, valorantUser.UserInfo.Val_puuid, channelId),
                     status: Outbox.StatusPending,
                     attempts: 0,
                     next_attempt_at: nowIso,
@@ -1107,12 +1127,14 @@ namespace ValorantApp.Valorant
             }
 
             using CancellationTokenSource mmrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            mmrCts.CancelAfter(TimeSpan.FromSeconds(15));
+            mmrCts.CancelAfter(RrUpdateMmrBudget);
 
             bool allResolved = true;
             Dictionary<string, MatchStats> currentStatsByPuuid = new();
 
-            foreach (string puuid in payload.PendingPlayers)
+            // Start at a different player each attempt, so one that always hangs can't use up the budget for the rest.
+            int start = row.Attempts % Math.Max(1, payload.PendingPlayers.Count);
+            foreach (string puuid in payload.PendingPlayers.Skip(start).Concat(payload.PendingPlayers.Take(start)))
             {
                 MatchStats? stats = MatchStatsExtension.GetRow(payload.MatchId, puuid);
                 if (stats == null)
@@ -1122,7 +1144,8 @@ namespace ValorantApp.Valorant
 
                 if (IsRrPending(stats, match.Mode))
                 {
-                    if (!_users.TryGetValue(puuid, out BaseValorantUser? user))
+                    ct.ThrowIfCancellationRequested();
+                    if (mmrCts.IsCancellationRequested || !_users.TryGetValue(puuid, out BaseValorantUser? user))
                     {
                         allResolved = false;
                         currentStatsByPuuid[puuid] = stats;
@@ -1171,7 +1194,9 @@ namespace ValorantApp.Valorant
                     continue;
                 }
 
-                if (_users.TryGetValue(puuid, out BaseValorantUser? trackedUser))
+                // Retries of this row come back here; skip a notice that is already queued for every channel.
+                if (_users.TryGetValue(puuid, out BaseValorantUser? trackedUser)
+                    && !trackedUser.ChannelIds.All(c => OutboxExtension.GetByDedupeKey(RankChangeKey(payload.MatchId, puuid, c)) != null))
                 {
                     await SendOrEnqueueRankChangeAsync(match, stats, trackedUser, stats.Current_Tier!.Value, stats.New_Tier!.Value);
                 }
