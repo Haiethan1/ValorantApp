@@ -390,13 +390,20 @@ namespace ValorantApp
 
             await RegisterCommandsAsync();
 
-            await _client.LoginAsync(TokenType.Bot, token);
-            await _client.StartAsync();
+            try
+            {
+                await _client.LoginAsync(TokenType.Bot, token).WaitAsync(shutdown);
+                await _client.StartAsync().WaitAsync(shutdown);
 
-            _client.Ready += ReadyAsync;
+                _client.Ready += ReadyAsync;
 
-            // Block the program until it is closed
-            await Task.Delay(Timeout.Infinite, shutdown).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                // Block the program until it is closed
+                await Task.Delay(Timeout.Infinite, shutdown);
+            }
+            catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
+            {
+                // Shutting down, possibly during a slow login.
+            }
 
             // Discord stays connected until here, so a running tick can still post.
             await _program.StopAsync(ShutdownTimeout);

@@ -41,11 +41,11 @@ namespace ValorantAppTests
             return root.ToString(Newtonsoft.Json.Formatting.None);
         }
 
-        private static BaseValorantProgram CreateProgram(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond, IDiscordNotifier? notifier = null)
+        private static BaseValorantProgram CreateProgram(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond, IDiscordNotifier? notifier = null, bool outboxEnabled = false)
         {
             var client = new HttpClient(new AsyncStubHandler(respond)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
             var api = new ValorantApp.HenrikApi(client, NullLogger<BaseValorantProgram>.Instance);
-            return new BaseValorantProgram(notifier ?? new RecordingNotifier(), api, NullLogger<BaseValorantProgram>.Instance, new FixedTimeProvider(Now), outboxEnabled: false);
+            return new BaseValorantProgram(notifier ?? new RecordingNotifier(), api, NullLogger<BaseValorantProgram>.Instance, new FixedTimeProvider(Now), outboxEnabled: outboxEnabled);
         }
 
         private static void SeedUser(string puuid, string name, ulong discordId, ulong? channelId = null)
@@ -220,6 +220,10 @@ namespace ValorantAppTests
                 program.Start(TimeSpan.Zero, TimeSpan.FromMinutes(5));
                 await sendStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
+                // Gives up when the work outlasts the timeout.
+                await program.StopAsync(TimeSpan.FromMilliseconds(200)).WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.IsFalse(sendFinished.Task.IsCompleted);
+
                 Task stop = program.StopAsync(TimeSpan.FromSeconds(10));
                 try
                 {
@@ -238,6 +242,49 @@ namespace ValorantAppTests
                 releaseSend.TrySetResult();
                 DevToolsExtension.DeleteMatchEverywhere(MatchId1);
                 CleanUser(Puuid1, Discord1, Channel1);
+            }
+        }
+
+        [TestMethod]
+        [Timeout(30000)]
+        public async Task StopAsync_DuringOutboxDispatch_FinishesTheRowAndKeepsTheRestPending()
+        {
+            var sendStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseSend = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sendFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            string nowIso = OutboxExtension.FormatUtc(Now);
+            OutboxExtension.DeleteAllRows();
+            try
+            {
+                OutboxExtension.InsertRows(new[] { "shutdown-row-1", "shutdown-row-2" }.Select(key => new Outbox(
+                    kind: Outbox.KindMatchRecap,
+                    target_channel_id: Channel1,
+                    payload_json: OutboxEmbedPayload.FromEmbedBuilder(null, new EmbedBuilder().WithTitle(key)).ToJson(),
+                    dedupe_key: key,
+                    status: Outbox.StatusPending,
+                    attempts: 0,
+                    next_attempt_at: nowIso,
+                    last_error: null,
+                    created_at: nowIso,
+                    sent_at: null)).ToList());
+
+                using var program = CreateProgram((_, _) => Task.FromResult(NotFound()), new BlockingNotifier(sendStarted, releaseSend, sendFinished), outboxEnabled: true);
+                program.Start(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
+                await sendStarted.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+                Task stop = program.StopAsync(TimeSpan.FromSeconds(10));
+                await Task.Delay(200);
+                releaseSend.TrySetResult();
+                await stop.WaitAsync(TimeSpan.FromSeconds(10));
+
+                CollectionAssert.AreEquivalent(
+                    new[] { Outbox.StatusSent, Outbox.StatusPending },
+                    OutboxExtension.GetAllRows().Select(r => r.Status).ToArray());
+            }
+            finally
+            {
+                releaseSend.TrySetResult();
+                OutboxExtension.DeleteAllRows();
             }
         }
 

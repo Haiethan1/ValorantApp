@@ -1448,6 +1448,8 @@ namespace ValorantApp.Valorant
                 loops = new[] { ScheduledMessageTimer, DailyCheckTimer, OutboxDispatcherTimer }.OfType<Task>().ToArray();
             }
 
+            // The watchdog must not exit the process during the wait below.
+            _watchdogStop.Set();
             await _stopping.CancelAsync();
             try
             {
