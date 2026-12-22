@@ -2,8 +2,8 @@
 """One entry point for "is this change verified?", for agents and humans.
 
 Tiers:
-  quick  build + every test (~35 s). The Stop hook runs this.
-  full   build + every test
+  quick  build + every test + digest check (~35 s). The Stop hook runs this.
+  full   build + every test + digest check
          + test-weakening guard vs merge-base(--base, HEAD) + old-vs-new replay on the synthetic DB when app code changed.
 Prints a markdown verdict block to paste into the PR description.
 Verdicts / exit codes: 0 PASS, 1 FAIL, 2 harness error (e.g. no dotnet), 3 INCOMPLETE (a check that should run didn't:
@@ -36,6 +36,7 @@ GUARD = os.path.join(HERE, "check_test_weakening.py")
 DEFAULT_BASE = "origin/develop"  # override: VERIFY_BASE env, or git config branch.<name>.verifyBase (stacked PRs)
 SLN = "ValorantApp.sln"
 CODE = re.compile(r"^(ValorantApp|ValorantAppTests)/.*\.(cs|csproj|json|config|sql|props|targets|resx)$"
+                  r"|^tools/digest/.*\.(py|json)$"  # verify runs gen_sites.py --check, so its inputs and outputs count
                   r"|^ValorantApp\.sln$|^db/|^Directory\.(Build|Packages)\.(props|targets)$"
                   r"|^(global\.json|[Nn]u[Gg]et\.[Cc]onfig|\.editorconfig)$", re.IGNORECASE)
 APP = re.compile(r"^ValorantApp/.*\.(cs|csproj|config)$")
@@ -120,6 +121,16 @@ def tests(timeout):
         shutil.rmtree(res_dir, ignore_errors=True)
 
 
+def digest_sites(timeout=60):
+    script = os.path.join(ROOT, "tools", "digest", "gen_sites.py")
+    code, out = run([sys.executable or "python3", "-I", script, "--check"], timeout=timeout)
+    if code == 0:
+        return True, []
+    lines = [l.strip() for l in out.splitlines() if l.strip()]
+    relevant = [l for l in lines if l.startswith(("Out of date:", "Missing "))]
+    return False, relevant or lines[-10:] or [f"gen_sites.py --check exited with {code}"]
+
+
 def guard(base, timeout=30):
     """('ok', findings) or ('error', message)."""
     code, out = run([sys.executable or "python3", "-I", GUARD, "--base", base, "--repo", ROOT, "--json"],
@@ -160,6 +171,11 @@ def check(tier, base, do_replay, timeouts):
     if not ok:
         fail = True
         notes += ["Failing tests:"] + failures[:15]
+    ok, digest_errs = digest_sites()
+    rows.append(("Digest sites", "PASS" if ok else "FAIL"))
+    if not ok:
+        fail = True
+        notes += ["Digest sites out of date (run: python tools/digest/gen_sites.py):"] + digest_errs
     if tier == "full":
         try:
             mb = git("merge-base", base, "HEAD").strip()
