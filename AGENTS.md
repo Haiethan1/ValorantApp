@@ -94,8 +94,16 @@ These keep autonomous work honest. A passing check only means the outputs matche
 - **Turn corrections into checks.** When the owner corrects you, propose where that lesson belongs: a rule here, a test,
   or an analyzer/CI check. Prefer the check.
 
+## Planning
+- **All work belongs to a planned release.** Umbrella issue #179 (`Umbrella: ValorantApp roadmap`) lists releases under `## Releases`;
+  each release issue (`Roadmap: vX.Y.Z`) has a `Goal:` line and lists work issues under `## Up next`. Under both headings every list
+  line is `1. #123 short note`. A work issue has a `## Done when` checklist.
+- An open issue in no release is **backlog**. Add backlog to upcoming releases only, never the active one (the first open release).
+  Don't start backlog work unless the owner asks.
+- **Exception:** urgent prod bugs (the owner labels them `bug` + `urgent`) don't wait for a release.
+
 ## Release runs
-When the owner names a release scope (an ordered list of issues, tracked on the roadmap issue #179), work through it without waiting for them.
+When the owner names a release scope (an ordered list of issues, normally a release issue listed on #179), work through it without waiting for them.
 - **Per issue:** branch `VAL-<n>` from `develop` (from an unmerged branch only when stacking, below), implement, run
   `python -I tools/agent/verify.py`, open the PR, review it per [REVIEW.md](REVIEW.md) (the owner's `ship-issue` skill runs the loop).
   Merge only what the "Who merges" rules below allow.
