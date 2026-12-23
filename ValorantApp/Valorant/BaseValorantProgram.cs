@@ -558,7 +558,7 @@ namespace ValorantApp.Valorant
                                 || match == null
                                 || MatchStatsExtension.MatchIdExistsForUser(match.Metadata.MatchId, userInMatch.UserInfo.Val_puuid)
                                 // Not stored yet with the outbox on, so another polled player in this match finds it again.
-                                || userMatchStats.ContainsKey($"{userInMatch.UserInfo.Val_puuid}:{match.Metadata.MatchId}")
+                                || (_outboxEnabled && userMatchStats.ContainsKey($"{userInMatch.UserInfo.Val_puuid}:{match.Metadata.MatchId}"))
                                 )
                             {
                                 continue;

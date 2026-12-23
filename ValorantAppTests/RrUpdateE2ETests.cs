@@ -929,6 +929,39 @@ namespace ValorantAppTests
         public Task StatsWriteFailsWithMmrReady_NoRankNotice_ThenQueuedOnLaterTick() =>
             AssertFailedWriteIsRetried($"BEFORE INSERT ON MatchStats", mmrReady: true);
 
+        [TestMethod]
+        public async Task OutboxOff_StatsWriteFailsOnce_RetriedInTheSameTick()
+        {
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+            string matchJson = LoadCompMatch(clock.GetUtcNow().UtcDateTime.AddMinutes(-20), player1Tier: 21, player2Tier: 21);
+            string mmrJson = LoadMmrHistory(DefaultMatchId, newTier: 22, rrChange: 18);
+
+            SeedUser(Player1Puuid, "Player01", Player1Discord, Channel1);
+            SeedUser(Player2Puuid, "Player42", Player2Discord, Channel1);
+            var handler = new RouterHttpHandler((req, _) =>
+            {
+                string url = req.RequestUri?.ToString() ?? string.Empty;
+                return Task.FromResult(JsonOk(url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? matchJson : mmrJson));
+            });
+            using var program = CreateProgram(handler, new RecordingNotifier(), clock, outboxEnabled: false);
+
+            ExecuteSql("CREATE TABLE test_fail_once (n INTEGER); INSERT INTO test_fail_once VALUES (1);");
+            ExecuteSql("CREATE TRIGGER tr_test_fail_once BEFORE INSERT ON MatchStats WHEN (SELECT n FROM test_fail_once) = 1 " +
+                "BEGIN UPDATE test_fail_once SET n = 0; SELECT RAISE(FAIL, 'simulated write failure'); END;");
+            try
+            {
+                await program.RunPollTickAsync();
+
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(DefaultMatchId, Player1Puuid));
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(DefaultMatchId, Player2Puuid));
+            }
+            finally
+            {
+                ExecuteSql("DROP TRIGGER IF EXISTS tr_test_fail_once; DROP TABLE IF EXISTS test_fail_once;");
+                CleanAll();
+            }
+        }
+
         /// <summary>Two tracked players in one ranked match, with one write of the first tick failing.</summary>
         private static async Task AssertFailedWriteIsRetried(string failingWrite, bool mmrReady = false)
         {
