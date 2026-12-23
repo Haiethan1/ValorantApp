@@ -290,6 +290,50 @@ namespace ValorantAppTests
 
         [TestMethod]
         [Timeout(30000)]
+        public async Task PollTick_FirstPlayerHangsOnDeadline_NextTickProcessesLaterPlayerFirst()
+        {
+            string match1 = LoadMatchJson(MatchId1, Puuid1, mode: "Competitive", currentTier: 0);
+            string match2 = LoadMatchJson(MatchId2, Puuid2);
+            var notifier = new RecordingNotifier();
+
+            SeedUser(Puuid1, "ConcOne", Discord1, Channel1);
+            SeedUser(Puuid2, "ConcTwo", Discord2, Channel1);
+            try
+            {
+                using var program = CreateProgram(async (req, ct) =>
+                {
+                    string url = req.RequestUri?.ToString() ?? string.Empty;
+                    if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return JsonResponse(url.Contains(Puuid1) ? match1 : match2);
+                    }
+                    if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase) && url.Contains(Puuid1))
+                    {
+                        await Task.Delay(Timeout.Infinite, ct);
+                    }
+                    return NotFound();
+                }, notifier);
+
+                program.TickDeadline = TimeSpan.FromSeconds(3);
+
+                await program.RunPollTickAsync();
+                Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(MatchId2, Puuid2));
+
+                await program.RunPollTickAsync();
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(MatchId2, Puuid2));
+                Assert.IsTrue(notifier.Sent.Any(s => s.Text == $"<@{Discord2}>"));
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(MatchId1);
+                DevToolsExtension.DeleteMatchEverywhere(MatchId2);
+                CleanUser(Puuid1, Discord1, Channel1);
+                CleanUser(Puuid2, Discord2, Channel1);
+            }
+        }
+
+        [TestMethod]
+        [Timeout(30000)]
         public async Task RunPollTickAsync_SecondTickWhileRunning_ReturnsWithoutHttpCall()
         {
             var firstRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

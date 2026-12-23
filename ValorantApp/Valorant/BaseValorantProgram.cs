@@ -620,14 +620,17 @@ namespace ValorantApp.Valorant
             {
                 try
                 {
-                    // Shutdown keeps the batch in place; a deadline still advances so a hanging batch cannot starve others.
+                    // Shutdown keeps the batch in place; a deadline rotates unfinished players first and puts the hanging player last so it cannot starve others.
                     if (!cancellationToken.IsCancellationRequested)
                     {
                         DateTime now = NowUtc;
                         int activeUsers = ValorantUsersExtension.GetActiveUserCount();
                         int cycles = Math.Max(1, (int)Math.Ceiling(activeUsers / (double)UsersPerTick));
                         DateTime nextPollAt = now + TimeSpan.FromTicks(DefaultPollInterval.Ticks * cycles);
-                        PersistPollCursor(queueUsers, now, nextPollAt);
+                        IEnumerable<string> order = tickToken.IsCancellationRequested
+                            ? queueUsers.Skip(currentIndex + 1).Concat(queueUsers.Take(currentIndex + 1))
+                            : queueUsers;
+                        PersistPollCursor(order, now, nextPollAt);
                     }
                 }
                 catch (Exception ex)
