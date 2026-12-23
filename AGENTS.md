@@ -101,6 +101,13 @@ These keep autonomous work honest. A passing check only means the outputs matche
 - An open issue in no release is **backlog**. Add backlog to upcoming releases only, never the active one (the first open release).
   Don't start backlog work unless the owner asks.
 - **Exception:** urgent prod bugs (the owner labels them `bug` + `urgent`) don't wait for a release.
+- **New issues:** search open and closed issues first. Write the problem, then `## Done when`; where the owner must decide something,
+  make that an item. Then place it:
+  - The owner asked for the work: add it to the upcoming release they name. If they named none, propose one and ask.
+  - You found it yourself (follow-up, bug, idea): leave it in the backlog and tell the owner which release it would fit.
+    Unattended workers do the same in their report.
+  - A new release (next minor version, listed on #179) only when the owner agrees. Closing a release is the owner's.
+  - Never add the `urgent` or `agent:ready` labels; those are the owner's approval.
 
 ## Release runs
 When the owner names a release scope (an ordered list of issues, normally a release issue listed on #179), work through it without waiting for them.
