@@ -103,7 +103,7 @@ These keep autonomous work honest. A passing check only means the outputs matche
 - **Exception:** urgent prod bugs (the owner labels them `bug` + `urgent`) don't wait for a release.
 
 ## Release runs
-When the owner names a release scope (an ordered list of issues, tracked on the roadmap issue #179), work through it without waiting for them.
+When the owner names a release scope (an ordered list of issues, normally a release issue listed on #179), work through it without waiting for them.
 - **Per issue:** branch `VAL-<n>` from `develop` (from an unmerged branch only when stacking, below), implement, run
   `python -I tools/agent/verify.py`, open the PR, review it per [REVIEW.md](REVIEW.md) (the owner's `ship-issue` skill runs the loop).
   Merge only what the "Who merges" rules below allow.
