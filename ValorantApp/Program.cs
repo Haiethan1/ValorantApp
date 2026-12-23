@@ -16,6 +16,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using ValorantApp.Database.Extensions;
 using ValorantApp.DiscordBot;
+using ValorantApp.GenericUtils;
 using ValorantApp.Valorant;
 
 namespace ValorantApp
@@ -205,6 +206,8 @@ namespace ValorantApp
             Log.Logger = config.CreateLogger();
         }
 
+        internal const int HenrikRateLimitPerMinute = 80;
+
         /// <summary>
         /// Builds the service container. Creating it has no side effects on Discord (the client is constructed but
         /// never connected until <see cref="RunBotAsync"/>), so tests can call it too.
@@ -226,6 +229,7 @@ namespace ValorantApp
             //};
 
             ServiceCollection services = new ServiceCollection();
+            services.AddSingleton(new HenrikRateLimiter(TimeProvider.System, options.TestMode ? int.MaxValue : HenrikRateLimitPerMinute));
             services.AddHttpClient<IHenrikApi, HenrikApi>("HenrikApiClient", client =>
             {
                 client.BaseAddress = new Uri(options.HenrikBaseUrl);
@@ -241,7 +245,8 @@ namespace ValorantApp
             {
                 AutomaticDecompression = DecompressionMethods.All,
                 PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-            });
+            })
+            .AddHttpMessageHandler(sp => new HenrikRateLimitHandler(sp.GetRequiredService<HenrikRateLimiter>()));
             services.AddLogging(loggingBuilder => loggingBuilder.AddSerilog(dispose: true));
             services.UseMinimalHttpLogger();
             services.AddSingleton<TimeProvider>(options.TestMode && options.FixedNow.HasValue ? new FixedTimeProvider(options.FixedNow.Value) : TimeProvider.System);
