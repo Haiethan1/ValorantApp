@@ -98,7 +98,8 @@ These keep autonomous work honest. A passing check only means the outputs matche
 - **All work belongs to a planned release.** Umbrella issue #179 (`Umbrella: ValorantApp roadmap`) lists releases under `## Releases`;
   each release issue (`Roadmap: vX.Y.Z`) has a `Goal:` line and lists work issues under `## Up next`. Under both headings every list
   line is `1. #123 short note`. A work issue has a `## Done when` checklist.
-- An open issue in no release is **backlog**. Add backlog to upcoming releases only, never the active one (the first open release).
+- An open issue in no release is **backlog**. Add backlog to upcoming releases only, never the active one (the first open release)
+  unless the owner says so.
   Don't start backlog work unless the owner asks.
 - **Exception:** urgent prod bugs (the owner labels them `bug` + `urgent`) don't wait for a release.
 - **New issues:** search open and closed issues first. Write the problem, then `## Done when`; where the owner must decide something,
