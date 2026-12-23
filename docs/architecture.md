@@ -27,8 +27,9 @@
 - **Match poll loop.** Starts after 1 min, then waits 30 s after each tick finishes. A per-instance non-overlapping
   tick guard (`_tickGuard`) skips a tick with a warning if one is still running. Each tick enforces a 5-minute
   deadline on HenrikDev calls (linked to the shutdown token); if the deadline trips it logs one error, counts
-  unfinished players as failed, posts any already-stored matches, and still advances the cursor so a hanging batch
-  cannot starve others. Selects up to 15 active users (`is_active = 1`)
+  unfinished players as failed, posts any already-stored matches, and still advances the cursor for the whole batch,
+  putting players after the one in progress first and that one last, so a hanging call cannot starve others.
+  Selects up to 15 active users (`is_active = 1`)
   from `ValorantUsers` ordered by `next_poll_at` (`NULL`s first, then oldest `next_poll_at`, then `rowid`),
   updates `last_polled_at` and `next_poll_at` (strictly increasing per user, in poll order, so the order is FIFO
   across restarts) after polling, fetches each user's latest match from HenrikDev, skips already-stored matches,
