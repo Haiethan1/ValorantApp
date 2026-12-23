@@ -68,8 +68,20 @@ namespace ValorantApp.Valorant
                 return last == 0 ? 0 : Stopwatch.GetElapsedTime(last).TotalSeconds;
             });
             Meter.CreateObservableGauge("players.tracked", () => _users.Count);
-            _dailyLastSuccessUnix = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
-            Meter.CreateObservableGauge("daily.report.last.success.timestamp", () => Interlocked.Read(ref _dailyLastSuccessUnix));
+            // Read from the database so it survives restarts and picks up the CronJob process (#319).
+            DailyReportStatusExtension.SeedLastSuccess(_timeProvider.GetUtcNow().ToUnixTimeSeconds());
+            Meter.CreateObservableGauge("daily.report.last.success.timestamp", () =>
+            {
+                try
+                {
+                    long? v = DailyReportStatusExtension.GetLastSuccess();
+                    return v.HasValue ? new[] { new Measurement<long>(v.Value) } : Array.Empty<Measurement<long>>();
+                }
+                catch
+                {
+                    return Array.Empty<Measurement<long>>();
+                }
+            });
             _lastMatchFoundUnix = MatchesExtension.GetLatestMatchEndUnix() ?? 0;
             Meter.CreateObservableGauge("match.last.found.timestamp", () =>
             {
@@ -174,8 +186,6 @@ namespace ValorantApp.Valorant
         private static readonly TimeSpan DefaultStallLimit = TimeSpan.FromMinutes(10);
         private static readonly TimeSpan HealthStallLimit = TimeSpan.FromMinutes(15);
         private long _lastTickFinished;
-        // Starts at construction so an alert on its age can't fire before the first run after a restart (#235).
-        private long _dailyLastSuccessUnix;
         private long _lastMatchFoundUnix;
         private readonly ManualResetEventSlim _watchdogStop = new();
 
@@ -1342,7 +1352,7 @@ namespace ValorantApp.Valorant
             await SendDueReports(episodeActInfos);
             await UpdateDiscordBotConfig();
             // With the outbox on this means "queued"; delivery shows in the outbox gauges.
-            Interlocked.Exchange(ref _dailyLastSuccessUnix, _timeProvider.GetUtcNow().ToUnixTimeSeconds());
+            DailyReportStatusExtension.SetLastSuccess(_timeProvider.GetUtcNow().ToUnixTimeSeconds());
         }
 
         private async Task SendDueReports(EpisodeActInfos? episodeActInfos)
@@ -1376,6 +1386,10 @@ namespace ValorantApp.Valorant
 
             await SendDueReports(EpisodeActExtension.GetEpisodeActInfosForEndDate(NowUtc));
             Logger.LogInformation($"Daily report job: {_reportRowsQueued} row(s) queued, {_reportRowsDuplicate} already queued, {_reportChannelFailures} channel(s) failed.");
+            if (_reportChannelFailures == 0)
+            {
+                DailyReportStatusExtension.SetLastSuccess(_timeProvider.GetUtcNow().ToUnixTimeSeconds());
+            }
             // A retry is safe, the dedupe keys skip what already went in.
             return _reportChannelFailures == 0 ? 0 : 1;
         }
