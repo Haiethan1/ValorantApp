@@ -98,9 +98,18 @@ These keep autonomous work honest. A passing check only means the outputs matche
 - **All work belongs to a planned release.** Umbrella issue #179 (`Umbrella: ValorantApp roadmap`) lists releases under `## Releases`;
   each release issue (`Roadmap: vX.Y.Z`) has a `Goal:` line and lists work issues under `## Up next`. Under both headings every list
   line is `1. #123 short note`. A work issue has a `## Done when` checklist.
-- An open issue in no release is **backlog**. Add backlog to upcoming releases only, never the active one (the first open release).
+- An open issue in no release is **backlog**. Add backlog to upcoming releases only, never the active one (the first open release)
+  unless the owner says so.
   Don't start backlog work unless the owner asks.
 - **Exception:** urgent prod bugs (the owner labels them `bug` + `urgent`) don't wait for a release.
+- **New issues:** search open and closed issues first. Write the problem, then `## Done when`; where the owner must decide something,
+  make that an item. Then place it:
+  - The owner asked for the work: add it to the release they name (the active one only if they say so). If they named none, propose an upcoming one and ask.
+  - You found it yourself (follow-up, bug, idea): leave it in the backlog and tell the owner which release it would fit.
+    Unattended workers do the same in their report.
+  - If it looks like an urgent prod bug, say so at once and ask the owner to label it.
+  - A new release (next minor version, listed on #179) only when the owner agrees. Closing a release is the owner's.
+  - Never add the `urgent` or `agent:ready` labels; those are the owner's approval.
 
 ## Release runs
 When the owner names a release scope (an ordered list of issues, normally a release issue listed on #179), work through it without waiting for them.
