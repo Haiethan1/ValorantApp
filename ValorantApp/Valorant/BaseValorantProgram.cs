@@ -69,16 +69,29 @@ namespace ValorantApp.Valorant
             });
             Meter.CreateObservableGauge("players.tracked", () => _users.Count);
             // Read from the database so it survives restarts and picks up the CronJob process (#319).
-            DailyReportStatusExtension.SeedLastSuccess(_timeProvider.GetUtcNow().ToUnixTimeSeconds());
+            try
+            {
+                DailyReportStatusExtension.SeedLastSuccess(_timeProvider.GetUtcNow().ToUnixTimeSeconds());
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Could not seed daily_report_status on startup.");
+            }
             Meter.CreateObservableGauge("daily.report.last.success.timestamp", () =>
             {
                 try
                 {
                     long? v = DailyReportStatusExtension.GetLastSuccess();
+                    _dailyLastSuccessReadFailed = false;
                     return v.HasValue ? new[] { new Measurement<long>(v.Value) } : Array.Empty<Measurement<long>>();
                 }
-                catch
+                catch (Exception ex)
                 {
+                    if (!_dailyLastSuccessReadFailed)
+                    {
+                        _dailyLastSuccessReadFailed = true;
+                        Logger.LogWarning(ex, "Could not read daily_report_status.");
+                    }
                     return Array.Empty<Measurement<long>>();
                 }
             });
@@ -187,6 +200,8 @@ namespace ValorantApp.Valorant
         private static readonly TimeSpan HealthStallLimit = TimeSpan.FromMinutes(15);
         private long _lastTickFinished;
         private long _lastMatchFoundUnix;
+        private bool _dailyLastSuccessReadFailed;
+        private bool _usersLoaded;
         private readonly ManualResetEventSlim _watchdogStop = new();
 
         internal static long GetDatabaseSizeBytes(string connectionString)
@@ -287,6 +302,7 @@ namespace ValorantApp.Valorant
                         next.TryAdd(user.Val_puuid, new BaseValorantUser(user, _henrikApi, Logger));
                     }
                     _users = next;
+                    _usersLoaded = true;
                 }
                 catch (Exception ex)
                 {
@@ -1382,6 +1398,12 @@ namespace ValorantApp.Valorant
             {
                 Logger.LogWarning($"Daily report job: refusing to run before 11:00 UTC (now {NowUtc:HH:mm}).");
                 return 0;
+            }
+
+            if (!_usersLoaded)
+            {
+                Logger.LogError("Daily report job: users could not be loaded from the database; refusing to record success.");
+                return 1;
             }
 
             await SendDueReports(EpisodeActExtension.GetEpisodeActInfosForEndDate(NowUtc));

@@ -607,6 +607,28 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public async Task DailyReportJob_UserLoadFailed_ReturnsOneAndDoesNotMoveLastSuccessTimestamp()
+        {
+            ClearDailyReportStatus();
+            var startTime = new DateTimeOffset(2026, 11, 23, 11, 0, 0, TimeSpan.Zero);
+            var jobTime = startTime.AddMinutes(30);
+            var (runningBot, _) = CreateProgram(new FixedTimeProvider(startTime), outboxEnabled: true);
+
+            try
+            {
+                ExecuteSql("ALTER TABLE ValorantUsers RENAME TO ValorantUsers_bak;");
+                var (cronJob, _) = CreateProgram(new FixedTimeProvider(jobTime), outboxEnabled: true);
+
+                Assert.AreEqual(1, await cronJob.RunDailyReportJobAsync());
+                Assert.AreEqual(startTime.ToUnixTimeSeconds(), ReadLastSuccess(runningBot));
+            }
+            finally
+            {
+                ExecuteSql("ALTER TABLE ValorantUsers_bak RENAME TO ValorantUsers;");
+            }
+        }
+
+        [TestMethod]
         public void DailyReport_LastSuccessTimestamp_FreshDatabaseSeedsOnceAndKeepsIt()
         {
             ClearDailyReportStatus();

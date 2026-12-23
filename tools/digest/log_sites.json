@@ -549,6 +549,28 @@
     "method": "LogMatch"
   },
   {
+    "id": "ececc990",
+    "level": "WRN",
+    "prefix": "Could not read daily_report_status.",
+    "template": "Could not read daily_report_status.",
+    "literals": [
+      "Could not read daily_report_status."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BaseValorantProgram"
+  },
+  {
+    "id": "39187419",
+    "level": "WRN",
+    "prefix": "Could not seed daily_report_status on startup.",
+    "template": "Could not seed daily_report_status on startup.",
+    "literals": [
+      "Could not seed daily_report_status on startup."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BaseValorantProgram"
+  },
+  {
     "id": "241e2ac0",
     "level": "WRN",
     "prefix": "",
@@ -645,6 +667,17 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "QueueRecaps"
+  },
+  {
+    "id": "a0a91c6d",
+    "level": "ERR",
+    "prefix": "Daily report job: users could not be loaded from the database; refusing to record success.",
+    "template": "Daily report job: users could not be loaded from the database; refusing to record success.",
+    "literals": [
+      "Daily report job: users could not be loaded from the database; refusing to record success."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "RunDailyReportJobAsync"
   },
   {
     "id": "a44c298a",
