@@ -109,7 +109,8 @@ These keep autonomous work honest. A passing check only means the outputs matche
     Unattended workers do the same in their report.
   - If it looks like an urgent prod bug, say so at once and ask the owner to label it.
   - A new release (next minor version, listed on #179) only when the owner agrees. Closing a release is the owner's.
-  - Never add the `urgent` or `agent:ready` labels; those are the owner's approval.
+  - Never add the `urgent` label. `agent:ready` is the owner's approval: add it only through the owner's `ready-release` skill,
+    after they approve the list.
 
 ## Release runs
 When the owner names a release scope (an ordered list of issues, normally a release issue listed on #179), work through it without waiting for them.
