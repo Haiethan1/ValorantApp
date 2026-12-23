@@ -3,7 +3,7 @@
 **Status:** done, prod runs on the NAS since 2026-12-14 (#217). Operations: [hosting.md](../hosting.md). Phase 0 of [k8s-architecture.md](k8s-architecture.md).
 
 ## What ships
-- `Dockerfile` (linux-x64 only: the NAS is x86-64; the Pi stays on systemd as the rollback).
+- `Dockerfile` (built for the target arch; the published image is linux-x64 because CI runs on x64; the NAS is x86-64, and the Pi stays on systemd as the rollback).
 - `.github/workflows/publish.yml`: each push to `main` publishes `ghcr.io/haiethan1/valorantapp` (`latest` and the commit SHA).
   The NAS pulls it, like TeslaMate; no repo clone there.
 - `compose.yaml`: one container, secrets in `valorantapp.env`, database and logs in `data/` (a local NAS disk, never SMB/NFS).
