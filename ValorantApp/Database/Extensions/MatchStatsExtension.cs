@@ -56,7 +56,11 @@ namespace ValorantApp.Database.Extensions
         {
             using SqliteConnection connection = new(connectionString);
             connection.Open();
+            InsertRow(connection, null, matchStats);
+        }
 
+        internal static void InsertRow(SqliteConnection connection, SqliteTransaction? transaction, MatchStats matchStats)
+        {
             string InsertRowQuery =
                 @"INSERT OR IGNORE INTO MatchStats (
                     match_id, val_puuid, map, mode, rounds, character,
@@ -73,7 +77,7 @@ namespace ValorantApp.Database.Extensions
                     @MVP, @Current_tier, @Team, @New_tier
                 )";
 
-            using SqliteCommand command = new SqliteCommand(InsertRowQuery, connection);
+            using SqliteCommand command = new SqliteCommand(InsertRowQuery, connection, transaction);
             command.Parameters.AddWithValue("@Match_id", matchStats.Match_id);
             command.Parameters.AddWithValue("@Val_puuid", matchStats.Val_puuid);
             command.Parameters.AddWithValue("@Map", matchStats.Map);
@@ -108,7 +112,6 @@ namespace ValorantApp.Database.Extensions
             command.Parameters.AddWithValue("@New_tier", matchStats.New_Tier);
 
             command.ExecuteNonQuery();
-            connection.Close();
         }
 
         public static void UpdateRow(MatchStats matchStats)

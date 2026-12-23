@@ -393,7 +393,7 @@ namespace ValorantApp.Valorant
 
         private async Task SendNewMatches(CancellationToken cancellationToken)
         {
-            // The token stops here: these matches are already stored, so a recap not posted now would never be.
+            // The token stops here: these matches must still be stored and posted. With the outbox off they are already stored.
             ConcurrentDictionary<string, BaseValorantMatch> usersMatchStats = await UpdateMatchQueueUsers(cancellationToken);
 
             if (usersMatchStats.IsEmpty)
@@ -423,6 +423,7 @@ namespace ValorantApp.Valorant
                 while (Interlocked.CompareExchange(ref _lastMatchFoundUnix, endUnix, current) != current);
             }
 
+            HashSet<string> unsaved = [];
             foreach (string matchid in matchIds)
             {
                 List<BaseValorantMatch> sortedByMatch = usersMatchStats.Values.Where(x => x.Matches.Match_Id == matchid).ToList();
@@ -468,19 +469,24 @@ namespace ValorantApp.Valorant
                     }
                 }
 
-                if (_outboxEnabled)
+                if (_outboxEnabled && !QueueRecaps(matchid, sortedByMatch, recapRows, recapTargets))
                 {
-                    QueueRecaps(matchid, sortedByMatch, recapRows, recapTargets);
+                    unsaved.Add(matchid);
+                    _tickMatches--;
+                    _tickFailed += sortedByMatch.Count;
                 }
             }
 
+            // No rank notice or new tier for a match that was not stored: it is processed again on a later tick.
+            found.RemoveAll(m => unsaved.Contains(m.Matches.Match_Id));
             await UpdateCurrentTierAllUsers(found);
 
             return;
         }
 
         /// <summary>
-        /// Polls the next batch and stores its new matches. Returns the stored matches, also when cancelled part way.
+        /// Polls the next batch and returns its new matches, also when cancelled part way.
+        /// With the outbox off they are already stored; with it on, the caller stores them together with their queue rows.
         /// </summary>
         public async Task<ConcurrentDictionary<string, BaseValorantMatch>> UpdateMatchQueueUsers(CancellationToken cancellationToken = default)
         {
@@ -551,6 +557,8 @@ namespace ValorantApp.Valorant
                             if (user == null
                                 || match == null
                                 || MatchStatsExtension.MatchIdExistsForUser(match.Metadata.MatchId, userInMatch.UserInfo.Val_puuid)
+                                // Not stored yet with the outbox on, so another polled player in this match finds it again.
+                                || userMatchStats.ContainsKey($"{userInMatch.UserInfo.Val_puuid}:{match.Metadata.MatchId}")
                                 )
                             {
                                 continue;
@@ -635,7 +643,7 @@ namespace ValorantApp.Valorant
                 }
                 catch (Exception ex)
                 {
-                    // Matches already saved in CheckMatch must still be posted to Discord even if cursor persistence fails.
+                    // Matches found so far must still be stored and posted even if cursor persistence fails.
                     Logger.LogError(ex, $"Error: {ex.Message} - updating poll cursor in {nameof(UpdateMatchQueueUsers)}");
                 }
             }
@@ -690,7 +698,10 @@ namespace ValorantApp.Valorant
                     errorMessage = "Failed to create Matches row";
                     return false;
                 }
-                MatchesExtension.InsertRow(matches);
+                if (!_outboxEnabled)
+                {
+                    MatchesExtension.InsertRow(matches);
+                }
             }
 
             if (matches == null)
@@ -709,7 +720,10 @@ namespace ValorantApp.Valorant
 
             // Per player and match: one tick can find two new matches for a player (#287).
             userMatchStats.TryAdd($"{puuid}:{matches.Match_Id}", new BaseValorantMatch(matchStats, matches, valorantUser.UserInfo, Logger));
-            MatchStatsExtension.InsertRow(matchStats);
+            if (!_outboxEnabled)
+            {
+                MatchStatsExtension.InsertRow(matchStats);
+            }
 
             if (player?.Name != null && player?.Tag != null)
             {
@@ -811,8 +825,11 @@ namespace ValorantApp.Valorant
             return unavailable ? "unavailable" : "⏳ pending";
         }
 
-        /// <summary>Queues a match's recaps in one transaction, with an rr_update row when a player's RR is still missing.</summary>
-        private void QueueRecaps(string matchid, List<BaseValorantMatch> sortedByMatch, List<Outbox> recapRows, List<RrUpdateRecapTarget> recapTargets)
+        /// <summary>
+        /// Stores a match and queues its recaps in one transaction, with an rr_update row when a player's RR is still missing.
+        /// Returns false when nothing was stored.
+        /// </summary>
+        private bool QueueRecaps(string matchid, List<BaseValorantMatch> sortedByMatch, List<Outbox> recapRows, List<RrUpdateRecapTarget> recapTargets)
         {
             DateTime now = NowUtc;
             List<string> pendingPlayers = sortedByMatch
@@ -845,36 +862,25 @@ namespace ValorantApp.Valorant
                     sent_at: null);
             }
 
-            if (recapRows.Count > 0 || rrUpdateRow != null)
+            List<(Outbox Row, Exception Error)> failures;
+            try
             {
-                List<(Outbox Row, Exception Error)> failures;
-                try
-                {
-                    failures = OutboxExtension.InsertRecaps(recapRows, rrUpdateRow);
-                }
-                catch (Exception ex)
-                {
-                    // The whole write failed (e.g. database busy). The other matches and the rank notices must still go out.
-                    failures = recapRows.Select(r => (r, ex)).ToList();
-                    if (rrUpdateRow != null)
-                    {
-                        failures.Add((rrUpdateRow, ex));
-                    }
-                }
-
-                foreach ((Outbox failedRow, Exception ex) in failures)
-                {
-                    if (failedRow.Kind == Outbox.KindRrUpdate)
-                    {
-                        Logger.LogError(ex, $"Failed to enqueue rr_update for match id {matchid}: {ex.Message}");
-                    }
-                    else
-                    {
-                        _sendFailures.Add(1, new KeyValuePair<string, object?>("kind", "recap"));
-                        Logger.LogError(ex, $"{nameof(SendMatchRecap)}: Failed to send recap for match id {matchid} to channel {failedRow.Target_channel_id} (Discord code {(ex as Discord.Net.HttpException)?.DiscordCode}). {ex.Message}");
-                    }
-                }
+                failures = OutboxExtension.InsertRecaps(recapRows, rrUpdateRow, sortedByMatch[0].Matches, sortedByMatch.Select(m => m.MatchStats).ToList());
             }
+            catch (Exception ex)
+            {
+                // The other matches and the rank notices must still go out.
+                Logger.LogError(ex, $"Failed to save match id {matchid}; nothing was stored, so it is tried again on a later tick. {ex.Message}");
+                return false;
+            }
+
+            foreach ((Outbox failedRow, Exception ex) in failures)
+            {
+                _sendFailures.Add(1, new KeyValuePair<string, object?>("kind", "recap"));
+                Logger.LogError(ex, $"{nameof(SendMatchRecap)}: Failed to send recap for match id {matchid} to channel {failedRow.Target_channel_id} (Discord code {(ex as Discord.Net.HttpException)?.DiscordCode}). {ex.Message}");
+            }
+
+            return true;
         }
 
         private Outbox? BuildMatchRecapOutboxRow(List<BaseValorantMatch> baseValorantMatches, ulong channelId)

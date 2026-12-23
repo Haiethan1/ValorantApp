@@ -917,6 +917,60 @@ namespace ValorantAppTests
             }
         }
 
+        [TestMethod]
+        public Task RrUpdateWriteFails_NothingStored_ThenStoredOnceOnLaterTick() =>
+            AssertFailedWriteIsRetried($"BEFORE INSERT ON outbox WHEN NEW.kind = '{Outbox.KindRrUpdate}'");
+
+        [TestMethod]
+        public Task SecondStatsWriteFails_NothingStored_ThenStoredOnceOnLaterTick() =>
+            AssertFailedWriteIsRetried($"BEFORE INSERT ON MatchStats WHEN EXISTS (SELECT 1 FROM MatchStats WHERE match_id = '{DefaultMatchId}')");
+
+        /// <summary>Two tracked players in one ranked match whose MMR is not ready, with one write of the first tick failing.</summary>
+        private static async Task AssertFailedWriteIsRetried(string failingWrite)
+        {
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+            string matchJson = LoadCompMatch(clock.GetUtcNow().UtcDateTime.AddMinutes(-20), player1Tier: 21, player2Tier: 21);
+
+            SeedUser(Player1Puuid, "Player01", Player1Discord, Channel1);
+            SeedUser(Player2Puuid, "Player42", Player2Discord, Channel1);
+            var handler = new RouterHttpHandler((req, _) =>
+            {
+                string url = req.RequestUri?.ToString() ?? string.Empty;
+                return Task.FromResult(url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? JsonOk(matchJson) : NotFound());
+            });
+            using var program = CreateProgram(handler, new RecordingNotifier(), clock);
+
+            ExecuteSql($"CREATE TRIGGER tr_test_fail_save {failingWrite} BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;");
+            try
+            {
+                await program.RunPollTickAsync();
+
+                Assert.IsFalse(MatchesExtension.MatchIdExists(DefaultMatchId));
+                Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(DefaultMatchId, Player1Puuid));
+                Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(DefaultMatchId, Player2Puuid));
+                Assert.AreEqual(0, OutboxExtension.GetAllRows().Count);
+                // Both players were polled and both found the match; it is processed once.
+                Assert.AreEqual(2, handler.MmrCallCount());
+
+                ExecuteSql("DROP TRIGGER tr_test_fail_save;");
+                clock.Advance(TimeSpan.FromMinutes(5));
+                await program.RunPollTickAsync();
+
+                Assert.IsTrue(MatchesExtension.MatchIdExists(DefaultMatchId));
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(DefaultMatchId, Player1Puuid));
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(DefaultMatchId, Player2Puuid));
+                List<Outbox> rows = OutboxExtension.GetAllRows();
+                Assert.AreEqual(1, rows.Count(r => r.Kind == Outbox.KindMatchRecap));
+                Assert.AreEqual(1, rows.Count(r => r.Kind == Outbox.KindRrUpdate));
+                Assert.AreEqual(4, handler.MmrCallCount());
+            }
+            finally
+            {
+                ExecuteSql("DROP TRIGGER IF EXISTS tr_test_fail_save;");
+                CleanAll();
+            }
+        }
+
         private sealed class ListLogger : ILogger<BaseValorantProgram>
         {
             public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();
