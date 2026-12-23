@@ -106,6 +106,7 @@ These keep autonomous work honest. A passing check only means the outputs matche
   - The owner asked for the work: add it to the upcoming release they name. If they named none, propose one and ask.
   - You found it yourself (follow-up, bug, idea): leave it in the backlog and tell the owner which release it would fit.
     Unattended workers do the same in their report.
+  - If it looks like an urgent prod bug, say so at once and ask the owner to label it.
   - A new release (next minor version, listed on #179) only when the owner agrees. Closing a release is the owner's.
   - Never add the `urgent` or `agent:ready` labels; those are the owner's approval.
 
