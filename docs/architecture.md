@@ -5,7 +5,7 @@
             ┌───────────────── NAS, Docker (prod) ──────────────────┐
  Discord ◄──┤ ValorantApp (.NET 10, linux-x64)                       │
  gateway    │   ├─ Discord.Net client + slash commands              │
-            │   ├─ BaseValorantProgram: 30s poll, status timers    │──► HenrikDev API
+            │   ├─ BaseValorantProgram: 30s poll, status timers     │──► HenrikDev API
             │   ├─ SQLite myDatabase.db                             │    api.henrikdev.xyz/valorant/
             │   └─ logs.txt / apilogs.txt (Serilog, rolling 10 MB)  │
             └───────────────────────────────────────────────────────┘
