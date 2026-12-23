@@ -5,7 +5,7 @@
             ┌───────────────── NAS, Docker (prod) ──────────────────┐
  Discord ◄──┤ ValorantApp (.NET 10, linux-x64)                       │
  gateway    │   ├─ Discord.Net client + slash commands              │
-            │   ├─ BaseValorantProgram: 30s poll timer, daily timer │──► HenrikDev API
+            │   ├─ BaseValorantProgram: 30s poll, status timers    │──► HenrikDev API
             │   ├─ SQLite myDatabase.db                             │    api.henrikdev.xyz/valorant/
             │   └─ logs.txt / apilogs.txt (Serilog, rolling 10 MB)  │
             └───────────────────────────────────────────────────────┘
@@ -55,10 +55,13 @@
 - **Daily loop.** Loops with `Task.Delay` against an explicit next-run UTC target instead of a fixed 24 h
   `PeriodicTimer`, running once `NowUtc >= next` and then advancing `next` to the first 11:00 UTC strictly after
   both `now` and the previous target (`GenericUtils/TimerUtils.cs`) so early wakes or starts at 11:00 cannot
-  double-run. In k3d the `daily-report` CronJob (#274, `ValorantApp.dll daily-report`) queues the same rows at that time and the dedupe keys keep one copy. Posts daily reports, plus the act summary on an act's last day (queued as `daily_report` outbox rows when the outbox is enabled) and
-  updates the bot's activity status (matches found and server count; no longer shows 'Events Processed').
+  double-run. The bot only updates its activity status (matches found and server count; no longer shows 'Events Processed').
+  Daily reports and act summaries on an act's last day are queued only by the k3d `daily-report` CronJob
+  (#274, `ValorantApp.dll daily-report`), which writes `daily_report` outbox rows when the outbox is enabled; with the
+  outbox disabled or under Docker Compose (no CronJob) no automatic daily report is sent.
   Heatmap event capture and the 90-day purge were removed with the SQL Server code (#195).
-  The last completed report timestamp is persisted in `daily_report_status` by both the timer and the CronJob so it survives restarts and stays current across processes; `/devdailyreport` does not count, and a fresh install shows the first start time (#319).
+  The last completed report timestamp is persisted in `daily_report_status` by the CronJob so it survives restarts
+  and stays visible to the bot's metric; `/devdailyreport` does not count, and a fresh install shows the first start time (#319).
 - Each loop awaits its work, so it never overlaps itself.
 - **Shutdown.** On SIGTERM/SIGINT, `StopAsync` cancels pending HenrikDev calls, while matches already stored still get their recap. The bot waits up to 8 s for running work (Docker kills at 10 s) and logs a warning if it had to give up.
 

@@ -1332,7 +1332,7 @@ namespace ValorantApp.Valorant
                         await Task.Delay(wait, cancellationToken);
                     }
 
-                    await SendDailyCheckTimer();
+                    await RunDailyStatusTimer();
                     nextRunUtc = TimerUtils.NextDailyRunUtc(NowUtc, nextRunUtc);
                 }
             }
@@ -1343,32 +1343,30 @@ namespace ValorantApp.Valorant
         }
 
         /// <summary>
-        /// Daily timer function.
+        /// Daily status timer function. Reports are sent only by the `daily-report` CronJob.
         /// </summary>
-        private async Task SendDailyCheckTimer()
+        private async Task RunDailyStatusTimer()
         {
-            Logger.LogInformation($"Starting {nameof(SendDailyCheckTimer)}");
+            Logger.LogInformation($"Starting {nameof(RunDailyStatusTimer)}");
             try
             {
-                await RunDailyCheckAsync();
+                await UpdateDiscordBotConfig();
             }
             catch (Exception ex)
             {
-                Logger.LogError(ex, $"Error: {nameof(SendDailyCheckTimer)} - {ex.Message}");
+                Logger.LogError(ex, $"Error: {nameof(RunDailyStatusTimer)} - {ex.Message}");
             }
         }
 
         /// <summary>
-        /// Runs the daily job on demand (no timer involved). Exceptions propagate, unlike the timer wrapper.
-        /// Used by tests.
+        /// Runs what happens at 11:00 UTC in one process: the CronJob's reports (posted directly if the outbox is off)
+        /// plus the bot's status update. The bot never calls this; used by the test-mode <c>daily</c> command for replays and tests.
         /// </summary>
         internal async Task RunDailyCheckAsync()
         {
             EpisodeActInfos? episodeActInfos = EpisodeActExtension.GetEpisodeActInfosForEndDate(NowUtc);
             await SendDueReports(episodeActInfos);
             await UpdateDiscordBotConfig();
-            // With the outbox on this means "queued"; delivery shows in the outbox gauges.
-            DailyReportStatusExtension.SetLastSuccess(_timeProvider.GetUtcNow().ToUnixTimeSeconds());
         }
 
         private async Task SendDueReports(EpisodeActInfos? episodeActInfos)
@@ -1389,7 +1387,7 @@ namespace ValorantApp.Valorant
         {
             if (!_outboxEnabled)
             {
-                Logger.LogWarning("Daily report job: the outbox is disabled, so the bot's own timer posts the report. Nothing to do.");
+                Logger.LogWarning("Daily report job: the outbox is disabled, so no report is posted. Nothing to do.");
                 return 0;
             }
 

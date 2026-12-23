@@ -81,4 +81,4 @@ To stop the Kubernetes pod and return to Docker Compose:
 ```bash
 kubectl -n shamebot scale deployment/bot --replicas=0
 ```
-Wait for the pod to terminate (`kubectl -n shamebot get pods`), then `cd <nas-app-dir>`, set `VALORANTAPP_TAG=<known-good SHA>` in `.env` (the local `:latest` may be old) and start Docker Compose (`docker compose pull && docker compose up -d`). This fallback is untested on the NAS. Note that re-running `kubectl apply -k` resets `replicas` back to `1`.
+Wait for the pod to terminate (`kubectl -n shamebot get pods`), then `cd <nas-app-dir>`, set `VALORANTAPP_TAG=<known-good SHA>` in `.env` (the local `:latest` may be old) and start Docker Compose (`docker compose pull && docker compose up -d`). This fallback is untested on the NAS. There is no automatic daily report on Docker Compose (no `daily-report` CronJob runs there). Note that re-running `kubectl apply -k` resets `replicas` back to `1`.
