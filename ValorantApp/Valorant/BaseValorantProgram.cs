@@ -464,7 +464,7 @@ namespace ValorantApp.Valorant
                     catch (Exception ex)
                     {
                         _sendFailures.Add(1, new KeyValuePair<string, object?>("kind", "recap"));
-                        // One failing channel must not drop the other recaps or the tier update. The match is already stored, so this recap is not retried (#193).
+                        // One failing channel must not drop the other recaps or the tier update. The match is still stored, without this recap, so it is not retried (#193).
                         Logger.LogError(ex, $"{nameof(SendMatchRecap)}: Failed to send recap for match id {matchid} to channel {channelId} (Discord code {(ex as Discord.Net.HttpException)?.DiscordCode}). {ex.Message}");
                     }
                 }

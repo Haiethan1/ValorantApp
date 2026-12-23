@@ -925,18 +925,24 @@ namespace ValorantAppTests
         public Task SecondStatsWriteFails_NothingStored_ThenStoredOnceOnLaterTick() =>
             AssertFailedWriteIsRetried($"BEFORE INSERT ON MatchStats WHEN EXISTS (SELECT 1 FROM MatchStats WHERE match_id = '{DefaultMatchId}')");
 
-        /// <summary>Two tracked players in one ranked match whose MMR is not ready, with one write of the first tick failing.</summary>
-        private static async Task AssertFailedWriteIsRetried(string failingWrite)
+        [TestMethod]
+        public Task StatsWriteFailsWithMmrReady_NoRankNotice_ThenQueuedOnLaterTick() =>
+            AssertFailedWriteIsRetried($"BEFORE INSERT ON MatchStats", mmrReady: true);
+
+        /// <summary>Two tracked players in one ranked match, with one write of the first tick failing.</summary>
+        private static async Task AssertFailedWriteIsRetried(string failingWrite, bool mmrReady = false)
         {
             var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
             string matchJson = LoadCompMatch(clock.GetUtcNow().UtcDateTime.AddMinutes(-20), player1Tier: 21, player2Tier: 21);
+            string mmrJson = LoadMmrHistory(DefaultMatchId, newTier: 22, rrChange: 18);
 
             SeedUser(Player1Puuid, "Player01", Player1Discord, Channel1);
             SeedUser(Player2Puuid, "Player42", Player2Discord, Channel1);
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                return Task.FromResult(url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? JsonOk(matchJson) : NotFound());
+                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
+                return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
             });
             using var program = CreateProgram(handler, new RecordingNotifier(), clock);
 
@@ -961,7 +967,8 @@ namespace ValorantAppTests
                 Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(DefaultMatchId, Player2Puuid));
                 List<Outbox> rows = OutboxExtension.GetAllRows();
                 Assert.AreEqual(1, rows.Count(r => r.Kind == Outbox.KindMatchRecap));
-                Assert.AreEqual(1, rows.Count(r => r.Kind == Outbox.KindRrUpdate));
+                Assert.AreEqual(mmrReady ? 0 : 1, rows.Count(r => r.Kind == Outbox.KindRrUpdate));
+                Assert.AreEqual(mmrReady ? 2 : 0, rows.Count(r => r.Kind == Outbox.KindRankChange));
                 Assert.AreEqual(4, handler.MmrCallCount());
             }
             finally
