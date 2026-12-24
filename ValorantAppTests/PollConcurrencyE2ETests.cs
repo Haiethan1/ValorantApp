@@ -164,7 +164,8 @@ namespace ValorantAppTests
                 try
                 {
                     await reloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                    while (!reloader.IsCompleted && (reads < 100 || Volatile.Read(ref reloads) < 100))
+                    int initialReloads = Volatile.Read(ref reloads);
+                    while (!reloader.IsCompleted && (reads < 100 || Volatile.Read(ref reloads) - initialReloads < 100))
                     {
                         Assert.IsNotNull(program.GetValorantUser(Puuid1), $"GetValorantUser returned null on read {reads}");
                         reads++;
