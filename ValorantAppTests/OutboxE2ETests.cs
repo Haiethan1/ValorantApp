@@ -97,6 +97,47 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        [DataRow("Team Deathmatch", true, 0)]
+        [DataRow("Team Deathmatch", false, 0)]
+        [DataRow("Deathmatch", true, 1)]
+        [DataRow("Deathmatch", false, 1)]
+        public async Task Poller_FiltersOnlyTeamDeathmatchRecaps(string mode, bool outboxEnabled, int expectedRecaps)
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            DateTime matchTime = new(2026, 11, 23, 11, 30, 0, DateTimeKind.Utc);
+            var (matchesJson, matchId) = LoadRewrittenMatchFixture(matchTime);
+            var root = JObject.Parse(matchesJson);
+            root["data"]![0]!["metadata"]!["mode"] = mode;
+            matchesJson = root.ToString(Newtonsoft.Json.Formatting.None);
+            string mmrHistoryJson = LoadRewrittenMmrHistoryFixture(matchId, newTier: 22, rrChange: 0);
+
+            try
+            {
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+
+                var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
+                var notifier = new RecordingNotifier();
+                using var program = new BaseValorantProgram(notifier, henrikApi, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: outboxEnabled);
+
+                await program.RunPollTickAsync();
+
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(matchId, EthanPuuid));
+                Assert.AreEqual(outboxEnabled ? expectedRecaps : 0, OutboxExtension.GetAllRows().Count(r => r.Kind == Outbox.KindMatchRecap));
+                await program.RunOutboxDispatchAsync();
+                Assert.AreEqual(expectedRecaps, notifier.Sent.Count);
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+                ValorantUsersExtension.DeleteRow(EthanPuuid, EthanDiscordId);
+            }
+        }
+
+        [TestMethod]
         public async Task PollerToOutboxToDispatcher_SendsRecapAndRankChangeViaRecordingNotifier()
         {
             var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
