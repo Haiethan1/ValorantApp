@@ -67,6 +67,7 @@
 ## Slash commands (`DiscordBot/DiscordBotSlashCommands.cs`, registered in `Program.cs`)
 | Command | Purpose |
 |---|---|
+| `/help` | List available commands and their descriptions |
 | `/mmr` | Current rank/MMR for a tracked player |
 | `/addme` | Link a Riot ID to the caller's Discord account and start tracking |
 | `/addchannel` | Subscribe the current channel to a player's updates |

@@ -861,13 +861,54 @@ namespace ValorantAppTests
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "heatmap", "mmr" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "heatmap", "help", "mmr" },
                 slashNames);
+
+            CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());
 
             var componentIds = moduleInfo.ComponentCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
                 new[] { "kill_event_selection", "match_selection", "round_selection" },
                 componentIds);
+        }
+
+        [TestMethod]
+        public void SlashCommandCatalog_FiltersDevelopmentCommandsAndPreservesPermissions()
+        {
+            var production = SlashCommandCatalog.Build(true);
+            var development = SlashCommandCatalog.Build(false);
+            Assert.IsFalse(production.Any(c => c.Name.StartsWith("dev", StringComparison.Ordinal)));
+            Assert.IsTrue(development.Any(c => c.Name == "devdeletematch"));
+            Assert.IsTrue(development.Any(c => c.Name == "devdailyreport"));
+            Assert.AreEqual(GuildPermission.KickMembers, development.Single(c => c.Name == "deleteuser").DefaultMemberPermissions);
+            Assert.AreEqual(GuildPermission.KickMembers, production.Single(c => c.Name == "deleteuser").DefaultMemberPermissions);
+        }
+
+        [DataTestMethod]
+        [DataRow("Production")]
+        [DataRow("Development")]
+        public async Task Help_ListsCatalogCommandsWithinEmbedLimit(string environment)
+        {
+            await WithEnvAsync(environment, async () =>
+            {
+                var h = CreateHarness();
+                await h.Module.Help();
+
+                Assert.AreEqual(0, h.DeferCount);
+                Assert.AreEqual(1, h.RespondCount);
+                Assert.AreEqual(0, h.FollowupCount);
+                Assert.IsNotNull(h.LastEmbed);
+                string description = h.LastEmbed.Description;
+                Assert.IsNotNull(description);
+                Assert.IsTrue(description.Length <= 4096);
+                var lines = description.Split('\n');
+                var commands = SlashCommandCatalog.Build(AppConfig.Current.IsProduction);
+                Assert.AreEqual(commands.Count, lines.Length);
+                foreach (var command in commands)
+                {
+                    Assert.IsTrue(lines.Any(line => line.Contains($"/{command.Name}") && line.Contains(command.Description)));
+                }
+            });
         }
 
         [TestMethod]
