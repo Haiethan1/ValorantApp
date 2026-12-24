@@ -258,6 +258,22 @@ namespace ValorantApp.Database.Extensions
             return MatchStats.CreateFromRow(reader);
         }
 
+        public static List<string> GetNewerCompMatchIds(string puuid, long gameStart)
+        {
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+            using SqliteCommand command = new(@"SELECT ms.match_id FROM MatchStats ms
+                JOIN Matches m ON ms.match_id = m.match_id
+                WHERE ms.val_puuid = @puuid AND ms.mode = @mode COLLATE NOCASE AND m.game_start > @game_start", connection);
+            command.Parameters.AddWithValue("@puuid", puuid);
+            command.Parameters.AddWithValue("@mode", Modes.Competitive.ToDescriptionString());
+            command.Parameters.AddWithValue("@game_start", gameStart);
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<string> ids = [];
+            while (reader.Read()) ids.Add(reader.GetString(0));
+            return ids;
+        }
+
         public static IEnumerable<MatchStats> GetCompMatchStats(string puuid, DateTime startDateUTC, DateTime endDateUTC)
         {
             List<MatchStats> matches = [];
