@@ -174,15 +174,23 @@ namespace ValorantApp
 
         private static void LogUnhandledExceptions()
         {
+            // Created per event: this is registered before ConfigureLogging, and a logger keeps the config it was made with.
+            static ILogger<ValorantApp> Logger() => new SerilogLoggerFactory().CreateLogger<ValorantApp>();
+
             AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             {
-                new SerilogLoggerFactory().CreateLogger<ValorantApp>().LogCritical(e.ExceptionObject as Exception, "Unhandled exception, the process is exiting.");
+                ILogger<ValorantApp> logger = Logger();
+                logger.LogCritical(e.ExceptionObject as Exception, "Unhandled exception, the process is exiting.");
                 Console.Error.WriteLine("Unhandled exception. " + e.ExceptionObject);
                 Log.CloseAndFlush();
-                // PID 1 ignores the default SIGABRT used by the runtime after an unhandled exception.
+                // As PID 1 (no init) the runtime's abort() is ignored and the process spins instead of exiting (#394).
                 Environment.Exit(1);
             };
-            TaskScheduler.UnobservedTaskException += (_, e) => new SerilogLoggerFactory().CreateLogger<ValorantApp>().LogError(e.Exception, "Unobserved task exception.");
+            TaskScheduler.UnobservedTaskException += (_, e) =>
+            {
+                ILogger<ValorantApp> logger = Logger();
+                logger.LogError(e.Exception, "Unobserved task exception.");
+            };
         }
 
         private static void ConfigureLogging(bool toFiles)
