@@ -79,8 +79,10 @@ a 100s timeout and pooled connection lifetime. Every call takes a `CancellationT
 
 Endpoints: `v1/account/{name}/{tag}`, `v2/by-puuid/mmr/{region}/{puuid}`,
 `v1/by-puuid/mmr-history/{region}/{puuid}`, `v3/by-puuid/matches/{region}/{puuid}?mode=&map=&size=`.
-Rate limiting is passive. The client reads `x-ratelimit-*` headers and logs a warning at 60% used and
-an error at 80%. It doesn't throttle. The 15-users-per-30s batch size is what keeps usage in budget.
+A shared `HenrikRateLimiter` (80 req/min sliding 60s window, `int.MaxValue` in test mode) and
+`HenrikRateLimitHandler` sit outside `RequestEndOnlyLogger` on `HenrikApiClient`, pausing on 429 or
+`x-ratelimit-remaining: 0` and retrying 429/5xx up to 2 times within a 30s per-call wait budget.
+`HenrikApi` also reads `x-ratelimit-*` headers and logs a warning at 60% used and an error at 80%.
 
 ## Game content
 Agents, maps, modes, ranks, and emojis are hardcoded enums with string, image-URL, and Discord-emoji

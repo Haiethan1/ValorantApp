@@ -531,6 +531,66 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public async Task BuildServices_Client_Retries429WithRetryAfterZeroAndReturnsData()
+        {
+            byte[] body = Encoding.UTF8.GetBytes(V1AccountMock);
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            int requestCount = 0;
+
+            Task serverTask = Task.Run(async () =>
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    using TcpClient conn = await listener.AcceptTcpClientAsync();
+                    requestCount++;
+                    NetworkStream stream = conn.GetStream();
+                    await stream.ReadAsync(new byte[4096]);
+                    string response = i == 0
+                        ? "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        : $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n";
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes(response));
+                    if (i == 1)
+                    {
+                        await stream.WriteAsync(body);
+                    }
+                    await stream.FlushAsync();
+                }
+            });
+
+            string recordPath = Path.Combine(Path.GetTempPath(), $"valorantapp-retry-{Guid.NewGuid():N}.jsonl");
+            try
+            {
+                var options = new AppOptions
+                {
+                    TestMode = true,
+                    HenrikBaseUrl = $"http://127.0.0.1:{port}/",
+                    SqlitePath = Path.Combine(Path.GetTempPath(), $"valorantapp-retry-{Guid.NewGuid():N}.db"),
+                    RecordPath = recordPath,
+                };
+                using ServiceProvider provider = global::ValorantApp.ValorantApp.BuildServices(options);
+                IHenrikApi api = provider.GetRequiredService<IHenrikApi>();
+
+                var result = await api.AccountQuery(_username, _tagName);
+
+                Assert.IsNotNull(result?.Data);
+                Assert.AreEqual(_puuid, result.Data.Puuid);
+                Assert.AreEqual(_username, result.Data.Name);
+                Assert.AreEqual(2, requestCount);
+            }
+            finally
+            {
+                listener.Stop();
+                await Task.WhenAny(serverTask); // not awaited directly: a missing retry must fail on the assert, not on the stopped listener
+                if (File.Exists(recordPath))
+                {
+                    File.Delete(recordPath);
+                }
+            }
+        }
+
+        [TestMethod]
         public async Task AccountQuery_EscapesSpecialCharactersInUsernameAndTag()
         {
             const string username = "a/b?c#d%e";

@@ -30,7 +30,6 @@ This file covers code-level debt. When an item gets an issue, link it and remove
 
 ## Tech debt
 - Secrets cleanup follow-up (#212): see "Next up".
-- Rate limiting is passive (logs only). No backoff on 429.
 - Obsolete `MatchStats` columns (map/mode/rounds/length, moved to `Matches` in Mar 2024).
 - SQLite connection string declares `providerName="System.Data.SqlClient"` (cosmetic, unused).
 - CI runs build + tests (no deploy step). No Dockerfile, no automated backups (#194).
