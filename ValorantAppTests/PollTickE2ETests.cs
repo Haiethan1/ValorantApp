@@ -96,7 +96,7 @@ namespace ValorantAppTests
             }
         }
 
-        private static (BaseValorantProgram Program, RecordingNotifier Notifier, StubHttpMessageHandler Handler) CreateProgram(string matchesJson, TimeProvider? timeProvider = null, ILogger<BaseValorantProgram>? logger = null, IDiscordNotifier? sendThrough = null)
+        private static (BaseValorantProgram Program, RecordingNotifier Notifier, StubHttpMessageHandler Handler) CreateProgram(string matchesJson, TimeProvider? timeProvider = null, ILogger<BaseValorantProgram>? logger = null, IDiscordNotifier? sendThrough = null, bool? outboxEnabled = null)
         {
             var handler = new StubHttpMessageHandler(matchesJson);
             var httpClient = new HttpClient(handler)
@@ -107,7 +107,9 @@ namespace ValorantAppTests
             var henrikApi = new ValorantApp.HenrikApi(httpClient, logger ?? NullLogger<BaseValorantProgram>.Instance);
 
             var notifier = new RecordingNotifier();
-            var program = new BaseValorantProgram(sendThrough ?? notifier, henrikApi, logger ?? NullLogger<BaseValorantProgram>.Instance, timeProvider);
+            var program = outboxEnabled.HasValue
+                ? new BaseValorantProgram(sendThrough ?? notifier, henrikApi, logger ?? NullLogger<BaseValorantProgram>.Instance, timeProvider, outboxEnabled.Value)
+                : new BaseValorantProgram(sendThrough ?? notifier, henrikApi, logger ?? NullLogger<BaseValorantProgram>.Instance, timeProvider);
             return (program, notifier, handler);
         }
 
@@ -126,6 +128,51 @@ namespace ValorantAppTests
         #endregion
 
         #region Tests
+
+        [TestMethod]
+        public async Task PollTick_OneAndTwoTrackedPlayers_LogSameRecapAndMatchShapes()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            var (fixtureJson, matchId, _) = LoadRewrittenFixture(clock.GetUtcNow().UtcDateTime.AddMinutes(-30));
+            var singleLogger = new ListLogger<BaseValorantProgram>();
+            var multiLogger = new ListLogger<BaseValorantProgram>();
+
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                using (var single = CreateProgram(fixtureJson, clock, singleLogger, outboxEnabled: false).Program)
+                    await single.RunPollTickAsync();
+
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                SeedUser(OreoZPuuid, "Player02", "TAG02", "na", OreoZDiscordId, TestChannelId);
+                using (var multi = CreateProgram(fixtureJson, clock, multiLogger, outboxEnabled: false).Program)
+                    await multi.RunPollTickAsync();
+
+                string Success(ListLogger<BaseValorantProgram> logger) => logger.Lines.Single(l => l.Contains("Successfully sending"));
+                string singleSuccess = Success(singleLogger).Replace(matchId, "<match-id>");
+                string multiSuccess = Success(multiLogger).Replace(matchId, "<match-id>");
+                Assert.AreEqual("SendScheduledMessage: Successfully sending users data for match id <match-id>", singleSuccess);
+                Assert.AreEqual(singleSuccess, multiSuccess);
+
+                string[] singleBlocks = singleLogger.Lines.Where(l => l.StartsWith("LogMatch: Match data for ")).ToArray();
+                string[] multiBlocks = multiLogger.Lines.Where(l => l.StartsWith("LogMatch: Match data for ")).ToArray();
+                Assert.AreEqual(1, singleBlocks.Length);
+                Assert.AreEqual(2, multiBlocks.Length);
+                StringAssert.Contains(singleBlocks[0], "Player01#");
+                Assert.AreEqual(1, multiBlocks.Count(l => l.Contains("Player01#")));
+                Assert.AreEqual(1, multiBlocks.Count(l => l.Contains("Player02#")));
+                // The labels of each line, without the player or the values.
+                string Shape(string block) => string.Join("\n", block.Split('\n').Skip(1).Select(l => l.Split('=')[0].Trim()));
+                foreach (string block in multiBlocks)
+                    Assert.AreEqual(Shape(singleBlocks[0]), Shape(block));
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+                CleanUser(OreoZPuuid, OreoZDiscordId, TestChannelId);
+            }
+        }
 
         [TestMethod]
         public async Task PollTick_NewMatch_StoresRowsAndPostsOneRecap()

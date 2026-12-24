@@ -45,7 +45,7 @@ StatusCode: 429, ReasonPhrase: 'Too Many Requests', Version: 1.1, Content: Syste
                             MVP = True,
                             Headshot = 28.50%,
                             RR = 22
-2026-11-30 13:42:21.280 -05:00 [INF] SendScheduledMessage: Successfully sending user data for FakePlayerOne#TAG1
+2026-11-30 13:42:21.280 -05:00 [INF] SendScheduledMessage: Successfully sending users data for match id aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeee1
 2026-11-30 13:42:21.310 -05:00 [INF] UpdateCurrentTierAllUsers: Valorant user FakePlayerOne#TAG1 current tier = 15, new tier = 15
 2026-11-30 13:52:25.000 -05:00 [INF] Poll tick finished in 1.2s: 15 players polled, 0 new matches, 0 failed.
 2026-11-30 14:02:30.000 -05:00 [INF] Poll tick finished in 1.2s: 15 players polled, 0 new matches, 0 failed.
