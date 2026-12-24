@@ -65,6 +65,12 @@ namespace ValorantAppTests
             }
         }
 
+        private class TimeoutHandler : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+                => Task.FromException<HttpResponseMessage>(new TaskCanceledException());
+        }
+
         private static (MmrCommandService Service, BaseValorantProgram Program) CreateService(HttpMessageHandler? handler = null)
         {
             var httpClient = new HttpClient(handler ?? new StubHttpMessageHandler())
@@ -126,6 +132,43 @@ namespace ValorantAppTests
                 Assert.IsFalse(result.Success);
                 Assert.AreEqual("Valorant user must be connected to this channel to use this command.", result.ErrorMessage);
                 Assert.IsNull(result.Data);
+            }
+            finally
+            {
+                CleanupUser(TestPuuid, TestDiscordId);
+            }
+        }
+
+        [TestMethod]
+        [DataRow(HttpStatusCode.NotFound, "MMR not found.")]
+        [DataRow(HttpStatusCode.TooManyRequests, "API rate limited. Please try again in a minute.")]
+        [DataRow(HttpStatusCode.InternalServerError, "API failed to respond.")]
+        public async Task GetMmr_ApiFailure_ReportsStatus(HttpStatusCode status, string message)
+        {
+            try
+            {
+                SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
+                var (service, _) = CreateService(new StubHttpMessageHandler(statusCode: status));
+                var result = await service.GetMmr(TestDiscordId, "FakePlayer", TestChannelId);
+                Assert.IsFalse(result.Success);
+                Assert.AreEqual(message, result.ErrorMessage);
+            }
+            finally
+            {
+                CleanupUser(TestPuuid, TestDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public async Task GetMmr_Timeout_ReportsTimeout()
+        {
+            try
+            {
+                SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
+                var (service, _) = CreateService(new TimeoutHandler());
+                var result = await service.GetMmr(TestDiscordId, "FakePlayer", TestChannelId);
+                Assert.IsFalse(result.Success);
+                Assert.AreEqual("API request timed out. Please try again.", result.ErrorMessage);
             }
             finally
             {

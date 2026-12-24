@@ -6,12 +6,16 @@ using ValorantApp.Valorant.Enums;
 
 namespace ValorantApp
 {
+    public enum HenrikStatus { ServerError, Ok, NotFound, RateLimited, Timeout }
+
+    public readonly record struct HenrikResult<T>(HenrikStatus Status, T? Data);
+
     public interface IHenrikApi
     {
-        Task<JsonObjectHenrik<AccountJson>?> AccountQuery(string username, string tagName, CancellationToken cancellationToken = default);
-        Task<JsonObjectHenrik<MmrV2Json>?> Mmr(string affinity, string puuid, CancellationToken cancellationToken = default);
-        Task<JsonObjectHenrik<List<MmrHistoryJson>>?> MmrHistory(string affinity, string puuid, CancellationToken cancellationToken = default);
-        Task<JsonObjectHenrik<List<MatchJson>>?> Match(string affinity, string puuid, Modes mode = Modes.Unknown, Maps map = Maps.Unknown, int size = 1, CancellationToken cancellationToken = default);
+        Task<HenrikResult<AccountJson>> AccountQuery(string username, string tagName, CancellationToken cancellationToken = default);
+        Task<HenrikResult<MmrV2Json>> Mmr(string affinity, string puuid, CancellationToken cancellationToken = default);
+        Task<HenrikResult<List<MmrHistoryJson>>> MmrHistory(string affinity, string puuid, CancellationToken cancellationToken = default);
+        Task<HenrikResult<List<MatchJson>>> Match(string affinity, string puuid, Modes mode = Modes.Unknown, Maps map = Maps.Unknown, int size = 1, CancellationToken cancellationToken = default);
     }
 
     public class HenrikApi : IHenrikApi
@@ -25,26 +29,26 @@ namespace ValorantApp
             Logger = logger;
         }
 
-        public Task<JsonObjectHenrik<AccountJson>?> AccountQuery(string username, string tagName, CancellationToken cancellationToken = default)
+        public Task<HenrikResult<AccountJson>> AccountQuery(string username, string tagName, CancellationToken cancellationToken = default)
         {
             // TrimEnd: Uri used to drop whitespace at the end of the path, so a trailing space in the tag still matched.
             string endpoint = $"v1/account/{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(tagName.TrimEnd())}";
-            return GetAndParseAsync<JsonObjectHenrik<AccountJson>>(endpoint, nameof(AccountQuery), cancellationToken);
+            return GetAndParseAsync<AccountJson>(endpoint, nameof(AccountQuery), cancellationToken);
         }
 
-        public Task<JsonObjectHenrik<MmrV2Json>?> Mmr(string affinity, string puuid, CancellationToken cancellationToken = default)
+        public Task<HenrikResult<MmrV2Json>> Mmr(string affinity, string puuid, CancellationToken cancellationToken = default)
         {
             string endpoint = $"v2/by-puuid/mmr/{Uri.EscapeDataString(affinity)}/{Uri.EscapeDataString(puuid)}";
-            return GetAndParseAsync<JsonObjectHenrik<MmrV2Json>>(endpoint, nameof(Mmr), cancellationToken);
+            return GetAndParseAsync<MmrV2Json>(endpoint, nameof(Mmr), cancellationToken);
         }
 
-        public Task<JsonObjectHenrik<List<MmrHistoryJson>>?> MmrHistory(string affinity, string puuid, CancellationToken cancellationToken = default)
+        public Task<HenrikResult<List<MmrHistoryJson>>> MmrHistory(string affinity, string puuid, CancellationToken cancellationToken = default)
         {
             string endpoint = $"v1/by-puuid/mmr-history/{Uri.EscapeDataString(affinity)}/{Uri.EscapeDataString(puuid)}";
-            return GetAndParseAsync<JsonObjectHenrik<List<MmrHistoryJson>>>(endpoint, nameof(MmrHistory), cancellationToken);
+            return GetAndParseAsync<List<MmrHistoryJson>>(endpoint, nameof(MmrHistory), cancellationToken);
         }
 
-        public Task<JsonObjectHenrik<List<MatchJson>>?> Match(string affinity, string puuid, Modes mode = Modes.Unknown, Maps map = Maps.Unknown, int size = 1, CancellationToken cancellationToken = default)
+        public Task<HenrikResult<List<MatchJson>>> Match(string affinity, string puuid, Modes mode = Modes.Unknown, Maps map = Maps.Unknown, int size = 1, CancellationToken cancellationToken = default)
         {
             List<string> queryParams = new();
             if (mode != Modes.Unknown)
@@ -58,28 +62,41 @@ namespace ValorantApp
             queryParams.Add($"size={size}");
             string endpoint = $"v3/by-puuid/matches/{Uri.EscapeDataString(affinity)}/{Uri.EscapeDataString(puuid)}?{string.Join("&", queryParams)}";
 
-            return GetAndParseAsync<JsonObjectHenrik<List<MatchJson>>>(endpoint, nameof(Match), cancellationToken);
+            return GetAndParseAsync<List<MatchJson>>(endpoint, nameof(Match), cancellationToken);
         }
 
-        private async Task<T?> GetAndParseAsync<T>(string endpoint, string caller, CancellationToken cancellationToken)
+        private async Task<HenrikResult<T>> GetAndParseAsync<T>(string endpoint, string caller, CancellationToken cancellationToken)
         {
-            using HttpResponseMessage response = await _httpClient.GetAsync(endpoint, cancellationToken);
-
-            if (!response.IsSuccessStatusCode)
+            try
             {
-                await LogErrorResponseAsync(response, endpoint, caller, cancellationToken);
-                return default;
-            }
+                using HttpResponseMessage response = await _httpClient.GetAsync(endpoint, cancellationToken);
+                if (!response.IsSuccessStatusCode)
+                {
+                    await LogErrorResponseAsync(response, endpoint, caller, cancellationToken);
+                    HenrikStatus status = response.StatusCode switch
+                    {
+                        System.Net.HttpStatusCode.NotFound => HenrikStatus.NotFound,
+                        System.Net.HttpStatusCode.TooManyRequests => HenrikStatus.RateLimited,
+                        _ => HenrikStatus.ServerError
+                    };
+                    return new(status, default);
+                }
 
-            LogRateLimitWarningAndErrors(response.Headers);
-            await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return ParseAndLogJson<T>(stream, endpoint, caller);
+                LogRateLimitWarningAndErrors(response.Headers);
+                await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                var parsed = ParseAndLogJson<JsonObjectHenrik<T>>(stream, endpoint, caller);
+                return parsed != null && parsed.Data is T data ? new(HenrikStatus.Ok, data) : new(HenrikStatus.ServerError, default);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return new(HenrikStatus.Timeout, default);
+            }
         }
 
         // Reads HenrikDev's error envelope (errors: [{code, message, status, details}]) and writes the reason to the
         // API log only (#107: MinimalHttpLogger already warns in the normal log for every non-OK response).
         // Falls back to the HTTP reason phrase when the body has no errors[] (HTML 502, old {status,message} body).
-        // Callers still return null afterwards (unchanged behavior).
+        // Callers receive the corresponding failure status.
         private async Task LogErrorResponseAsync(HttpResponseMessage response, string endpoint, string caller, CancellationToken cancellationToken)
         {
             string reason = "";

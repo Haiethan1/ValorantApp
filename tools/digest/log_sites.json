@@ -37,12 +37,12 @@
     "method": "AddUser"
   },
   {
-    "id": "ae614a4f",
+    "id": "94521328",
     "level": "WRN",
     "prefix": "",
-    "template": "{*} - no Valorant account found, or the lookup failed",
+    "template": "{*} - account lookup failed: {*}",
     "literals": [
-      " - no Valorant account found, or the lookup failed"
+      " - account lookup failed: "
     ],
     "file": "ValorantApp/DiscordBot/LinkCommandService.cs",
     "method": "AddUser"
@@ -594,6 +594,18 @@
     "method": "ExitForRestart"
   },
   {
+    "id": "3451c962",
+    "level": "ERR",
+    "prefix": "Failed to get the last match for PUUID: ",
+    "template": "Failed to get the last match for PUUID: {*}. The request timed out.",
+    "literals": [
+      "Failed to get the last match for PUUID: ",
+      ". The request timed out."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "GetLastMatchOrNull"
+  },
+  {
     "id": "2466271a",
     "level": "ERR",
     "prefix": "Failed to get the last match for PUUID: ",
@@ -980,6 +992,17 @@
     "method": "UpdateCurrentTierAllUsers"
   },
   {
+    "id": "9f454881",
+    "level": "DBG",
+    "prefix": "No matches returned. PUUID: ",
+    "template": "No matches returned. PUUID: {*}",
+    "literals": [
+      "No matches returned. PUUID: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
     "id": "2dd07e40",
     "level": "ERR",
     "prefix": "Error: ",
@@ -1070,12 +1093,13 @@
     "method": "UpdateMatchQueueUsers"
   },
   {
-    "id": "68262b01",
+    "id": "c348c265",
     "level": "WRN",
     "prefix": "MatchJson is null or incorrect. PUUID: ",
-    "template": "MatchJson is null or incorrect. PUUID: {*}",
+    "template": "MatchJson is null or incorrect. PUUID: {*}, status: {*}",
     "literals": [
-      "MatchJson is null or incorrect. PUUID: "
+      "MatchJson is null or incorrect. PUUID: ",
+      ", status: "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateMatchQueueUsers"

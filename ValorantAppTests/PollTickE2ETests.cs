@@ -128,6 +128,38 @@ namespace ValorantAppTests
         #region Tests
 
         [TestMethod]
+        [DataRow(ValorantApp.HenrikStatus.Ok, LogLevel.Debug)]
+        [DataRow(ValorantApp.HenrikStatus.RateLimited, LogLevel.Warning)]
+        [DataRow(ValorantApp.HenrikStatus.ServerError, LogLevel.Warning)]
+        public async Task PollTick_EmptyOrFailedMatch_LogsStatusAtExpectedLevel(ValorantApp.HenrikStatus status, LogLevel expectedLevel)
+        {
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                var api = new Mock<ValorantApp.IHenrikApi>();
+                api.Setup(a => a.Match(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<ValorantApp.Valorant.Enums.Modes>(), It.IsAny<ValorantApp.Valorant.Enums.Maps>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new ValorantApp.HenrikResult<List<ValorantApp.MatchJson>>(status, status == ValorantApp.HenrikStatus.Ok ? new List<ValorantApp.MatchJson>() : null));
+                var entries = new List<(LogLevel Level, string Message)>();
+                var logger = new Mock<ILogger<BaseValorantProgram>>();
+                logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+                logger.Setup(l => l.Log(It.IsAny<LogLevel>(), It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()))
+                    .Callback(new InvocationAction(invocation => entries.Add(((LogLevel)invocation.Arguments[0], invocation.Arguments[2].ToString()!))));
+                using var program = new BaseValorantProgram(new RecordingNotifier(), api.Object, logger.Object);
+                await program.RunPollTickAsync();
+                string expectedMessage = status == ValorantApp.HenrikStatus.Ok
+                    ? $"No matches returned. PUUID: {EthanPuuid}"
+                    : $"MatchJson is null or incorrect. PUUID: {EthanPuuid}, status: {status}";
+                var entry = entries.Single(e => e.Message == expectedMessage);
+                Assert.AreEqual(expectedLevel, entry.Level);
+                Assert.AreEqual(expectedMessage, entry.Message);
+            }
+            finally
+            {
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+            }
+        }
+
+        [TestMethod]
         public async Task PollTick_NewMatch_StoresRowsAndPostsOneRecap()
         {
             DateTime matchTime = new(DateTime.UtcNow.Year, DateTime.UtcNow.Month, DateTime.UtcNow.Day, DateTime.UtcNow.Hour, DateTime.UtcNow.Minute, 0, DateTimeKind.Utc);

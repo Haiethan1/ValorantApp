@@ -54,11 +54,26 @@ namespace ValorantApp.DiscordBot
                 return MmrCommandResult.Error("Valorant user must be connected to this channel to use this command.");
             }
 
-            MmrV2Json? mmr = await valorantUser.GetMMR();
-            if (mmr == null)
+            HenrikResult<MmrV2Json> result;
+            try
             {
-                return MmrCommandResult.Error("API failed to respond.");
+                result = await valorantUser.GetMMR();
             }
+            catch (HttpRequestException)
+            {
+                return MmrCommandResult.Error("API connection failed. Please try again.");
+            }
+            if (result.Status != HenrikStatus.Ok || result.Data == null)
+            {
+                return MmrCommandResult.Error(result.Status switch
+                {
+                    HenrikStatus.NotFound => "MMR not found.",
+                    HenrikStatus.RateLimited => "API rate limited. Please try again in a minute.",
+                    HenrikStatus.Timeout => "API request timed out. Please try again.",
+                    _ => "API failed to respond."
+                });
+            }
+            MmrV2Json mmr = result.Data;
 
             MmrEmbedData data = new(
                 ThumbnailUrl: mmr.Current_Data?.Images?.Small.Safe() ?? "",
