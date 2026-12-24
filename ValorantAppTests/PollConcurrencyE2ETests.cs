@@ -147,25 +147,36 @@ namespace ValorantAppTests
             {
                 using var program = CreateProgram((_, _) => Task.FromResult(NotFound()));
                 var reloadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var stop = new CancellationTokenSource();
+                int reloads = 0;
 
                 Task reloader = Task.Run(async () =>
                 {
                     reloadStarted.TrySetResult();
-                    for (int i = 0; i < 100; i++)
+                    while (!stop.IsCancellationRequested)
                     {
                         await program.ReloadFromDB();
+                        Interlocked.Increment(ref reloads);
                     }
                 });
 
-                await reloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 int reads = 0;
-                while (!reloader.IsCompleted)
+                try
                 {
-                    Assert.IsNotNull(program.GetValorantUser(Puuid1), $"GetValorantUser returned null on read {reads}");
-                    reads++;
+                    await reloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    int initialReloads = Volatile.Read(ref reloads);
+                    while (!reloader.IsCompleted && (reads < 100 || Volatile.Read(ref reloads) - initialReloads < 100))
+                    {
+                        Assert.IsNotNull(program.GetValorantUser(Puuid1), $"GetValorantUser returned null on read {reads}");
+                        reads++;
+                    }
+                }
+                finally
+                {
+                    stop.Cancel();
+                    await reloader;
                 }
 
-                await reloader;
                 Assert.IsTrue(reads > 0);
                 Assert.IsNotNull(program.GetValorantUser(Puuid1));
             }
