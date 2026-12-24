@@ -33,6 +33,10 @@ namespace ValorantApp
 
         static void Main(string[] args)
         {
+            LogUnhandledExceptions();
+            bool dailyReportJob = args is ["daily-report"];
+            ConfigureLogging(toFiles: !dailyReportJob);
+
             AppOptions options = AppOptions.FromEnvironment();
 
             if (options.TestMode)
@@ -40,11 +44,6 @@ namespace ValorantApp
                 // Fail closed: never the configured database.
                 DbSettings.Sqlite = $"Data Source={options.SqlitePath}";
             }
-
-            bool dailyReportJob = args is ["daily-report"];
-            ConfigureLogging(toFiles: !dailyReportJob);
-            // Before anything else can fail, so a crash during startup is logged too.
-            LogUnhandledExceptions(new SerilogLoggerFactory().CreateLogger<ValorantApp>());
 
             // Fail fast on missing secrets, before the database is touched. Logs key names only.
             AppConfig.Load(options);
@@ -173,10 +172,17 @@ namespace ValorantApp
             }
         }
 
-        private static void LogUnhandledExceptions(ILogger<ValorantApp> logger)
+        private static void LogUnhandledExceptions()
         {
-            AppDomain.CurrentDomain.UnhandledException += (_, e) => logger.LogCritical(e.ExceptionObject as Exception, "Unhandled exception, the process is exiting.");
-            TaskScheduler.UnobservedTaskException += (_, e) => logger.LogError(e.Exception, "Unobserved task exception.");
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            {
+                new SerilogLoggerFactory().CreateLogger<ValorantApp>().LogCritical(e.ExceptionObject as Exception, "Unhandled exception, the process is exiting.");
+                Console.Error.WriteLine("Unhandled exception. " + e.ExceptionObject);
+                Log.CloseAndFlush();
+                // PID 1 ignores the default SIGABRT used by the runtime after an unhandled exception.
+                Environment.Exit(1);
+            };
+            TaskScheduler.UnobservedTaskException += (_, e) => new SerilogLoggerFactory().CreateLogger<ValorantApp>().LogError(e.Exception, "Unobserved task exception.");
         }
 
         private static void ConfigureLogging(bool toFiles)
