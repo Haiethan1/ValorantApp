@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -29,10 +30,20 @@ namespace ValorantAppTests
         private static string CreateAccountJson(string puuid, string name, string tag) =>
             $"{{\"status\":200,\"data\":{{\"puuid\":\"{puuid}\",\"region\":\"na\",\"account_level\":50,\"name\":\"{name}\",\"tag\":\"{tag}\"}}}}";
 
+        private sealed class CapturingLogger<T> : ILogger<T>
+        {
+            public List<(string Message, Exception? Exception)> Entries { get; } = new();
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+                => Entries.Add((formatter(state, exception), exception));
+        }
+
         private class StubHttpMessageHandler : HttpMessageHandler
         {
             private readonly string? _accountJson;
             private readonly HttpStatusCode _statusCode;
+            public Exception? Error { get; set; }
 
             public StubHttpMessageHandler(string? accountJson = null, HttpStatusCode statusCode = HttpStatusCode.OK)
             {
@@ -42,6 +53,7 @@ namespace ValorantAppTests
 
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
             {
+                if (Error != null) throw Error;
                 string url = req.RequestUri?.ToString() ?? string.Empty;
                 if (_statusCode == HttpStatusCode.OK && _accountJson != null && url.Contains("v1/account", StringComparison.OrdinalIgnoreCase))
                 {
@@ -57,7 +69,7 @@ namespace ValorantAppTests
             }
         }
 
-        private static (LinkCommandService Service, BaseValorantProgram Program) CreateService(HttpMessageHandler? handler = null)
+        private static (LinkCommandService Service, BaseValorantProgram Program) CreateService(HttpMessageHandler? handler = null, ILogger<LinkCommandService>? logger = null)
         {
             var httpClient = new HttpClient(handler ?? new StubHttpMessageHandler())
             {
@@ -70,7 +82,7 @@ namespace ValorantAppTests
             var serviceProvider = services.BuildServiceProvider();
 
             var program = new BaseValorantProgram(new RecordingNotifier(), henrikApi, NullLogger<BaseValorantProgram>.Instance);
-            var service = new LinkCommandService(program, henrikApi, serviceProvider, NullLogger<LinkCommandService>.Instance);
+            var service = new LinkCommandService(program, henrikApi, serviceProvider, logger ?? NullLogger<LinkCommandService>.Instance);
             return (service, program);
         }
 
@@ -338,6 +350,24 @@ namespace ValorantAppTests
                 CleanupUser(puuid, discordId1);
                 CleanupUser(puuid, discordId2);
             }
+        }
+
+        [TestMethod]
+        public async Task AddUser_HttpException_DoesNotLogDetails()
+        {
+            const string detail = "recognizable account HTTP failure";
+            const ulong discordId = 100013UL, channelId = 200013UL;
+            var handler = new StubHttpMessageHandler { Error = new HttpRequestException(detail) };
+            var logger = new CapturingLogger<LinkCommandService>();
+            var (service, _) = CreateService(handler, logger);
+
+            var result = await service.AddUser(discordId, "NotFoundUser", "0000", channelId);
+
+            Assert.IsFalse(result.Success);
+            Assert.AreEqual("Valorant user cannot be found or API failed to respond. Please check the user info again.", result.Message);
+            Assert.IsTrue(logger.Entries.Count > 0);
+            Assert.IsTrue(logger.Entries.All(entry => !entry.Message.Contains(detail) &&
+                !(entry.Exception?.ToString().Contains(detail) ?? false)));
         }
 
         [TestMethod]

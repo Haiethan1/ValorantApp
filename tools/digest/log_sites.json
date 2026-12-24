@@ -37,6 +37,17 @@
     "method": "AddUser"
   },
   {
+    "id": "94521328",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*} - account lookup failed: {*}",
+    "literals": [
+      " - account lookup failed: "
+    ],
+    "file": "ValorantApp/DiscordBot/LinkCommandService.cs",
+    "method": "AddUser"
+  },
+  {
     "id": "ae614a4f",
     "level": "WRN",
     "prefix": "",
@@ -46,6 +57,17 @@
     ],
     "file": "ValorantApp/DiscordBot/LinkCommandService.cs",
     "method": "AddUser"
+  },
+  {
+    "id": "05e15cb4",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*} - MMR lookup failed: {*}",
+    "literals": [
+      " - MMR lookup failed: "
+    ],
+    "file": "ValorantApp/DiscordBot/MmrCommandService.cs",
+    "method": "GetMmr"
   },
   {
     "id": "b2c1c10f",
