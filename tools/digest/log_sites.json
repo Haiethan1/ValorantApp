@@ -621,13 +621,13 @@
     "method": "ProcessRrUpdateAsync"
   },
   {
-    "id": "ec84069b",
+    "id": "950a8a7e",
     "level": "ERR",
-    "prefix": "Failed to enqueue rr_update for match id ",
-    "template": "Failed to enqueue rr_update for match id {*}: {*}",
+    "prefix": "Failed to save match id ",
+    "template": "Failed to save match id {*}; nothing was stored, so it is tried again on a later tick. {*}",
     "literals": [
-      "Failed to enqueue rr_update for match id ",
-      ": "
+      "Failed to save match id ",
+      "; nothing was stored, so it is tried again on a later tick. "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "QueueRecaps"

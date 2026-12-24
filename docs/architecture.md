@@ -27,16 +27,18 @@
 - **Match poll loop.** Starts after 1 min, then waits 30 s after each tick finishes. A per-instance non-overlapping
   tick guard (`_tickGuard`) skips a tick with a warning if one is still running. Each tick enforces a 5-minute
   deadline on HenrikDev calls (linked to the shutdown token); if the deadline trips it logs one error, counts
-  unfinished players as failed, posts any already-stored matches, and still advances the cursor for the whole batch,
+  unfinished players as failed, posts the matches found so far, and still advances the cursor for the whole batch,
   putting players after the one in progress first and that one last, so a hanging call cannot starve others.
   Selects up to 15 active users (`is_active = 1`)
   from `ValorantUsers` ordered by `next_poll_at` (`NULL`s first, then oldest `next_poll_at`, then `rowid`),
   updates `last_polled_at` and `next_poll_at` (strictly increasing per user, in poll order, so the order is FIFO
   across restarts) after polling, fetches each user's latest match from HenrikDev, skips already-stored matches,
-  writes `Matches`/`MatchStats` to SQLite, then either posts a recap embed (and rank promotions/demotions)
-  directly (`Outbox:Enabled = false`) or, by default, enqueues `match_recap` / `rank_change` rows (and, when a
-  ranked competitive player's MMR is not yet available, an `rr_update` row) into the
-  SQLite `outbox` table (`Outbox:Enabled`, default `true` since #300; set `VALORANTAPP_Outbox__Enabled=false` to post directly).
+  then either writes `Matches`/`MatchStats` to SQLite and posts a recap embed (and rank promotions/demotions)
+  directly (`Outbox:Enabled = false`) or, by default, writes them in one transaction with the match's `match_recap`
+  rows (and, when a ranked competitive player's MMR is not yet available, an `rr_update` row) into the
+  SQLite `outbox` table, then enqueues `rank_change` rows (`Outbox:Enabled`, default `true` since #300; set
+  `VALORANTAPP_Outbox__Enabled=false` to post directly). One failing recap row is left out; if anything else in
+  that transaction fails, nothing is stored and the match is tried again on a later tick (#346).
   `ReloadFromDB` rebuilds the user map under a short private lock and swaps the `volatile` reference atomically
   without waiting for a running tick (keeping the old map on DB error); each user's `ChannelIds` is a
   set that is replaced, never changed in place, under a per-user lock that also covers the DB write.

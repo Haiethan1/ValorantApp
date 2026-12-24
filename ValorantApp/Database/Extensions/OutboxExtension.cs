@@ -91,43 +91,65 @@ namespace ValorantApp.Database.Extensions
             return inserted;
         }
 
-        public static List<(Outbox Row, Exception Error)> InsertRecaps(IReadOnlyList<Outbox> recaps, Outbox? rrUpdate)
+        /// <summary>
+        /// Writes a match, its stats and its outbox rows in one transaction, and returns the recap rows that could not be written.
+        /// A failed recap row is left out and the rest are still written. Any other failure throws and nothing is stored (#346).
+        /// </summary>
+        public static List<(Outbox Row, Exception Error)> InsertRecaps(IReadOnlyList<Outbox> recaps, Outbox? rrUpdate, Matches? match = null, IReadOnlyList<MatchStats>? stats = null)
         {
-            int inserted = 0;
+            List<Outbox> pending = recaps.ToList();
             List<(Outbox Row, Exception Error)> failures = new();
             using SqliteConnection connection = new(connectionString);
             connection.Open();
-            using SqliteTransaction transaction = connection.BeginTransaction();
 
-            void TryInsert(Outbox row)
+            // A failed recap can roll the whole transaction back, so each failure starts over without that row.
+            while (true)
             {
-                try
+                int inserted = 0;
+                Outbox? failed = null;
+                using SqliteTransaction transaction = connection.BeginTransaction();
+
+                if (match != null)
                 {
-                    if (InsertRow(connection, transaction, row))
+                    MatchesExtension.InsertRow(connection, transaction, match);
+                }
+                foreach (MatchStats playerStats in stats ?? [])
+                {
+                    MatchStatsExtension.InsertRow(connection, transaction, playerStats);
+                }
+
+                foreach (Outbox recap in pending)
+                {
+                    try
                     {
-                        inserted++;
+                        if (InsertRow(connection, transaction, recap))
+                        {
+                            inserted++;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        failures.Add((recap, ex));
+                        failed = recap;
+                        break;
                     }
                 }
-                catch (Exception ex)
+
+                if (failed != null)
                 {
-                    // SQLite RAISE(ABORT) only aborts the failing statement, keeping earlier inserts intact.
-                    failures.Add((row, ex));
+                    pending.Remove(failed);
+                    continue;
                 }
-            }
 
-            foreach (Outbox recap in recaps)
-            {
-                TryInsert(recap);
-            }
+                if (rrUpdate != null && InsertRow(connection, transaction, rrUpdate))
+                {
+                    inserted++;
+                }
 
-            if (rrUpdate != null)
-            {
-                TryInsert(rrUpdate);
+                transaction.Commit();
+                if (inserted > 0) Interlocked.Increment(ref _mutationVersion);
+                return failures;
             }
-
-            transaction.Commit();
-            if (inserted > 0) Interlocked.Increment(ref _mutationVersion);
-            return failures;
         }
 
         private static bool InsertRow(SqliteConnection connection, SqliteTransaction? transaction, Outbox row)
