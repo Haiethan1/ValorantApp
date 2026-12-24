@@ -836,6 +836,57 @@ namespace ValorantAppTests
             Assert.AreEqual("This feature is under construction!", h.LastEmbed?.Description);
         }
 
+        [TestMethod]
+        public async Task MatchSelection_TimedOut_DoesNotSendFile()
+        {
+            var h = CreateHarness(callerId: 158031143231422466, isComponent: true);
+            var message = new Mock<IUserMessage>();
+            message.SetupGet(m => m.Timestamp).Returns(DateTimeOffset.UtcNow.AddHours(-6));
+            h.ComponentInteractionMock.SetupGet(i => i.Message).Returns(message.Object);
+
+            await h.Module.MatchSelection(["match-1"]);
+
+            Assert.AreEqual(1, h.RespondCount);
+            Assert.IsNotNull(h.LastEmbed);
+            StringAssert.Contains(h.LastEmbed.Description, "timed out");
+            Assert.IsFalse(h.ComponentInteractionMock.Invocations.Any(i => i.Method.Name == "RespondWithFileAsync"));
+        }
+
+        [TestMethod]
+        public async Task RoundSelection_TimedOut_DoesNotModifyResponse()
+        {
+            var h = CreateHarness(callerId: 158031143231422466, isComponent: true);
+            var message = new Mock<IUserMessage>();
+            message.SetupGet(m => m.Timestamp).Returns(DateTimeOffset.UtcNow.AddHours(-6));
+            var menu = new SelectMenuBuilder().WithCustomId("round_selection").AddOption("Round 1", "1");
+            message.SetupGet(m => m.Components).Returns(new ComponentBuilder().WithSelectMenu(menu).Build().Components);
+            h.ComponentInteractionMock.SetupGet(i => i.Message).Returns(message.Object);
+
+            await h.Module.RoundSelection(["1"]);
+
+            Assert.AreEqual(1, h.RespondCount);
+            Assert.IsNotNull(h.LastEmbed);
+            StringAssert.Contains(h.LastEmbed.Description, "timed out");
+            Assert.IsFalse(h.ComponentInteractionMock.Invocations.Any(i => i.Method.Name == "ModifyOriginalResponseAsync"));
+        }
+
+        [TestMethod]
+        public async Task KillEventSelection_TimedOut_DoesNotModifyMessage()
+        {
+            var h = CreateHarness(callerId: 158031143231422466, isComponent: true);
+            var message = new Mock<IUserMessage>();
+            message.SetupGet(m => m.Timestamp).Returns(DateTimeOffset.UtcNow.AddHours(-6));
+            message.SetupGet(m => m.Embeds).Returns(new[] { new EmbedBuilder().Build() });
+            h.ComponentInteractionMock.SetupGet(i => i.Message).Returns(message.Object);
+
+            await h.Module.KillEventSelection(["1"]);
+
+            Assert.AreEqual(1, h.RespondCount);
+            Assert.IsNotNull(h.LastEmbed);
+            StringAssert.Contains(h.LastEmbed.Description, "timed out");
+            Assert.IsFalse(message.Invocations.Any(i => i.Method.Name == "ModifyAsync"));
+        }
+
         #endregion
 
         #region Framework compatibility
