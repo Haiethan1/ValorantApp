@@ -96,6 +96,11 @@ namespace ValorantApp
                 throw new InvalidOperationException("The SQLite database does not exist. Refusing to run the daily report job.");
             }
 
+            if (!ITable.CreateTables(DbSettings.Sqlite))
+            {
+                throw new InvalidOperationException("Could not open or create the SQLite database tables. Refusing to run the daily report job; see the earlier error for the cause.");
+            }
+
             using ServiceProvider serviceProvider = BuildServices(options);
             return serviceProvider.GetRequiredService<BaseValorantProgram>().RunDailyReportJobAsync().GetAwaiter().GetResult();
         }
