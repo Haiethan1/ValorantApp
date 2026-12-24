@@ -822,7 +822,9 @@ namespace ValorantApp.Valorant
             {
                 // No stack trace for network errors (as in the caller's catch): up to 15 per tick would flood the log during an outage.
                 bool network = ex is HttpRequestException or TaskCanceledException;
-                Logger.LogError(network ? null : ex, $"Failed to get the last match for PUUID: {user.Puuid}. {ex.Message}");
+                Logger.LogError(network ? null : ex, network
+                    ? $"Failed to get the last match for PUUID: {user.Puuid}. {ex.GetType().Name}"
+                    : $"Failed to get the last match for PUUID: {user.Puuid}. {ex.Message}");
                 return null;
             }
         }

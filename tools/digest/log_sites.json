@@ -203,6 +203,17 @@
     "method": "CheckChannelAndSendMessageAsync"
   },
   {
+    "id": "22b707bd",
+    "level": "WRN",
+    "prefix": "An API request failed. See the API log (apilogs.txt) for details.",
+    "template": "An API request failed. See the API log (apilogs.txt) for details.",
+    "literals": [
+      "An API request failed. See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/GenericExtensions/LoggerExtensions.cs",
+    "method": "LogApiFailurePointer"
+  },
+  {
     "id": "044e69c4",
     "level": "ERR",
     "prefix": "",
@@ -592,6 +603,18 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "ExitForRestart"
+  },
+  {
+    "id": "1bbd4730",
+    "level": "ERR",
+    "prefix": "Failed to get the last match for PUUID: ",
+    "template": "Failed to get the last match for PUUID: {*}. {*}",
+    "literals": [
+      "Failed to get the last match for PUUID: ",
+      ". "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "GetLastMatchOrNull"
   },
   {
     "id": "2466271a",
