@@ -140,23 +140,24 @@ When the owner names a release scope (an ordered list of issues, normally a rele
   a merge there publishes the image prod pulls.
   - Claude may merge into `develop` (merge commit) any PR where **all** of these hold, whatever files or kind of change:
     - every CI job on the PR finished green (`build-and-test`, `linked-issue`, `docker`, `digest-tools`, `test-guard`, `replay`);
-    - the test-weakening guard has no findings, and the replay is IDENTICAL or not needed because no app code changed
+    - the test-weakening guard has no findings, and the replay is IDENTICAL, DIFFERENT with every difference
+      explained by the issue and the PR, or not needed because no app code changed. SKIPPED never counts
       (**CI is green either way, so read both results**);
     - two reviewers other than the authoring session both posted `VERDICT: ok` for the PR's current head commit. One exception:
       when the queue script reports Gemini is out, one fresh Claude review is enough for a PR that isn't high-impact
       (the `high-impact` label, or a file in `.github/high-impact-paths.txt`). A high-impact PR waits for both.
       Workers never decide that Gemini is out, and until `queue merge` supports this path every merge needs both;
     - nothing in the list below applies. A bug fix also has a test that failed before (say so in the PR).
-  - **The owner merges** a PR that touches a file in `.github/protected-paths.txt` or has any of these (the list is the
-    minimum; these still apply to files it misses):
-    - guardrails (agent rules, CI, tooling) and startup safety checks;
-    - data and secrets: database schema or migrations, code that deletes stored data, persisted enums
-      (appending members for game content is fine), secrets;
-    - behavior people would see or that spends shared budget: visible Discord changes, a replay that is DIFFERENT or SKIPPED, rate limits;
-    - weaker tests: changed or removed assertions, snapshots, test helpers or fixtures, and any `*.csproj` or setting change
-      that excludes or skips tests.
-  - The release PR is the owner's first look at what Claude merged, so add each merged change to it if one is open (otherwise to the #179 status comment)
-    (with any deploy step and what to QA).
+  - **The owner merges** a PR that touches a file in `.github/protected-paths.txt` (CI, agent rules, the checks and
+    what they compare against) or does either of these to files the list misses:
+    - changes what an agent may do, or what CI or the checks verify;
+    - weakens tests: changed or removed assertions, snapshots, test helpers or fixtures, and any `*.csproj` or setting
+      change that excludes or skips tests.
+  - Everything else may merge into `develop`, because the owner checks it before it reaches `main`. A change to visible
+    Discord behavior, the database schema, data deletion, persisted enums, secrets, startup checks, rate limits or
+    deploy files needs a `## Check before release` section in its PR: what changed, how to check it, any deploy step.
+  - The release PR is the owner's first look at what Claude merged: it lists each merged change and copies every
+    `## Check before release` section (add them if one is open, otherwise to the #179 status comment).
 - C# style: existing code uses file-scoped classes in block namespaces, `PascalCase` public members,
   static extension classes for DAO and enum helpers. Match the surrounding style. No reformatting churn.
 - Backlog lives in GitHub issues (`gh issue list`).
