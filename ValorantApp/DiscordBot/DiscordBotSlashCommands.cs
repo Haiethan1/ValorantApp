@@ -254,6 +254,7 @@ namespace ValorantApp.DiscordBot
             if (origMessage.Timestamp.UtcDateTime <= DateTime.UtcNow.AddHours(-5))
             {
                 await RespondErrorAsync("Select menu has timed out, please run the original command again.");
+                return;
             }
 
             string basePath = AppDomain.CurrentDomain.BaseDirectory;
@@ -307,6 +308,7 @@ namespace ValorantApp.DiscordBot
             if (originalMessage.Timestamp.UtcDateTime <= DateTime.UtcNow.AddHours(-5))
             {
                 await RespondErrorAsync("Select menu has timed out, please run the original command again.");
+                return;
             }
 
             // update kill events based off of round and match id
@@ -344,6 +346,7 @@ namespace ValorantApp.DiscordBot
             if (originalMessage.Timestamp.UtcDateTime <= DateTime.UtcNow.AddHours(-5))
             {
                 await RespondErrorAsync("Select menu has timed out, please run the original command again.");
+                return;
             }
 
             string basePath = AppDomain.CurrentDomain.BaseDirectory;
