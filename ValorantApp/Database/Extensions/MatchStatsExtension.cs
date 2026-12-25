@@ -283,6 +283,47 @@ namespace ValorantApp.Database.Extensions
             return MatchStats.CreateFromRow(reader);
         }
 
+        // Positive counts are wins; negative counts are losses.
+        public static int GetCompetitiveStreak(MatchStats stats, Matches match)
+        {
+            if (ModesExtension.ModeFromString(match.Mode.Safe()) != Modes.Competitive || match.Game_Start is not long start)
+                return 0;
+            bool? result = StreakResult(stats.Won, stats.Team, match.Blue_Team_Rounds_Won, match.Red_Team_Rounds_Won, match.Blue_Team_Win);
+            if (!result.HasValue) return 0;
+
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+            using SqliteCommand command = new(@"SELECT ms.won, ms.team, m.blue_team_rounds_won, m.red_team_rounds_won, m.blue_team_win
+                FROM MatchStats ms JOIN Matches m ON m.match_id = ms.match_id
+                WHERE ms.val_puuid = @puuid AND ms.mode = @mode COLLATE NOCASE AND m.game_start < @start
+                ORDER BY m.game_start DESC", connection);
+            command.Parameters.AddWithValue("@puuid", stats.Val_puuid);
+            command.Parameters.AddWithValue("@mode", Modes.Competitive.ToDescriptionString());
+            command.Parameters.AddWithValue("@start", start);
+            using SqliteDataReader reader = command.ExecuteReader();
+            int count = 1;
+            while (reader.Read())
+            {
+                bool? previous = StreakResult(reader.IsDBNull(0) ? null : reader.GetBoolean(0),
+                    reader.IsDBNull(1) ? null : reader.GetString(1),
+                    reader.IsDBNull(2) ? null : reader.GetByte(2), reader.IsDBNull(3) ? null : reader.GetByte(3),
+                    reader.IsDBNull(4) ? null : reader.GetBoolean(4));
+                if (previous != result) break;
+                count++;
+            }
+            return result.Value ? count : -count;
+        }
+
+        private static bool? StreakResult(bool? won, string? team, byte? blue, byte? red, bool? blueWin)
+        {
+            if (won.HasValue) return won;
+            // Missing team data is stored as 0-0 rounds by MatchesExtension.CreateFromJson.
+            if (!blue.HasValue || !red.HasValue || blue == red || !blueWin.HasValue) return null;
+            if (string.Equals(team, "blue", StringComparison.OrdinalIgnoreCase)) return blueWin;
+            if (string.Equals(team, "red", StringComparison.OrdinalIgnoreCase)) return !blueWin.Value;
+            return null;
+        }
+
         public static List<string> GetNewerCompMatchIds(string puuid, long gameStart)
         {
             using SqliteConnection connection = new(connectionString);

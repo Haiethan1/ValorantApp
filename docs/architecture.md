@@ -27,7 +27,7 @@
 
 The poll loop, its deadlines, health tracking and watchdog live in `Valorant/PollLoop.cs`; `BaseValorantProgram` supplies the tick body.
 Daily and act report scheduling and building live in `Valorant/DailyReports.cs`.
-Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`.
+Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`. Competitive recaps show each tracked player’s current win or loss streak when it reaches three; draws end the streak and other modes are ignored.
 
 - **Match poll loop.** Starts after 1 min, then waits 30 s after each tick finishes. A per-instance non-overlapping
   tick guard (`_tickGuard`) skips a tick with a warning if one is still running. Each tick enforces a 5-minute

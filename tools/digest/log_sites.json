@@ -862,6 +862,17 @@
     "method": "SendNewMatches"
   },
   {
+    "id": "a3cce6df",
+    "level": "WRN",
+    "prefix": "Streak lookup failed ({ErrorType}).",
+    "template": "Streak lookup failed ({ErrorType}).",
+    "literals": [
+      "Streak lookup failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendNewMatches"
+  },
+  {
     "id": "b28e4117",
     "level": "WRN",
     "prefix": "",
