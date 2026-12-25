@@ -608,6 +608,50 @@
     "method": "LogMatch"
   },
   {
+    "id": "f7d1b640",
+    "level": "WRN",
+    "prefix": "Backfill MMR unavailable ({ErrorType}); RR remains unknown.",
+    "template": "Backfill MMR unavailable ({ErrorType}); RR remains unknown.",
+    "literals": [
+      "Backfill MMR unavailable ({ErrorType}); RR remains unknown."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "f4a4ed46",
+    "level": "WRN",
+    "prefix": "Backfill deferred: HenrikDev could not be reached.",
+    "template": "Backfill deferred: HenrikDev could not be reached.",
+    "literals": [
+      "Backfill deferred: HenrikDev could not be reached."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "d38ae880",
+    "level": "WRN",
+    "prefix": "Backfill failed ({ErrorType}).",
+    "template": "Backfill failed ({ErrorType}).",
+    "literals": [
+      "Backfill failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "b004f9d0",
+    "level": "WRN",
+    "prefix": "Backfill match failed ({ErrorType}).",
+    "template": "Backfill match failed ({ErrorType}).",
+    "literals": [
+      "Backfill match failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BackfillAsync"
+  },
+  {
     "id": "ececc990",
     "level": "WRN",
     "prefix": "Could not read daily_report_status.",
@@ -774,6 +818,17 @@
     "method": "RunDailyReportJobAsync"
   },
   {
+    "id": "c828dc3a",
+    "level": "INF",
+    "prefix": "Daily report job deferred until polling backfill completes.",
+    "template": "Daily report job deferred until polling backfill completes.",
+    "literals": [
+      "Daily report job deferred until polling backfill completes."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
     "id": "a44c298a",
     "level": "INF",
     "prefix": "Daily report job: ",
@@ -914,6 +969,17 @@
     "literals": [
       ": Found 0 match stats for match id - ",
       ". Should never get to this."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendNewMatches"
+  },
+  {
+    "id": "13e04114",
+    "level": "WRN",
+    "prefix": "Report catch-up failed ({ErrorType}).",
+    "template": "Report catch-up failed ({ErrorType}).",
+    "literals": [
+      "Report catch-up failed ({ErrorType})."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "SendNewMatches"
