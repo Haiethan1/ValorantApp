@@ -51,7 +51,7 @@ Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`.
   timeout for at-least-once delivery; `rr_update` rows are claimed after other kinds and have a 40-attempt limit),
   sends via `IDiscordNotifier` (saving `message_id`), and retries transient failures with
   exponential backoff (marking `dead` after 8 attempts or on non-retryable Discord errors). For `rr_update` rows,
-  `BaseValorantProgram.ProcessRrUpdateAsync` re-fetches MMR (with a 15 s budget), saves `rr_change`/`new_tier`,
+  `RrUpdates.ProcessRrUpdateAsync` re-fetches MMR (with a 15 s budget), saves `rr_change`/`new_tier`,
   queues any missed `rank_change` notice without mutating shared user state, and updates recap payloads (and edits
   sent embeds via `EditEmbedAsync` once, showing `⏳ pending` then `unavailable` at 32 min, or the RR number when it
   arrives); retries back off to 32 min, then hourly up to 24 h. It also prunes
