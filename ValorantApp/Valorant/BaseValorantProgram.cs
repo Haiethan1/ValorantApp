@@ -507,6 +507,13 @@ namespace ValorantApp.Valorant
                     sortedByMatch.ForEach(x => channelsToSend.UnionWith(GetValorantUser(x.UserInfo.Val_puuid)?.ChannelIds ?? new HashSet<ulong>()));
                 }
 
+                Dictionary<string, int> streaks = [];
+                foreach (BaseValorantMatch playerMatch in sortedByMatch)
+                {
+                    try { streaks[playerMatch.UserInfo.Val_puuid] = MatchStatsExtension.GetCompetitiveStreak(playerMatch.MatchStats, playerMatch.Matches); }
+                    catch (Exception ex) { Logger.LogWarning("Streak lookup failed ({ErrorType}).", ex.GetType().Name); }
+                }
+
                 List<Outbox> recapRows = [];
                 List<RrUpdateRecapTarget> recapTargets = [];
 
@@ -525,9 +532,9 @@ namespace ValorantApp.Valorant
                     {
                         if (!_outboxEnabled)
                         {
-                            await SendMatchRecap(sortedByMatchAndChannel, channelId);
+                            await SendMatchRecap(sortedByMatchAndChannel, channelId, streaks);
                         }
-                        else if (BuildMatchRecapOutboxRow(sortedByMatchAndChannel, channelId) is Outbox recapRow)
+                        else if (BuildMatchRecapOutboxRow(sortedByMatchAndChannel, channelId, streaks) is Outbox recapRow)
                         {
                             recapRows.Add(recapRow);
                             recapTargets.Add(new RrUpdateRecapTarget
@@ -1059,9 +1066,9 @@ namespace ValorantApp.Valorant
             return true;
         }
 
-        private Outbox? BuildMatchRecapOutboxRow(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
+        private Outbox? BuildMatchRecapOutboxRow(List<BaseValorantMatch> baseValorantMatches, ulong channelId, IReadOnlyDictionary<string, int> streaks)
         {
-            (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? built = _recapEmbeds.BuildMatchRecapEmbed(baseValorantMatches);
+            (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? built = _recapEmbeds.BuildMatchRecapEmbed(baseValorantMatches, streaks);
             if (built == null)
             {
                 return null;
@@ -1088,9 +1095,9 @@ namespace ValorantApp.Valorant
         /// Sends one recap embed for a match to a channel. Handles one or many tracked users: each user gets a player field.
         /// Thumbnail is the agent for a single user and the map for several.
         /// </summary>
-        private async Task SendMatchRecap(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
+        private async Task SendMatchRecap(List<BaseValorantMatch> baseValorantMatches, ulong channelId, IReadOnlyDictionary<string, int> streaks)
         {
-            (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? built = _recapEmbeds.BuildMatchRecapEmbed(baseValorantMatches);
+            (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? built = _recapEmbeds.BuildMatchRecapEmbed(baseValorantMatches, streaks);
             if (built == null)
             {
                 return;
