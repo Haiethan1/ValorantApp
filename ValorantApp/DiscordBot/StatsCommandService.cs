@@ -56,11 +56,6 @@ namespace ValorantApp.DiscordBot
             foreach (var map in matches.GroupBy(m => m.Matches.Map ?? "Unknown").OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal))
             {
                 string line = $"{map.Key}: {map.Count()} | {map.Count(Won)} | {F(100.0 * map.Count(Won) / map.Count())}%\n";
-                if (description.Length + line.Length > 4070)
-                {
-                    description.AppendLine("Additional maps omitted.");
-                    break;
-                }
                 description.Append(line);
             }
             return StatsCommandResult.Ok(new StatsEmbedData($"Competitive stats — E{season.Episode}A{season.Act}", description.ToString()));

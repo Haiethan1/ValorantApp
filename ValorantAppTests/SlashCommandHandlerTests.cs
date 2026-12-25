@@ -842,6 +842,7 @@ namespace ValorantAppTests
             services.AddSingleton<ILogger<BaseValorantProgram>>(NullLogger<BaseValorantProgram>.Instance);
             services.AddSingleton(new LinkCommandService(program, henrikApi, services.BuildServiceProvider(), NullLogger<LinkCommandService>.Instance));
             services.AddSingleton(new MmrCommandService(program, NullLogger<MmrCommandService>.Instance));
+            services.AddSingleton(new StatsCommandService(program, TimeProvider.System));
             var serviceProvider = services.BuildServiceProvider();
 
             var moduleInfo = await interactionService.AddModuleAsync<DiscordBotSlashCommands>(serviceProvider);
