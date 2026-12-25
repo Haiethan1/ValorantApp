@@ -27,7 +27,9 @@ namespace ValorantApp.DiscordBot
             {
                 string outcome = game.Won switch { true => "W", false => "L", null => "—" };
                 string change = RecapEmbeds.IsRrPending(game, "Competitive") ? "pending" : game.Rr_change.ToString("+0;-0;0");
-                return $"{outcome} | {AgentsExtension.AgentFromString(game.Character).Id()} {game.Character} | RR: {change} | {game.Kills}/{game.Deaths}/{game.Assists} | HS: {game.Headshots:0.00}%";
+                string emoji = AgentsExtension.AgentFromString(game.Character).Id();
+                string agent = emoji.StartsWith('<') ? $"{emoji} {game.Character}" : game.Character;
+                return $"{outcome} | {agent} | RR: {change} | {game.Kills}/{game.Deaths}/{game.Assists} | HS: {game.Headshots:0.00}%";
             });
             return new(null, title, string.Join("\n", lines) + $"\n\nWins-Losses: {wins}-{losses} | Total RR: {rr:+0;-0;0}");
         }

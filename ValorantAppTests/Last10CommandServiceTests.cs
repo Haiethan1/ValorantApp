@@ -15,7 +15,7 @@ namespace ValorantAppTests
         private const string Player = "last10-player";
         private const ulong DiscordId = 987654321UL;
 
-        private static void AddGame(int number, string player = Player, string mode = "Competitive", bool? won = true, int rr = 10, byte? newTier = 2)
+        private static void AddGame(int number, string player = Player, string mode = "Competitive", bool? won = true, int rr = 10, byte? newTier = 2, string character = "Jett")
         {
             string id = $"last10-{player}-{number}";
             using var connection = new SqliteConnection(DbSettings.Sqlite);
@@ -24,7 +24,7 @@ namespace ValorantAppTests
             command.Parameters.AddWithValue("@id", id);
             command.Parameters.AddWithValue("@start", number);
             command.ExecuteNonQuery();
-            var stats = new MatchStats(id, player, "Bind", mode, 20, "Jett", rr, 0, 0, 0, 0,
+            var stats = new MatchStats(id, player, "Bind", mode, 20, character, rr, 0, 0, 0, 0,
                 12, 0, 8, 0, 4, 50, 23.5, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                 DateTime.UtcNow.AddDays(-number), false, 2, "Blue", newTier, won);
             MatchStatsExtension.InsertRow(stats);
@@ -66,6 +66,14 @@ namespace ValorantAppTests
             StringAssert.Contains(result.Description, "pending");
             StringAssert.Contains(result.Description, "12/8/4 | HS: 23.50%");
             StringAssert.Contains(result.Description, "Wins-Losses: 1-1 | Total RR: +7");
+        }
+
+        [TestMethod]
+        public void Service_ShowsAgentWithoutEmojiOnce()
+        {
+            AddGame(1, character: "Miks");
+            var result = new Last10CommandService().GetLast10(DiscordId);
+            StringAssert.Contains(result.Description, "W | Miks | RR: +10");
         }
 
         [TestMethod]
