@@ -25,6 +25,7 @@
 
 ## Runtime loops (`Valorant/BaseValorantProgram.cs`)
 
+The poll loop, its deadlines, health tracking and watchdog live in `Valorant/PollLoop.cs`; `BaseValorantProgram` supplies the tick body.
 Daily and act report scheduling and building live in `Valorant/DailyReports.cs`.
 Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`.
 
