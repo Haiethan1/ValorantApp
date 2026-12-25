@@ -69,6 +69,12 @@ namespace ValorantAppTests
             }
         }
 
+        private class TimeoutHandler : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+                => Task.FromException<HttpResponseMessage>(new TaskCanceledException());
+        }
+
         private static (LinkCommandService Service, BaseValorantProgram Program) CreateService(HttpMessageHandler? handler = null, ILogger<LinkCommandService>? logger = null)
         {
             var httpClient = new HttpClient(handler ?? new StubHttpMessageHandler())
@@ -364,7 +370,7 @@ namespace ValorantAppTests
             var result = await service.AddUser(discordId, "NotFoundUser", "0000", channelId);
 
             Assert.IsFalse(result.Success);
-            Assert.AreEqual("Valorant user cannot be found or API failed to respond. Please check the user info again.", result.Message);
+            Assert.AreEqual("API or connection failed. Please try again.", result.Message);
             Assert.IsTrue(logger.Entries.Count > 0);
             Assert.IsTrue(logger.Entries.All(entry => !entry.Message.Contains(detail) &&
                 !(entry.Exception?.ToString().Contains(detail) ?? false)));
@@ -379,8 +385,29 @@ namespace ValorantAppTests
 
             var result = await service.AddUser(discordId, "NotFoundUser", "0000", channelId);
             Assert.IsFalse(result.Success);
-            Assert.AreEqual("Valorant user cannot be found or API failed to respond. Please check the user info again.", result.Message);
+            Assert.AreEqual("Valorant user not found. Please check the name and tag.", result.Message);
             Assert.IsNull(ValorantUsersExtension.GetRowDiscordId(discordId));
+        }
+
+        [TestMethod]
+        [DataRow(HttpStatusCode.NotFound, "Valorant user not found. Please check the name and tag.")]
+        [DataRow(HttpStatusCode.TooManyRequests, "API rate limited. Please try again in a minute.")]
+        [DataRow(HttpStatusCode.InternalServerError, "API failed to respond. Please try again.")]
+        public async Task AddUser_ApiFailure_ReportsStatus(HttpStatusCode status, string message)
+        {
+            var (service, _) = CreateService(new StubHttpMessageHandler(statusCode: status));
+            var result = await service.AddUser(100013UL, "Player", "NA1", 200013UL);
+            Assert.IsFalse(result.Success);
+            Assert.AreEqual(message, result.Message);
+        }
+
+        [TestMethod]
+        public async Task AddUser_Timeout_ReportsTimeout()
+        {
+            var (service, _) = CreateService(new TimeoutHandler());
+            var result = await service.AddUser(100013UL, "Player", "NA1", 200013UL);
+            Assert.IsFalse(result.Success);
+            Assert.AreEqual("API request timed out. Please try again.", result.Message);
         }
 
         #endregion

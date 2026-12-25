@@ -48,23 +48,25 @@
     "method": "AddUser"
   },
   {
-    "id": "ae614a4f",
+    "id": "d37d0b52",
     "level": "WRN",
     "prefix": "",
-    "template": "{*} - no Valorant account found, or the lookup failed",
+    "template": "{*} - account lookup failed: {*}. See the API log (apilogs.txt) for details.",
     "literals": [
-      " - no Valorant account found, or the lookup failed"
+      " - account lookup failed: ",
+      ". See the API log (apilogs.txt) for details."
     ],
     "file": "ValorantApp/DiscordBot/LinkCommandService.cs",
     "method": "AddUser"
   },
   {
-    "id": "05e15cb4",
+    "id": "7c6aeedc",
     "level": "WRN",
     "prefix": "",
-    "template": "{*} - MMR lookup failed: {*}",
+    "template": "{*} - MMR lookup failed: {*}. See the API log (apilogs.txt) for details.",
     "literals": [
-      " - MMR lookup failed: "
+      " - MMR lookup failed: ",
+      ". See the API log (apilogs.txt) for details."
     ],
     "file": "ValorantApp/DiscordBot/MmrCommandService.cs",
     "method": "GetMmr"
@@ -280,6 +282,30 @@
     ],
     "file": "ValorantApp/GenericUtils/MinimalHttpLogger.cs",
     "method": "SendAsync"
+  },
+  {
+    "id": "353f5d7d",
+    "level": "WRN",
+    "prefix": "API request failed (",
+    "template": "API request failed ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "API request failed (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/HenrikApi.cs",
+    "method": "GetAndParseAsync"
+  },
+  {
+    "id": "76ad7151",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*} timed out: {*} - {*}",
+    "literals": [
+      " timed out: ",
+      " - "
+    ],
+    "file": "ValorantApp/HenrikApi.cs",
+    "method": "GetAndParseAsync"
   },
   {
     "id": "8852859e",
@@ -627,6 +653,30 @@
     "method": "ExitForRestart"
   },
   {
+    "id": "a22fbfa0",
+    "level": "ERR",
+    "prefix": "Failed to get the last match (",
+    "template": "Failed to get the last match ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "Failed to get the last match (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "GetLastMatchOrNull"
+  },
+  {
+    "id": "3451c962",
+    "level": "ERR",
+    "prefix": "Failed to get the last match for PUUID: ",
+    "template": "Failed to get the last match for PUUID: {*}. The request timed out.",
+    "literals": [
+      "Failed to get the last match for PUUID: ",
+      ". The request timed out."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "GetLastMatchOrNull"
+  },
+  {
     "id": "2466271a",
     "level": "ERR",
     "prefix": "Failed to get the last match for PUUID: ",
@@ -639,13 +689,12 @@
     "method": "GetLastMatchOrNull"
   },
   {
-    "id": "4fb5094c",
-    "level": "ERR",
-    "prefix": "Failed to get the last match for PUUID: ",
-    "template": "Failed to get the last match for PUUID: {*}. {*}",
+    "id": "3c824e43",
+    "level": "WRN",
+    "prefix": "Failed to get the last match: ",
+    "template": "Failed to get the last match: {*}",
     "literals": [
-      "Failed to get the last match for PUUID: ",
-      ". "
+      "Failed to get the last match: "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "GetLastMatchOrNull"
@@ -1013,6 +1062,17 @@
     "method": "UpdateCurrentTierAllUsers"
   },
   {
+    "id": "9f454881",
+    "level": "DBG",
+    "prefix": "No matches returned. PUUID: ",
+    "template": "No matches returned. PUUID: {*}",
+    "literals": [
+      "No matches returned. PUUID: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
     "id": "23359443",
     "level": "ERR",
     "prefix": "API request failed in ",
@@ -1151,12 +1211,13 @@
     "method": "UpdateMatchQueueUsers"
   },
   {
-    "id": "68262b01",
+    "id": "c348c265",
     "level": "WRN",
     "prefix": "MatchJson is null or incorrect. PUUID: ",
-    "template": "MatchJson is null or incorrect. PUUID: {*}",
+    "template": "MatchJson is null or incorrect. PUUID: {*}, status: {*}",
     "literals": [
-      "MatchJson is null or incorrect. PUUID: "
+      "MatchJson is null or incorrect. PUUID: ",
+      ", status: "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateMatchQueueUsers"

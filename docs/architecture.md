@@ -87,7 +87,7 @@ Endpoints: `v1/account/{name}/{tag}`, `v2/by-puuid/mmr/{region}/{puuid}`,
 A shared `HenrikRateLimiter` (80 req/min sliding 60s window, `int.MaxValue` in test mode) and
 `HenrikRateLimitHandler` sit outside `RequestEndOnlyLogger` on `HenrikApiClient`, pausing on 429 or
 `x-ratelimit-remaining: 0` and retrying 429/5xx up to 2 times within a 30s per-call wait budget.
-`HenrikApi` also reads `x-ratelimit-*` headers and logs a warning at 60% used and an error at 80%.
+`HenrikApi` returns a typed status and payload: success, not found, rate limited, server error (including invalid or missing data), or timeout. Caller cancellation and network exceptions still propagate. It also reads `x-ratelimit-*` headers and logs a warning at 60% used and an error at 80%.
 
 ## Game content
 Agents, maps, modes, ranks, and emojis are hardcoded enums with string, image-URL, and Discord-emoji

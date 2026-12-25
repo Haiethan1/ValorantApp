@@ -354,7 +354,7 @@ namespace ValorantAppTests
             SetEndpoint(MmrEndpoint, V2MmrMock);
             HenrikApi api = CreateHenrikApi();
 
-            var mmr = api.Mmr(_affinity, _puuid)?.Result?.Data;
+            var mmr = api.Mmr(_affinity, _puuid)?.Result.Data;
             Assert.IsNotNull(mmr);
             Assert.AreEqual("FakePlayer", mmr.Name);
             Assert.AreEqual("NA1", mmr.Tag);
@@ -383,16 +383,18 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        [DataRow(HttpStatusCode.NotFound)]
-        [DataRow(HttpStatusCode.TooManyRequests)]
-        public void MmrTest_NonSuccessStatus_ReturnsNull(HttpStatusCode status)
+        [DataRow(HttpStatusCode.NotFound, HenrikStatus.NotFound)]
+        [DataRow(HttpStatusCode.TooManyRequests, HenrikStatus.RateLimited)]
+        [DataRow(HttpStatusCode.InternalServerError, HenrikStatus.ServerError)]
+        [DataRow(HttpStatusCode.Forbidden, HenrikStatus.ServerError)]
+        public void MmrTest_NonSuccessStatus_ReturnsNull(HttpStatusCode status, HenrikStatus expected)
         {
             SetEndpointStatus(MmrEndpoint, status, "{\"status\":" + (int)status + ",\"errors\":[{\"code\":0,\"message\":\"nope\",\"status\":" + (int)status + ",\"details\":null}]}");
             HenrikApi api = CreateHenrikApi();
 
             var result = api.Mmr(_affinity, _puuid)!.Result;
 
-            Assert.IsNull(result);
+            Assert.AreEqual(expected, result.Status);
         }
 
         #endregion
@@ -443,16 +445,16 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        [DataRow(HttpStatusCode.NotFound)]
-        [DataRow(HttpStatusCode.InternalServerError)]
-        public void MmrHistoryTest_NonSuccessStatus_ReturnsNull(HttpStatusCode status)
+        [DataRow(HttpStatusCode.NotFound, HenrikStatus.NotFound)]
+        [DataRow(HttpStatusCode.InternalServerError, HenrikStatus.ServerError)]
+        public void MmrHistoryTest_NonSuccessStatus_ReturnsNull(HttpStatusCode status, HenrikStatus expected)
         {
             SetEndpointStatus(MmrHistoryEndpoint, status, "{\"status\":" + (int)status + ",\"errors\":[{\"code\":0,\"message\":\"nope\",\"status\":" + (int)status + ",\"details\":null}]}");
             HenrikApi api = CreateHenrikApi();
 
             var result = api.MmrHistory(_affinity, _puuid)!.Result;
 
-            Assert.IsNull(result);
+            Assert.AreEqual(expected, result.Status);
         }
 
         [TestMethod]
@@ -463,10 +465,44 @@ namespace ValorantAppTests
 
             var result = api.MmrHistory(_affinity, _puuid)!.Result;
 
-            Assert.IsNull(result);
+            Assert.AreEqual(HenrikStatus.ServerError, result.Status);
         }
 
         #endregion
+
+        [TestMethod]
+        public async Task HttpClientTimeout_ReturnsTimeout()
+        {
+            _handlerMock.Protected()
+                .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+                .Returns(async (HttpRequestMessage _, CancellationToken ct) =>
+                {
+                    await Task.Delay(Timeout.Infinite, ct);
+                    return new HttpResponseMessage(HttpStatusCode.OK);
+                });
+            HenrikApi api = CreateHenrikApi();
+            _httpClient.Timeout = TimeSpan.FromMilliseconds(20);
+            var result = await api.Mmr(_affinity, _puuid);
+            Assert.AreEqual(HenrikStatus.Timeout, result.Status);
+        }
+
+        [TestMethod]
+        public async Task MatchMmr_Timeout_Throws()
+        {
+            _handlerMock.Protected()
+                .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+                .ThrowsAsync(new TaskCanceledException());
+            var user = new BaseValorantUser(_username, _tagName, _affinity, 1, CreateHenrikApi(), NullLogger<BaseValorantProgram>.Instance, _puuid);
+            await Assert.ThrowsExactlyAsync<TimeoutException>(() => user.GetMatchMMR("match"));
+        }
+
+        [TestMethod]
+        public async Task NullData_ReturnsServerError()
+        {
+            SetEndpoint(MmrEndpoint, "{\"data\":null}");
+            var result = await CreateHenrikApi().Mmr(_affinity, _puuid);
+            Assert.AreEqual(HenrikStatus.ServerError, result.Status);
+        }
 
         #region Typed Client, Disposal, Escaping, Cancellation, and Factory Tests
 
@@ -515,7 +551,7 @@ namespace ValorantAppTests
                 IHenrikApi api = provider.GetRequiredService<IHenrikApi>();
                 var result = await api.AccountQuery(_username, _tagName);
 
-                Assert.IsNotNull(result?.Data);
+                Assert.IsNotNull(result.Data);
                 Assert.AreEqual(_puuid, result.Data.Puuid);
                 Assert.AreEqual(_username, result.Data.Name);
             }
@@ -574,7 +610,7 @@ namespace ValorantAppTests
 
                 var result = await api.AccountQuery(_username, _tagName);
 
-                Assert.IsNotNull(result?.Data);
+                Assert.IsNotNull(result.Data);
                 Assert.AreEqual(_puuid, result.Data.Puuid);
                 Assert.AreEqual(_username, result.Data.Name);
                 Assert.AreEqual(2, requestCount);
@@ -622,7 +658,7 @@ namespace ValorantAppTests
 
             var result = await api.AccountQuery(_username, _tagName + " ");
 
-            Assert.IsNotNull(result?.Data);
+            Assert.IsNotNull(result.Data);
         }
 
         private sealed class TrackingHttpContent(string body, CancellationToken? waitForCancel = null) : HttpContent
@@ -725,16 +761,37 @@ namespace ValorantAppTests
             SetEndpoint($"https://api.henrikdev.xyz/valorant/v1/account/{_username}/{_tagName}", V1AccountMock);
             HenrikApi api = CreateHenrikApi();
 
-            BaseValorantUser? created = await BaseValorantUser.CreateFromAccountLookupAsync(
+            var created = await BaseValorantUser.CreateFromAccountLookupAsync(
                 _username, _tagName, _affinity, 123UL, api, NullLogger<BaseValorantProgram>.Instance);
-            Assert.IsNotNull(created);
-            Assert.AreEqual(_puuid, created.Puuid);
-            Assert.AreEqual(_affinity, created.UserInfo.Val_affinity);
+            Assert.AreEqual(HenrikStatus.Ok, created.Status);
+            Assert.IsNotNull(created.Data);
+            Assert.AreEqual(_puuid, created.Data.Puuid);
+            Assert.AreEqual(_affinity, created.Data.UserInfo.Val_affinity);
 
             SetEndpointStatus($"https://api.henrikdev.xyz/valorant/v1/account/Missing/0000", HttpStatusCode.NotFound, "{\"errors\":[{\"code\":22,\"message\":\"Account not found\"}]}");
-            BaseValorantUser? missing = await BaseValorantUser.CreateFromAccountLookupAsync(
+            var missing = await BaseValorantUser.CreateFromAccountLookupAsync(
                 "Missing", "0000", _affinity, 123UL, api, NullLogger<BaseValorantProgram>.Instance);
-            Assert.IsNull(missing);
+            Assert.AreEqual(HenrikStatus.NotFound, missing.Status);
+            Assert.IsNull(missing.Data);
+        }
+
+        [TestMethod]
+        [DataRow(HenrikStatus.NotFound, HenrikStatus.NotFound)]
+        [DataRow(HenrikStatus.RateLimited, HenrikStatus.RateLimited)]
+        [DataRow(HenrikStatus.Timeout, HenrikStatus.Timeout)]
+        [DataRow(HenrikStatus.ServerError, HenrikStatus.ServerError)]
+        [DataRow(HenrikStatus.Ok, HenrikStatus.ServerError)]
+        public async Task BaseValorantUser_CreateFromAccountLookupAsync_PropagatesFailure(HenrikStatus lookupStatus, HenrikStatus expectedStatus)
+        {
+            var api = new Mock<IHenrikApi>();
+            api.Setup(a => a.AccountQuery(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<AccountJson>(lookupStatus, new AccountJson()));
+
+            var result = await BaseValorantUser.CreateFromAccountLookupAsync(
+                _username, _tagName, _affinity, 123UL, api.Object, NullLogger<BaseValorantProgram>.Instance);
+
+            Assert.AreEqual(expectedStatus, result.Status);
+            Assert.IsNull(result.Data);
         }
 
         [TestMethod]

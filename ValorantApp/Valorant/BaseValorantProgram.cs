@@ -549,7 +549,7 @@ namespace ValorantApp.Valorant
             int currentIndex = 0;
             try
             {
-                Dictionary<string, Task<MatchJson?>> matchTasks = await GetQueueUsersMatchStats(queueUsers, tickToken);
+                Dictionary<string, Task<HenrikResult<MatchJson>>> matchTasks = await GetQueueUsersMatchStats(queueUsers, tickToken);
                 // TODO: this will skip a users match if they have multiple entries
                 // an example of multiple entries - restarts app, 3 games have passed with different users.
 
@@ -567,12 +567,20 @@ namespace ValorantApp.Valorant
                             Logger.LogWarning($"MatchTasks not found for PUUID: {user.Puuid}");
                             continue;
                         }
-                        MatchJson? match = await matchTasks[user.Puuid];
+                        var matchResult = await matchTasks[user.Puuid];
+                        MatchJson? match = matchResult.Data;
 
                         if (match == null
                             || match.Metadata?.MatchId == null)
                         {
-                            Logger.LogWarning($"MatchJson is null or incorrect. PUUID: {user.Puuid}");
+                            if (matchResult.Status == HenrikStatus.Ok && match == null)
+                            {
+                                Logger.LogDebug($"No matches returned. PUUID: {user.Puuid}");
+                            }
+                            else
+                            {
+                                Logger.LogWarning($"MatchJson is null or incorrect. PUUID: {user.Puuid}, status: {matchResult.Status}");
+                            }
                             _tickFailed++;
                             continue;
                         }
@@ -639,7 +647,7 @@ namespace ValorantApp.Valorant
                     }
                     catch (Exception ex) when (!tickToken.IsCancellationRequested)
                     {
-                        if (ex is HttpRequestException or TaskCanceledException)
+                        if (ex is HttpRequestException or TaskCanceledException or TimeoutException)
                         {
                             Logger.ApiError($"Error updating user: {ex}");
                             Logger.LogError($"API request failed when updating user ({ex.GetType().Name}). See the API log (apilogs.txt) for details.");
@@ -664,7 +672,7 @@ namespace ValorantApp.Valorant
             }
             catch (Exception e)
             {
-                bool network = e is HttpRequestException or TaskCanceledException;
+                bool network = e is HttpRequestException or TaskCanceledException or TimeoutException;
                 if (network)
                 {
                     Logger.ApiError($"Error in {nameof(UpdateMatchQueueUsers)}: {e}");
@@ -819,9 +827,9 @@ namespace ValorantApp.Valorant
             return usersInMatch;
         }
 
-        private async Task<Dictionary<string, Task<MatchJson?>>> GetQueueUsersMatchStats(IEnumerable<string> users, CancellationToken cancellationToken)
+        private async Task<Dictionary<string, Task<HenrikResult<MatchJson>>>> GetQueueUsersMatchStats(IEnumerable<string> users, CancellationToken cancellationToken)
         {
-            Dictionary<string, Task<MatchJson?>> matchTasks = new();
+            Dictionary<string, Task<HenrikResult<MatchJson>>> matchTasks = new();
             foreach (string userId in users)
             {
                 BaseValorantUser? user = GetValorantUser(userId);
@@ -838,20 +846,31 @@ namespace ValorantApp.Valorant
         }
 
         // One user's thrown error must not fail the whole batch (#239); the caller treats null as a failed user.
-        private async Task<MatchJson?> GetLastMatchOrNull(BaseValorantUser user, CancellationToken cancellationToken)
+        private async Task<HenrikResult<MatchJson>> GetLastMatchOrNull(BaseValorantUser user, CancellationToken cancellationToken)
         {
             try
             {
-                return await user.GetLastMatch(cancellationToken);
+                HenrikResult<MatchJson> result = await user.GetLastMatch(cancellationToken);
+                if (result.Status == HenrikStatus.Timeout)
+                {
+                    Logger.LogError($"Failed to get the last match for PUUID: {user.Puuid}. The request timed out.");
+                }
+                return result;
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 // No stack trace for network errors (as in the caller's catch): up to 15 per tick would flood the log during an outage.
                 bool network = ex is HttpRequestException or TaskCanceledException;
-                Logger.LogError(network ? null : ex, network
-                    ? $"Failed to get the last match for PUUID: {user.Puuid}. {ex.GetType().Name}"
-                    : $"Failed to get the last match for PUUID: {user.Puuid}. {ex.Message}");
-                return null;
+                if (network)
+                {
+                    Logger.ApiOnlyWarning($"Failed to get the last match: {ex}");
+                    Logger.LogError($"Failed to get the last match ({ex.GetType().Name}). See the API log (apilogs.txt) for details.");
+                }
+                else
+                {
+                    Logger.LogError(ex, $"Failed to get the last match for PUUID: {user.Puuid}. {ex.Message}");
+                }
+                return new HenrikResult<MatchJson>(HenrikStatus.ServerError, null);
             }
         }
 

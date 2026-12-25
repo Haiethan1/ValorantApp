@@ -49,31 +49,36 @@ namespace ValorantApp.DiscordBot
                 return CommandResult.Error("Shamebot only accepts one valorant account per discord user!");
             }
 
-            BaseValorantUser? valorantUser = null;
+            BaseValorantUser? valorantUser;
             try
             {
-                // Try creating the user. Returns null if the username, tagname, and affinity don't match to a valorant account
-                valorantUser = await BaseValorantUser.CreateFromAccountLookupAsync(username!, tagname!, "na", discordUserId, _henrikApi, _servicesProvider.GetRequiredService<ILogger<BaseValorantProgram>>());
-                if (valorantUser == null)
+                var lookup = await BaseValorantUser.CreateFromAccountLookupAsync(username!, tagname!, "na", discordUserId, _henrikApi, _servicesProvider.GetRequiredService<ILogger<BaseValorantProgram>>());
+                if (lookup.Status != HenrikStatus.Ok)
                 {
-                    // No name or tag here: player names stay out of the logs.
-                    _logger.LogWarning($"{nameof(AddUser)} - no Valorant account found, or the lookup failed");
+                    var status = lookup.Status;
+                    _logger.LogWarning($"{nameof(AddUser)} - account lookup failed: {status}");
+                    return CommandResult.Error(lookup.Status switch
+                    {
+                        HenrikStatus.NotFound => "Valorant user not found. Please check the name and tag.",
+                        HenrikStatus.RateLimited => "API rate limited. Please try again in a minute.",
+                        HenrikStatus.Timeout => "API request timed out. Please try again.",
+                        _ => "API failed to respond. Please try again."
+                    });
                 }
+                valorantUser = lookup.Data!;
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
             {
                 // The HTTP logger already wrote the details to the API log (#107).
-                _logger.LogWarning($"{nameof(AddUser)} - account lookup failed: {e.GetType().Name}");
+                _logger.LogWarning($"{nameof(AddUser)} - account lookup failed: {e.GetType().Name}. See the API log (apilogs.txt) for details.");
+                return CommandResult.Error("API or connection failed. Please try again.");
             }
             catch (Exception e)
             {
                 _logger.LogWarning(e, $"{nameof(AddUser)} - Exception: {e.Message}");
-            }
-
-            // Could not find the valorant account
-            if (valorantUser == null)
-            {
-                return CommandResult.Error("Valorant user cannot be found or API failed to respond. Please check the user info again.");
+                return CommandResult.Error(e is HttpRequestException
+                    ? "API or connection failed. Please try again."
+                    : "Something went wrong while adding the user. Please try again.");
             }
 
             // Keep it to a valorant user can only be added once in shamebot.

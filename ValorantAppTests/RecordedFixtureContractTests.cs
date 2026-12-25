@@ -648,7 +648,7 @@ namespace ValorantAppTests
 
             var result = await api.AccountQuery("UnknownUser", "0000")!;
 
-            Assert.IsNull(result, "HenrikApi.AccountQuery() must cleanly return null when response status is 404");
+            Assert.AreEqual(HenrikStatus.NotFound, result.Status);
         }
 
         [TestMethod]
@@ -710,7 +710,7 @@ namespace ValorantAppTests
 
             var api = new HenrikApi(httpClient, loggerMock.Object);
             var result = await api.AccountQuery("UnknownUser", "0000")!;
-            Assert.IsNull(result);
+            Assert.AreEqual(status == HttpStatusCode.NotFound ? HenrikStatus.NotFound : HenrikStatus.ServerError, result.Status);
             return (logs, scopes);
         }
 

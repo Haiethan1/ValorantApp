@@ -85,7 +85,7 @@ namespace ValorantAppTests
                 InnerHandler = new Stub(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{invalid") })
             }) { BaseAddress = new Uri("http://localhost/valorant/") };
             var api = new HenrikApi(client, logger);
-            Assert.IsNull(await api.AccountQuery("example", "tag"));
+            Assert.AreEqual(HenrikStatus.ServerError, (await api.AccountQuery("example", "tag")).Status);
             AssertSplit(logger.Lines, LogLevel.Error, "JSON parse failed", "AccountQuery", "v1/account/example/tag");
         }
     }
