@@ -766,32 +766,6 @@
     "method": "GetValorantUser"
   },
   {
-    "id": "f52b551e",
-    "level": "INF",
-    "prefix": "rr_update MMR fetch failed for match ",
-    "template": "rr_update MMR fetch failed for match {*} ({*}).",
-    "literals": [
-      "rr_update MMR fetch failed for match ",
-      " (",
-      ")."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "ProcessRrUpdateAsync"
-  },
-  {
-    "id": "d1db938a",
-    "level": "INF",
-    "prefix": "rr_update embed edit deferred for outbox row ",
-    "template": "rr_update embed edit deferred for outbox row {*} ({*}).",
-    "literals": [
-      "rr_update embed edit deferred for outbox row ",
-      " (",
-      ")."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "ProcessRrUpdateAsync"
-  },
-  {
     "id": "950a8a7e",
     "level": "ERR",
     "prefix": "Failed to save match id ",
@@ -1355,5 +1329,31 @@
     ],
     "file": "ValorantApp/Valorant/RecapEmbeds.cs",
     "method": "SetUpMatchInfo"
+  },
+  {
+    "id": "5fe2191c",
+    "level": "INF",
+    "prefix": "rr_update MMR fetch failed for match ",
+    "template": "rr_update MMR fetch failed for match {*} ({*}).",
+    "literals": [
+      "rr_update MMR fetch failed for match ",
+      " (",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/RrUpdates.cs",
+    "method": "ProcessRrUpdateAsync"
+  },
+  {
+    "id": "af9719f7",
+    "level": "INF",
+    "prefix": "rr_update embed edit deferred for outbox row ",
+    "template": "rr_update embed edit deferred for outbox row {*} ({*}).",
+    "literals": [
+      "rr_update embed edit deferred for outbox row ",
+      " (",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/RrUpdates.cs",
+    "method": "ProcessRrUpdateAsync"
   }
 ]
