@@ -58,11 +58,11 @@
   `PeriodicTimer`, running once `NowUtc >= next` and then advancing `next` to the first 11:00 UTC strictly after
   both `now` and the previous target (`GenericUtils/TimerUtils.cs`) so early wakes or starts at 11:00 cannot
   double-run. The bot only updates its activity status (matches found and server count; no longer shows 'Events Processed').
-  Daily reports and act summaries on an act's last day are queued only by the k3d `daily-report` CronJob
+  Daily reports and act summaries on an act's last day are queued by the k3d `daily-report` CronJob
   (#274, `ValorantApp.dll daily-report`), which writes `daily_report` outbox rows when the outbox is enabled; with the
-  outbox disabled or under Docker Compose (no CronJob) no automatic daily report is sent.
+  outbox disabled no automatic daily report is sent. After startup or a polling gap, the bot backfills up to ten matches per player silently, then catches up missed daily reports within 3 days and act reports within 7 days. The CronJob defers while a polling gap remains and catches up eligible reports before today's report. Without the CronJob (Docker Compose), reports go out only as catch-up after a restart or polling gap, not daily.
   Heatmap event capture and the 90-day purge were removed with the SQL Server code (#195).
-  The last completed report timestamp is persisted in `daily_report_status` by the CronJob so it survives restarts
+  The last completed report timestamp is persisted in `daily_report_status` by the CronJob and bot so it survives restarts
   and stays visible to the bot's metric; `/devdailyreport` does not count, and a fresh install shows the first start time (#319).
 - Each loop awaits its work, so it never overlaps itself.
 - **Shutdown.** On SIGTERM/SIGINT, `StopAsync` cancels pending HenrikDev calls, while matches already stored still get their recap. The bot waits up to 8 s for running work (Docker kills at 10 s) and logs a warning if it had to give up.

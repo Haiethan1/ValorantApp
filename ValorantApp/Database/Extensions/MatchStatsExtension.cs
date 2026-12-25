@@ -266,7 +266,7 @@ namespace ValorantApp.Database.Extensions
             using SqliteConnection connection = new(connectionString);
             connection.Open();
             // TODO make sql queries not lock db
-            string sql = "SELECT * FROM MatchStats WHERE val_puuid = @val_puuid and mode = @mode COLLATE NOCASE ORDER BY game_start_patched DESC LIMIT 1";
+            string sql = "SELECT * FROM MatchStats WHERE val_puuid = @val_puuid and mode = @mode COLLATE NOCASE AND (new_tier IS NULL OR new_tier != 0 OR COALESCE(current_tier, 0) = 0) ORDER BY game_start_patched DESC LIMIT 1";
 
             using SqliteCommand command = new(sql, connection);
             command.Parameters.AddWithValue("@val_puuid", puuid);
