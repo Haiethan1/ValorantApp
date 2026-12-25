@@ -788,18 +788,6 @@
     "method": "SendEpisodeActInfoReport"
   },
   {
-    "id": "9d44f136",
-    "level": "INF",
-    "prefix": "",
-    "template": "{*}: Successfully sending user data for {*}#{*}",
-    "literals": [
-      ": Successfully sending user data for ",
-      "#"
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendMatchRecap"
-  },
-  {
     "id": "c6fc23a0",
     "level": "INF",
     "prefix": "",
