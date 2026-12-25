@@ -33,7 +33,9 @@ namespace ValorantApp.DiscordBot
         [SlashCommand("help", "List the bot's commands")]
         public async Task Help()
         {
-            List<SlashCommandBuilder> commands = SlashCommandCatalog.Build(AppConfig.Current.IsProduction);
+            // Owner-only and admin-only commands are registered but not advertised.
+            var commands = SlashCommandCatalog.Build(AppConfig.Current.IsProduction)
+                .Where(command => command.Name is not ("heatmap" or "deleteuser"));
             await RespondSuccessAsync(string.Join("\n", commands.Select(command => $"/{command.Name} — {command.Description}")));
         }
 

@@ -902,7 +902,9 @@ namespace ValorantAppTests
                 Assert.IsNotNull(description);
                 Assert.IsTrue(description.Length <= 4096);
                 var lines = description.Split('\n');
-                var commands = SlashCommandCatalog.Build(AppConfig.Current.IsProduction);
+                var commands = SlashCommandCatalog.Build(AppConfig.Current.IsProduction)
+                    .Where(c => c.Name is not ("heatmap" or "deleteuser")).ToList();
+                Assert.IsFalse(description.Contains("/heatmap") || description.Contains("/deleteuser"));
                 Assert.AreEqual(commands.Count, lines.Length);
                 foreach (var command in commands)
                 {
