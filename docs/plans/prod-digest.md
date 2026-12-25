@@ -66,7 +66,7 @@ Runs on the Pi once a day from the app directory. Reads the last 24 h of `logs*.
 | Ticks | logs | tick count, median and longest gap (minutes), first/last tick, minutes since the last tick (shows an ongoing hang). Gap, not a fixed expected count |
 | Log sites | logs | per site id: level, count, first/last seen, plus the `other` count |
 | HenrikDev | apilogs | counts by endpoint name and status code, and counts by `errors[].code` |
-| Daily report | logs | ran yes/no (`Starting SendDailyReport`) |
+| Daily report | DB, logs | ran yes/no (`daily_report_status` in the window; `Starting SendDailyReport` for older images) |
 | Matches stored | SQLite | count of stored matches that *started* in the window |
 | Content gaps | SQLite | distinct raw agent/map/mode strings seen in the window that are **not** in `known_content.json` (the "Riot shipped new content" signal) |
 | Crashes | `journalctl -u valorantapp --since <window start>` | whether it contains an unhandled-exception marker, and how many times systemd restarted the unit (yes/no and counts only). The cron user must be able to read the journal (`adm` or `systemd-journal` group) |

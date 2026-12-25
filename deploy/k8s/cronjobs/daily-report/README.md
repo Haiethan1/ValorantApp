@@ -1,6 +1,6 @@
 # Daily Report CronJob
 
-Runs `daily-report` at **11:00 UTC** in namespace `shamebot`, enqueuing today's daily report into the SQLite outbox on `bot-data-pvc` (`/data`) and exiting. The bot's in-process timer still runs as a fallback, and outbox dedupe keys prevent double posts.
+Runs `daily-report` at **11:00 UTC** in namespace `shamebot`, enqueuing today's daily report into the SQLite outbox on `bot-data-pvc` (`/data`) and exiting. This is the only sender for daily and act reports (the bot no longer sends them on its own timer). If the CronJob is suspended or missing, or the outbox is disabled, no report is sent and the `DailyReportOverdue` alert fires after 26 hours (where monitoring is installed).
 
 ## Install
 

@@ -112,6 +112,54 @@ namespace ValorantAppTests
 
         #region Tests
 
+        [DataTestMethod]
+        [DataRow(true, DisplayName = "outbox enabled")]
+        [DataRow(false, DisplayName = "outbox disabled")]
+        public async Task DailyLoop_AtElevenUtc_UpdatesStatusWithoutQueueingSendingOrRecordingSuccess(bool outboxEnabled)
+        {
+            var runTime = new DateTimeOffset(2026, 11, 23, 11, 0, 0, TimeSpan.Zero);
+            long initialLastSuccess = runTime.AddHours(-1).ToUnixTimeSeconds();
+            var clock = new FixedTimeProvider(runTime);
+            var (match, stats, matchId) = CreateTestMatch(new DateTime(2026, 11, 23, 5, 0, 0, DateTimeKind.Utc), "daily-loop-no-report");
+            BaseValorantProgram? program = null;
+
+            try
+            {
+                OutboxExtension.DeleteAllRows();
+                ClearDailyReportStatus();
+                DailyReportStatusExtension.SetLastSuccess(initialLastSuccess);
+                SeedUser();
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+
+                (program, var notifier) = CreateProgram(clock, outboxEnabled);
+                Assert.AreEqual(initialLastSuccess, ReadLastSuccess(program));
+
+                program.Start(pollInitialDelay: TimeSpan.FromHours(1));
+
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                while (notifier.Statuses.Count < 1 && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(25);
+                }
+
+                Assert.AreEqual(1, notifier.Statuses.Count, "Daily loop should update bot status at 11:00 UTC");
+
+                await Task.Delay(100);
+
+                Assert.AreEqual(0, OutboxExtension.GetAllRows().Count, "Daily loop must not enqueue report rows");
+                Assert.AreEqual(0, notifier.Sent.Count, "Daily loop must not send report embeds");
+                Assert.AreEqual(initialLastSuccess, ReadLastSuccess(program), "Daily loop must not update last-success timestamp");
+            }
+            finally
+            {
+                program?.Dispose();
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser();
+            }
+        }
+
         [TestMethod]
         public async Task DailyReport_MatchInsideWindow_PostsSummaryToChannel()
         {
@@ -307,8 +355,8 @@ namespace ValorantAppTests
                 MatchStatsExtension.InsertRow(stats);
                 var (program, notifier) = CreateProgram(clock, outboxEnabled: true);
 
-                await program.RunDailyCheckAsync();
-                await program.RunDailyCheckAsync();
+                await program.RunDailyReportJobAsync();
+                await program.RunDailyReportJobAsync();
 
                 Assert.AreEqual(0, notifier.Sent.Count, "The report must be queued, not posted");
                 var rows = OutboxExtension.GetAllRows();
@@ -332,9 +380,9 @@ namespace ValorantAppTests
             }
         }
 
-        // #274: the CronJob and the bot's timer both run at 11:00, so they must produce the same dedupe keys.
+        // #274: the CronJob queues both due reports once at 11:00 and dedupe keys prevent duplicates on retry.
         [TestMethod]
-        public async Task DailyReportJob_QueuesOnceAlongsideTheTimerAndNeverPosts()
+        public async Task DailyReportJob_QueuesBothReportsOnceAndNeverPosts()
         {
             // An act end date, so both reports are due.
             var clock = new FixedTimeProvider(new DateTimeOffset(2024, 1, 9, 11, 0, 0, TimeSpan.Zero));
@@ -352,7 +400,7 @@ namespace ValorantAppTests
                 var (program, notifier) = CreateProgram(clock, outboxEnabled: true);
 
                 Assert.AreEqual(0, await program.RunDailyReportJobAsync());
-                await program.RunDailyCheckAsync();
+                Assert.AreEqual(0, await program.RunDailyReportJobAsync());
 
                 CollectionAssert.AreEquivalent(
                     new[] { $"daily_report:2024-01-09:daily:{TestChannelId}:p1", $"daily_report:2024-01-09:act:{TestChannelId}:p1" },
@@ -476,11 +524,11 @@ namespace ValorantAppTests
 
         // #235: alerts use the age of this timestamp (26 h), so it must move only when a run finishes.
         [TestMethod]
-        public async Task DailyCheck_SetsLastSuccessTimestampWhenItFinishes()
+        public async Task DailyReportJob_SetsLastSuccessTimestampWhenItFinishes()
         {
             ClearDailyReportStatus();
             var clock = new AdjustableClock(new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero));
-            var (program, _) = CreateProgram(clock);
+            var (program, _) = CreateProgram(clock, outboxEnabled: true);
             long Read()
             {
                 long value = -1;
@@ -495,7 +543,7 @@ namespace ValorantAppTests
             Assert.AreEqual(clock.GetUtcNow().ToUnixTimeSeconds(), Read(), "Starts at construction, so a restart doesn't look like a missed report");
 
             clock.Now = clock.Now.AddHours(3.5);
-            await program.RunDailyCheckAsync();
+            await program.RunDailyReportJobAsync();
 
             Assert.AreEqual(clock.Now.ToUnixTimeSeconds(), Read());
         }
@@ -506,13 +554,13 @@ namespace ValorantAppTests
             ClearDailyReportStatus();
             var runTime = new DateTimeOffset(2026, 11, 23, 11, 0, 0, TimeSpan.Zero);
             var clock = new AdjustableClock(runTime);
-            var (program, _) = CreateProgram(clock);
+            var (program, _) = CreateProgram(clock, outboxEnabled: true);
 
-            await program.RunDailyCheckAsync();
+            await program.RunDailyReportJobAsync();
             Assert.AreEqual(runTime.ToUnixTimeSeconds(), ReadLastSuccess(program));
 
             clock.Now = runTime.AddHours(30);
-            var (restartedProgram, _) = CreateProgram(clock);
+            var (restartedProgram, _) = CreateProgram(clock, outboxEnabled: true);
 
             Assert.AreEqual(runTime.ToUnixTimeSeconds(), ReadLastSuccess(restartedProgram));
         }

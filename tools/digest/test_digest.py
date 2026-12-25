@@ -120,6 +120,35 @@ class TestDigestUnit(unittest.TestCase):
         )
         (app_dir / "apilogs.txt").write_text(apilog + "\n", encoding="utf-8")
 
+    def test_daily_report_ran_comes_from_the_database_when_no_log_says_so(self) -> None:
+        # #307: the daily-report CronJob writes no log file.
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "myDatabase.db"
+            end = digest.parse_iso8601_utc("2026-12-03T12:00:00Z")
+            start = end - datetime.timedelta(hours=24)
+            self.assertFalse(digest.daily_report_succeeded_in_window(db, start, end))  # no database
+
+            conn = sqlite3.connect(db)
+            conn.execute("CREATE TABLE Matches (match_id TEXT, map TEXT, mode TEXT, game_start INTEGER, game_start_patched_utc TEXT)")
+            conn.commit()
+            self.assertFalse(digest.daily_report_succeeded_in_window(db, start, end))  # no table
+
+            conn.execute("CREATE TABLE daily_report_status (id INTEGER PRIMARY KEY, last_success_unix INTEGER)")
+            conn.execute("INSERT INTO daily_report_status VALUES (1, ?)", (int(start.timestamp()) - 1,))
+            conn.commit()
+            self.assertFalse(digest.daily_report_succeeded_in_window(db, start, end))  # yesterday's run
+
+            conn.execute("UPDATE daily_report_status SET last_success_unix = ?", (int(end.timestamp()) - 3600,))
+            conn.commit()
+            conn.close()
+            out_path = Path(tmp) / "out.md"
+            fake_privacy = SimpleNamespace(find_leaks=lambda text, db_path: [])
+            with mock.patch.object(digest, "privacy", fake_privacy):
+                rc = digest.main(["--app-dir", tmp, "--now", "2026-12-03T12:00:00Z", "--hours", "24", "--out", str(out_path)])
+
+            self.assertEqual(rc, 0)
+            self.assertTrue(_extract_json_block(out_path.read_text(encoding="utf-8"))["daily_report"]["ran"])
+
     def test_end_to_end_synthetic_logs_and_journal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             app_dir = Path(tmp)

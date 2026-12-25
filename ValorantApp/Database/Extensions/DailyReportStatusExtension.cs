@@ -3,8 +3,8 @@ using Microsoft.Data.Sqlite;
 namespace ValorantApp.Database.Extensions
 {
     /// <summary>
-    /// When the daily report last completed (#319). One row, so it never needs pruning. Shared by the bot and the
-    /// `daily-report` CronJob, which is how the bot's metric sees the job's runs.
+    /// When the daily report last completed (#319). One row, so it never needs pruning. Written by the
+    /// `daily-report` CronJob and read by the bot's metric.
     /// </summary>
     public class DailyReportStatusExtension : BaseTable
     {

@@ -800,18 +800,18 @@
     "method": "RunDailyReportJobAsync"
   },
   {
-    "id": "437d5376",
+    "id": "e1352cc7",
     "level": "WRN",
-    "prefix": "Daily report job: the outbox is disabled, so the bot's own timer posts the report. Nothing to do.",
-    "template": "Daily report job: the outbox is disabled, so the bot's own timer posts the report. Nothing to do.",
+    "prefix": "Daily report job: the outbox is disabled, so no report is posted. Nothing to do.",
+    "template": "Daily report job: the outbox is disabled, so no report is posted. Nothing to do.",
     "literals": [
-      "Daily report job: the outbox is disabled, so the bot's own timer posts the report. Nothing to do."
+      "Daily report job: the outbox is disabled, so no report is posted. Nothing to do."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "RunDailyReportJobAsync"
   },
   {
-    "id": "acb3a4ad",
+    "id": "7d390a59",
     "level": "ERR",
     "prefix": "Error: ",
     "template": "Error: {*} - {*}",
@@ -820,10 +820,10 @@
       " - "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendDailyCheckTimer"
+    "method": "RunDailyStatusTimer"
   },
   {
-    "id": "e3104cf5",
+    "id": "9ae580d0",
     "level": "INF",
     "prefix": "Starting ",
     "template": "Starting {*}",
@@ -831,7 +831,7 @@
       "Starting "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendDailyCheckTimer"
+    "method": "RunDailyStatusTimer"
   },
   {
     "id": "70810af9",
