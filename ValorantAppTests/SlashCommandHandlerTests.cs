@@ -393,6 +393,30 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public async Task Mmr_Unranked_SendsDarkRedEmbedViaFollowup()
+        {
+            string json = "{\"status\":200,\"data\":{\"current_data\":{\"currenttier\":null,\"ranking_in_tier\":null,\"mmr_change_to_last_game\":null,\"elo\":null}}}";
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                var h = CreateHarness(callerId: CallerDiscordId, callerUsername: "Caller", handler: new StubHttpMessageHandler(mmrJson: json));
+
+                await h.Module.SlashGetMMROfDiscordUser();
+
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(Color.DarkRed, h.LastEmbed.Color);
+                Assert.AreEqual("This account is unranked.", h.LastEmbed.Description);
+            }
+            finally
+            {
+                CleanupUser(CallerPuuid, CallerDiscordId);
+            }
+        }
+
+        [TestMethod]
         public async Task Mmr_ErrorReply_SendsDarkRedEmbedViaFollowup()
         {
             var h = CreateHarness(callerId: CallerDiscordId, callerUsername: "UnlinkedCaller");

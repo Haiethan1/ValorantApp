@@ -3,6 +3,7 @@ using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
 using ValorantApp.GenericExtensions;
 using ValorantApp.Valorant;
+using ValorantApp.Valorant.Enums;
 
 namespace ValorantApp.DiscordBot
 {
@@ -75,6 +76,10 @@ namespace ValorantApp.DiscordBot
                 });
             }
             MmrV2Json mmr = result.Data;
+            if (mmr.Current_Data != null && (mmr.Current_Data.CurrentTier == null || mmr.Current_Data.CurrentTier < (int)RankEmojis.Iron1))
+            {
+                return MmrCommandResult.Error("This account is unranked.");
+            }
 
             MmrEmbedData data = new(
                 ThumbnailUrl: mmr.Current_Data?.Images?.Small.Safe() ?? "",

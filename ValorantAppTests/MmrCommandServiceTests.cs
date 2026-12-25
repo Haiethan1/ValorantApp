@@ -265,9 +265,55 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public async Task GetMmr_NullRankScalars_ReturnsUnranked()
+        {
+            string json = "{\"status\":200,\"data\":{\"current_data\":{\"currenttier\":null,\"currenttierpatched\":null,\"images\":null,\"ranking_in_tier\":null,\"mmr_change_to_last_game\":null,\"elo\":null,\"games_needed_for_rating\":null,\"old\":null},\"highest_rank\":{\"old\":null,\"tier\":null,\"patched_tier\":null,\"season\":null,\"converted\":null}}}";
+            try
+            {
+                SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
+                var (service, _) = CreateService(new StubHttpMessageHandler(json));
+
+                var result = await service.GetMmr(TestDiscordId, "FakePlayer", TestChannelId);
+
+                Assert.IsFalse(result.Success);
+                Assert.AreEqual("This account is unranked.", result.ErrorMessage);
+                Assert.IsNull(result.Data);
+            }
+            finally
+            {
+                CleanupUser(TestPuuid, TestDiscordId);
+            }
+        }
+
+        [TestMethod]
+        [DataRow(0, false)]
+        [DataRow(2, false)]
+        [DataRow(3, true)]
+        public async Task GetMmr_RankTier_UsesRankedBoundary(int tier, bool ranked)
+        {
+            string json = $"{{\"status\":200,\"data\":{{\"current_data\":{{\"currenttier\":{tier},\"ranking_in_tier\":0,\"mmr_change_to_last_game\":0,\"elo\":0}}}}}}";
+            try
+            {
+                SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
+                var (service, _) = CreateService(new StubHttpMessageHandler(json));
+
+                var result = await service.GetMmr(TestDiscordId, "FakePlayer", TestChannelId);
+
+                Assert.AreEqual(ranked, result.Success);
+                Assert.AreEqual(ranked ? null : "This account is unranked.", result.ErrorMessage);
+                if (ranked) Assert.IsNotNull(result.Data);
+                else Assert.IsNull(result.Data);
+            }
+            finally
+            {
+                CleanupUser(TestPuuid, TestDiscordId);
+            }
+        }
+
+        [TestMethod]
         public async Task GetMmr_NullMissingNestedFields_DoesNotThrow()
         {
-            string jsonWithNulls = "{\"status\":200,\"data\":{\"name\":\"FakePlayer\",\"tag\":\"NA1\",\"current_data\":{\"currenttier\":0,\"ranking_in_tier\":0,\"mmr_change_to_last_game\":0,\"images\":null,\"currenttierpatched\":null}}}";
+            string jsonWithNulls = "{\"status\":200,\"data\":{\"name\":\"FakePlayer\",\"tag\":\"NA1\",\"current_data\":{\"currenttier\":22,\"ranking_in_tier\":0,\"mmr_change_to_last_game\":0,\"images\":null,\"currenttierpatched\":null}}}";
             var handler = new StubHttpMessageHandler(jsonWithNulls);
             try
             {

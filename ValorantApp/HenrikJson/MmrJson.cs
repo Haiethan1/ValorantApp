@@ -16,20 +16,20 @@ namespace ValorantApp
 
     public class MmrCurrentDataJson
     {
-        public int CurrentTier { get; set; }
+        public int? CurrentTier { get; set; }
         public string? CurrentTierPatched { get; set; }
         public MmrImagesJson? Images { get; set; }
-        public int Ranking_In_Tier { get; set; }
-        public int Mmr_Change_To_Last_Game { get; set; }
-        public int Elo { get; set; }
+        public int? Ranking_In_Tier { get; set; }
+        public int? Mmr_Change_To_Last_Game { get; set; }
+        public int? Elo { get; set; }
         public int? Games_Needed_For_Rating { get; set; }
-        public bool Old { get; set; }
+        public bool? Old { get; set; }
     }
 
     public class MmrHighestRankJson
     {
-        public bool Old { get; set; }
-        public int Tier { get; set; }
+        public bool? Old { get; set; }
+        public int? Tier { get; set; }
         public string? Patched_Tier { get; set; }
         public string? Season { get; set; }
         public int? Converted { get; set; }
