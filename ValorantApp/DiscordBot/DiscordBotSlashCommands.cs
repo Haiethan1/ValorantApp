@@ -16,10 +16,12 @@ namespace ValorantApp.DiscordBot
         private ILogger<ValorantApp> _logger;
         private readonly LinkCommandService _linkCommands;
         private readonly MmrCommandService _mmrCommands;
-        public DiscordBotSlashCommands(DiscordSocketClient client, IServiceProvider servicesProvider, ILogger<ValorantApp> logger, LinkCommandService linkCommands, MmrCommandService mmrCommands)
+        private readonly Last10CommandService _last10Commands;
+        public DiscordBotSlashCommands(DiscordSocketClient client, IServiceProvider servicesProvider, ILogger<ValorantApp> logger, LinkCommandService linkCommands, MmrCommandService mmrCommands, Last10CommandService last10Commands)
         {
             _linkCommands = linkCommands;
             _mmrCommands = mmrCommands;
+            _last10Commands = last10Commands;
             _client = client;
             _servicesProvider = servicesProvider;
             _logger = logger;
@@ -34,6 +36,19 @@ namespace ValorantApp.DiscordBot
             var commands = SlashCommandCatalog.Build(AppConfig.Current.IsProduction)
                 .Where(command => command.Name is not "deleteuser");
             await RespondSuccessAsync(string.Join("\n", commands.Select(command => $"/{command.Name} — {command.Description}")));
+        }
+
+        [SlashCommand("last10", "Show your recent competitive games")]
+        public async Task Last10()
+        {
+            await DeferAsync();
+            var result = _last10Commands.GetLast10(Context.User.Id);
+            if (result.ErrorMessage != null)
+            {
+                await RespondErrorAsync(result.ErrorMessage);
+                return;
+            }
+            await RespondSuccessAsync(new EmbedBuilder().WithTitle(result.Title).WithDescription(result.Description));
         }
 
         [SlashCommand("mmr", "Get user's Valorant MMR")]

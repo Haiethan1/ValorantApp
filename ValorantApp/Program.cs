@@ -277,6 +277,7 @@ namespace ValorantApp
             services.AddSingleton<ValorantApp>();
             services.AddSingleton<LinkCommandService>();
             services.AddSingleton<MmrCommandService>();
+            services.AddSingleton<Last10CommandService>();
             services.AddSingleton<DiscordBotSlashCommands>();
 
             return services.BuildServiceProvider();
