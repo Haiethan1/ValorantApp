@@ -1104,6 +1104,8 @@ namespace ValorantApp.Valorant
             string playersHash = ComputePlayersHash(baseValorantMatches.Select(m => m.UserInfo.Val_puuid));
             string nowIso = OutboxExtension.FormatUtc(NowUtc);
             OutboxEmbedPayload payload = OutboxEmbedPayload.FromEmbedBuilder(built.Value.userUpdated, built.Value.embed);
+            for (int i = 0; i < baseValorantMatches.Count; i++)
+                payload.Fields[i].DiscordUserId = baseValorantMatches[i].UserInfo.Disc_id;
             payload.MatchEndUnix = built.Value.matchEndUnix;
             return new Outbox(
                 kind: Outbox.KindMatchRecap,
@@ -1166,7 +1168,12 @@ namespace ValorantApp.Valorant
                 return;
             }
 
-            await _notifier.SendEmbedAsync(channelId, built.Value.userUpdated, built.Value.embed);
+            OutboxEmbedPayload payload = OutboxEmbedPayload.FromEmbedBuilder(built.Value.userUpdated, built.Value.embed);
+            for (int i = 0; i < baseValorantMatches.Count; i++)
+                payload.Fields[i].DiscordUserId = baseValorantMatches[i].UserInfo.Disc_id;
+            OutboxEmbedPayload? filtered = await payload.FilterDepartedAsync(channelId, _notifier);
+            if (filtered == null) return;
+            await _notifier.SendEmbedAsync(channelId, filtered.Text, filtered.ToEmbedBuilder());
             if (built.Value.matchEndUnix is long matchEndUnix)
             {
                 double delaySeconds = (_timeProvider.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(matchEndUnix)).TotalSeconds;
@@ -1304,11 +1311,13 @@ namespace ValorantApp.Valorant
                 .WithDescription($"{((RankEmojis)previousTier).Id()} {arrowIcon} {((RankEmojis)currentTier).Id()}")
                 .AddField($"{((RankEmojis)previousTier).ToDescriptionString()} Competitive Stats", $"Matches: {numberOfMatchesAtPreviousTier} | Minutes: {numberOfMinutesAtPreviousTier}\nK/D/A: {kda}\nHeadshot: {averageHeadshots:0.##}% | Bodyshot: {averageBodyshots:0.##}%");
 
+            OutboxEmbedPayload rankPayload = OutboxEmbedPayload.FromEmbedBuilder(userUpdated, embed);
+            rankPayload.Fields[0].DiscordUserId = valorantUser.UserInfo.Disc_id;
             IReadOnlySet<ulong> channelIds = valorantUser.ChannelIds;
             if (_outboxEnabled)
             {
                 string nowIso = OutboxExtension.FormatUtc(NowUtc);
-                string payloadJson = OutboxEmbedPayload.FromEmbedBuilder(userUpdated, embed).ToJson();
+                string payloadJson = rankPayload.ToJson();
                 List<Outbox> rankRows = channelIds.Select(channelId => new Outbox(
                     kind: Outbox.KindRankChange,
                     target_channel_id: channelId,
@@ -1329,7 +1338,8 @@ namespace ValorantApp.Valorant
             {
                 foreach (ulong channelId in channelIds)
                 {
-                    await _notifier.SendEmbedAsync(channelId, userUpdated, embed);
+                    OutboxEmbedPayload? filtered = await rankPayload.FilterDepartedAsync(channelId, _notifier);
+                    if (filtered != null) await _notifier.SendEmbedAsync(channelId, filtered.Text, filtered.ToEmbedBuilder());
                 }
             }
         }
@@ -1482,7 +1492,9 @@ namespace ValorantApp.Valorant
                 {
                     try
                     {
-                        await _notifier.EditEmbedAsync(recapRow.Target_channel_id, messageId, embedPayload.ToEmbedBuilder());
+                        OutboxEmbedPayload? filtered = await embedPayload.FilterDepartedAsync(recapRow.Target_channel_id, _notifier);
+                        if (filtered != null)
+                            await _notifier.EditEmbedAsync(recapRow.Target_channel_id, messageId, filtered.ToEmbedBuilder());
                         OutboxExtension.UpdatePayload(recapRow.Id, updatedJson);
                     }
                     catch (Exception ex) when (OutboxDispatcher.IsNonRetryable(ex))
@@ -1803,22 +1815,31 @@ namespace ValorantApp.Valorant
             {
                 try
                 {
-                    List<EmbedFieldBuilder> fieldByChannels = embedFieldBuildersPuuid
+                    var fieldByChannels = embedFieldBuildersPuuid
                     .Where(x => users.TryGetValue(x.Key, out BaseValorantUser? user) && user.IsInChannel(channelId))
                     .OrderByDescending(x => x.Value.Item1)
-                    .Select(x => x.Value.Item2)
                     .ToList();
 
-                    List<EmbedBuilder> pages = BuildReportPages(title, description, fieldByChannels);
+                    List<EmbedBuilder> pages = BuildReportPages(title, description, fieldByChannels.Select(x => x.Value.Item2));
+                    int fieldIndex = 0;
+                    List<OutboxEmbedPayload> payloads = new();
+                    foreach (EmbedBuilder page in pages)
+                    {
+                        OutboxEmbedPayload reportPayload = OutboxEmbedPayload.FromEmbedBuilder(null, page);
+                        foreach (OutboxEmbedField field in reportPayload.Fields)
+                            field.DiscordUserId = users[fieldByChannels[fieldIndex++].Key].UserInfo.Disc_id;
+                        payloads.Add(reportPayload);
+                    }
                     if (_outboxEnabled)
                     {
-                        EnqueueReportPages(pages, channelId, reportKey);
+                        EnqueueReportPages(payloads, channelId, reportKey);
                         continue;
                     }
 
-                    foreach (EmbedBuilder page in pages)
+                    foreach (OutboxEmbedPayload page in payloads)
                     {
-                        await _notifier.SendEmbedAsync(channelId, null, page);
+                        OutboxEmbedPayload? filtered = await page.FilterDepartedAsync(channelId, _notifier);
+                        if (filtered != null) await _notifier.SendEmbedAsync(channelId, filtered.Text, filtered.ToEmbedBuilder());
                     }
                 }
                 catch (Exception ex)
@@ -1833,13 +1854,13 @@ namespace ValorantApp.Valorant
         // dedupe_key is per report day, type, channel and page, so a doubled run cannot double-post.
         // shortcut: a page in retry backoff can post after later pages, and a same-day rerun that grew a page posts just that page;
         // key and order the pages together if reports ever run long (over 20 players in a channel).
-        private void EnqueueReportPages(List<EmbedBuilder> pages, ulong channelId, string reportKey)
+        private void EnqueueReportPages(List<OutboxEmbedPayload> pages, ulong channelId, string reportKey)
         {
             string nowIso = OutboxExtension.FormatUtc(NowUtc);
             int inserted = OutboxExtension.InsertRows(pages.Select((page, i) => new Outbox(
                 kind: Outbox.KindDailyReport,
                 target_channel_id: channelId,
-                payload_json: OutboxEmbedPayload.FromEmbedBuilder(null, page).ToJson(),
+                payload_json: page.ToJson(),
                 dedupe_key: $"{Outbox.KindDailyReport}:{reportKey}:{channelId}:p{i + 1}",
                 status: Outbox.StatusPending,
                 attempts: 0,

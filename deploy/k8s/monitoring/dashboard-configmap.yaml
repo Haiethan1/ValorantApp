@@ -722,7 +722,7 @@ data:
           "id": 18,
           "type": "timeseries",
           "title": "Outbox sends by outcome",
-          "description": "Whole-number outbox send attempts by outcome (sent, retry, dead) per time bucket (minimum 1h) over the selected range. These metrics only exist when the outbox is enabled.",
+          "description": "Whole-number outbox send attempts by outcome (sent, retry, dead, skipped) per time bucket (minimum 1h) over the selected range. These metrics only exist when the outbox is enabled.",
           "gridPos": {
             "x": 0,
             "y": 52,
