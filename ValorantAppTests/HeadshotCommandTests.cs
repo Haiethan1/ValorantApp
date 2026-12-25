@@ -32,7 +32,7 @@ namespace ValorantAppTests
             string id = Guid.NewGuid().ToString();
             _matches.Add(id);
             DateTime time = Now.AddDays(-age);
-            MatchesExtension.InsertRow(new Matches(id, "Bind", mode, null, 0, null, time, 20, null, null, null, null, null, null));
+            MatchesExtension.InsertRow(new Matches(id, "Bind", mode, mode, 0, new DateTimeOffset(time).ToUnixTimeSeconds(), time, 20, 13, 7, 0, 0, true, "test-season"));
             MatchStatsExtension.InsertRow(new MatchStats(id, player, "Bind", mode, 20, agent, 0, 0, 0, 0, 0,
                 0, 0, 0, 0, 0, 0, hs, 0, 0, 0, 0, 0, 0, 0, 0, 0, time, false, 1, "Blue", 1));
         }
