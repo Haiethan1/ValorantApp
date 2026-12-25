@@ -23,8 +23,6 @@ This file covers code-level debt. When an item gets an issue, link it and remove
   Unknown values fall back to `Unknown`. Use the `update-game-content` skill.
 
 ## Half-finished features
-- **Heatmap** (`/heatmap`): owner-gated by a hardcoded Discord ID, returns a placeholder `result.png`.
-  Event and location capture was removed with the SQL Server code (#195), so it needs a new storage plan.
 - **SQL Server:** turned off (#175) and the code deleted (#195). See [data-model.md](data-model.md).
 - Embed pagination for reports with >20 items (TODO in `BaseValorantProgram.cs`).
 
@@ -33,7 +31,7 @@ This file covers code-level debt. When an item gets an issue, link it and remove
 - Obsolete `MatchStats` columns (map/mode/rounds/length, moved to `Matches` in Mar 2024).
 - SQLite connection string declares `providerName="System.Data.SqlClient"` (cosmetic, unused).
 - CI runs build + tests (no deploy step). No Dockerfile, no automated backups (#194).
-- Test coverage is ~52% lines (see docs/testing.md "Not covered yet"). Slash command handlers are now covered against mocked `IInteractionContext` in `SlashCommandHandlerTests` (except the unfinished `/heatmap` owner path). (API failures and routing are now covered by `ApiFailureE2ETests` and `RoutingE2ETests`.)
+- Test coverage is ~52% lines (see docs/testing.md "Not covered yet"). Slash command handlers are now covered against mocked `IInteractionContext` in `SlashCommandHandlerTests`. (API failures and routing are now covered by `ApiFailureE2ETests` and `RoutingE2ETests`.)
 - **Daily/act report can be silently dropped** (issue #142): `SendReport` (`BaseValorantProgram.cs` ~1077) paginates by 20 fields only. With worst-case animated emojis a page reaches ~6100+ chars, Discord.Net throws (limit 6000), and the `catch` logs it and drops that channel's report. Pinned by `[Ignore]`d test in `EmbedLimitTests`; fix by also splitting on total embed length, then un-ignore.
 - **Stale game content in real 2026 data:** map `Summit` and agent `Hush` resolve to `Unknown`. Pinned by `[Ignore]`d tests in `RecordedFixtureContractTests`; fix with the `update-game-content` skill, then remove the `[Ignore]`s.
 - **HenrikDev error envelope mismatch:** errors now come as `errors: [{code, message, status, details}]` (array, no top-level `status`), while `JsonObjectHenrik` expects a single object. Parsing fails safely (returns null), so the logged error message is lost. See `RecordedFixtureContractTests.AccountNotFound_*`.

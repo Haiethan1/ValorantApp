@@ -76,7 +76,6 @@
 | `/addchannel` | Subscribe the current channel to a player's updates |
 | `/deletechannel` | Unsubscribe a channel (or delete the account) |
 | `/deleteuser` | Admin (KickMembers): unlink a user |
-| `/heatmap` | **Unfinished.** Owner-only. Select menus `match_selection` → `round_selection` → `kill_event_selection`, returns a placeholder image |
 
 ## HenrikDev API (`HenrikApi.cs`)
 `HenrikApi` is a stateless typed client (`IHenrikApi`), registered in `Program.BuildServices` with decompression,

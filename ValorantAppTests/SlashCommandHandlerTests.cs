@@ -97,7 +97,6 @@ namespace ValorantAppTests
             public RecordingNotifier Notifier { get; init; } = null!;
             public Mock<IInteractionContext> ContextMock { get; init; } = null!;
             public Mock<ISlashCommandInteraction> SlashInteractionMock { get; init; } = null!;
-            public Mock<IComponentInteraction> ComponentInteractionMock { get; init; } = null!;
             public bool HasResponded { get; set; }
             public int DeferCount { get; set; }
             public int RespondCount { get; set; }
@@ -209,8 +208,7 @@ namespace ValorantAppTests
             IReadOnlyCollection<IApplicationCommandInteractionDataOption>? options = null,
             HttpMessageHandler? handler = null,
             TimeProvider? timeProvider = null,
-            IApplication? application = null,
-            bool isComponent = false)
+            IApplication? application = null)
         {
             var notifier = new RecordingNotifier();
             var program = CreateProgram(handler, notifier, timeProvider, out var henrikApi);
@@ -232,7 +230,6 @@ namespace ValorantAppTests
                 Notifier = notifier,
                 ContextMock = new Mock<IInteractionContext>(),
                 SlashInteractionMock = new Mock<ISlashCommandInteraction>(),
-                ComponentInteractionMock = new Mock<IComponentInteraction>(),
             };
 
             var channelMock = new Mock<IMessageChannel>();
@@ -285,12 +282,11 @@ namespace ValorantAppTests
             }
 
             WireInteraction(harness.SlashInteractionMock);
-            WireInteraction(harness.ComponentInteractionMock);
 
             harness.ContextMock.SetupGet(c => c.User).Returns(MockUser(callerId, callerUsername));
             harness.ContextMock.SetupGet(c => c.Channel).Returns(channelMock.Object);
             harness.ContextMock.SetupGet(c => c.Client).Returns(clientMock.Object);
-            harness.ContextMock.SetupGet(c => c.Interaction).Returns(isComponent ? harness.ComponentInteractionMock.Object : harness.SlashInteractionMock.Object);
+            harness.ContextMock.SetupGet(c => c.Interaction).Returns(harness.SlashInteractionMock.Object);
 
             ((IInteractionModuleBase)module).SetContext(harness.ContextMock.Object);
             return harness;
@@ -780,115 +776,6 @@ namespace ValorantAppTests
 
         #endregion
 
-        #region /heatmap and component handlers (non-owner only)
-
-        [TestMethod]
-        public async Task Heatmap_NonOwner_ReturnsUnderConstructionViaRespond()
-        {
-            var h = CreateHarness(callerId: NonOwnerDiscordId);
-
-            await h.Module.HeatMap();
-
-            Assert.AreEqual(0, h.DeferCount);
-            Assert.AreEqual(0, h.FollowupCount);
-            Assert.AreEqual(1, h.RespondCount);
-            Assert.IsNotNull(h.LastEmbed);
-            Assert.AreEqual(Color.DarkRed, h.LastEmbed.Color);
-            Assert.AreEqual("This feature is under construction!", h.LastEmbed.Description);
-        }
-
-        [TestMethod]
-        public async Task MatchSelection_NonOwner_ReturnsUnderConstruction()
-        {
-            var h = CreateHarness(callerId: NonOwnerDiscordId, isComponent: true);
-
-            await h.Module.MatchSelection(["match-1"]);
-
-            Assert.AreEqual(0, h.DeferCount);
-            Assert.AreEqual(1, h.RespondCount);
-            Assert.AreEqual(Color.DarkRed, h.LastEmbed?.Color);
-            Assert.AreEqual("This feature is under construction!", h.LastEmbed?.Description);
-        }
-
-        [TestMethod]
-        public async Task RoundSelection_NonOwner_ReturnsUnderConstruction()
-        {
-            var h = CreateHarness(callerId: NonOwnerDiscordId, isComponent: true);
-
-            await h.Module.RoundSelection(["1"]);
-
-            Assert.AreEqual(0, h.DeferCount);
-            Assert.AreEqual(1, h.RespondCount);
-            Assert.AreEqual(Color.DarkRed, h.LastEmbed?.Color);
-            Assert.AreEqual("This feature is under construction!", h.LastEmbed?.Description);
-        }
-
-        [TestMethod]
-        public async Task KillEventSelection_NonOwner_ReturnsUnderConstruction()
-        {
-            var h = CreateHarness(callerId: NonOwnerDiscordId, isComponent: true);
-
-            await h.Module.KillEventSelection(["1"]);
-
-            Assert.AreEqual(0, h.DeferCount);
-            Assert.AreEqual(1, h.RespondCount);
-            Assert.AreEqual(Color.DarkRed, h.LastEmbed?.Color);
-            Assert.AreEqual("This feature is under construction!", h.LastEmbed?.Description);
-        }
-
-        [TestMethod]
-        public async Task MatchSelection_TimedOut_DoesNotSendFile()
-        {
-            var h = CreateHarness(callerId: 158031143231422466, isComponent: true);
-            var message = new Mock<IUserMessage>();
-            message.SetupGet(m => m.Timestamp).Returns(DateTimeOffset.UtcNow.AddHours(-6));
-            h.ComponentInteractionMock.SetupGet(i => i.Message).Returns(message.Object);
-
-            await h.Module.MatchSelection(["match-1"]);
-
-            Assert.AreEqual(1, h.RespondCount);
-            Assert.IsNotNull(h.LastEmbed);
-            StringAssert.Contains(h.LastEmbed.Description, "timed out");
-            Assert.IsFalse(h.ComponentInteractionMock.Invocations.Any(i => i.Method.Name == "RespondWithFileAsync"));
-        }
-
-        [TestMethod]
-        public async Task RoundSelection_TimedOut_DoesNotModifyResponse()
-        {
-            var h = CreateHarness(callerId: 158031143231422466, isComponent: true);
-            var message = new Mock<IUserMessage>();
-            message.SetupGet(m => m.Timestamp).Returns(DateTimeOffset.UtcNow.AddHours(-6));
-            var menu = new SelectMenuBuilder().WithCustomId("round_selection").AddOption("Round 1", "1");
-            message.SetupGet(m => m.Components).Returns(new ComponentBuilder().WithSelectMenu(menu).Build().Components);
-            h.ComponentInteractionMock.SetupGet(i => i.Message).Returns(message.Object);
-
-            await h.Module.RoundSelection(["1"]);
-
-            Assert.AreEqual(1, h.RespondCount);
-            Assert.IsNotNull(h.LastEmbed);
-            StringAssert.Contains(h.LastEmbed.Description, "timed out");
-            Assert.IsFalse(h.ComponentInteractionMock.Invocations.Any(i => i.Method.Name == "ModifyOriginalResponseAsync"));
-        }
-
-        [TestMethod]
-        public async Task KillEventSelection_TimedOut_DoesNotModifyMessage()
-        {
-            var h = CreateHarness(callerId: 158031143231422466, isComponent: true);
-            var message = new Mock<IUserMessage>();
-            message.SetupGet(m => m.Timestamp).Returns(DateTimeOffset.UtcNow.AddHours(-6));
-            message.SetupGet(m => m.Embeds).Returns(new[] { new EmbedBuilder().Build() });
-            h.ComponentInteractionMock.SetupGet(i => i.Message).Returns(message.Object);
-
-            await h.Module.KillEventSelection(["1"]);
-
-            Assert.AreEqual(1, h.RespondCount);
-            Assert.IsNotNull(h.LastEmbed);
-            StringAssert.Contains(h.LastEmbed.Description, "timed out");
-            Assert.IsFalse(message.Invocations.Any(i => i.Method.Name == "ModifyAsync"));
-        }
-
-        #endregion
-
         #region Framework compatibility
 
         [TestMethod]
@@ -912,15 +799,13 @@ namespace ValorantAppTests
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "heatmap", "help", "mmr" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "help", "mmr" },
                 slashNames);
 
             CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());
 
             var componentIds = moduleInfo.ComponentCommands.Select(c => c.Name).OrderBy(n => n).ToList();
-            CollectionAssert.AreEqual(
-                new[] { "kill_event_selection", "match_selection", "round_selection" },
-                componentIds);
+            Assert.AreEqual(0, componentIds.Count);
         }
 
         [TestMethod]
@@ -954,7 +839,7 @@ namespace ValorantAppTests
                 Assert.IsTrue(description.Length <= 4096);
                 var lines = description.Split('\n');
                 var commands = SlashCommandCatalog.Build(AppConfig.Current.IsProduction)
-                    .Where(c => c.Name is not ("heatmap" or "deleteuser")).ToList();
+                    .Where(c => c.Name is not "deleteuser").ToList();
                 Assert.IsFalse(description.Contains("/heatmap") || description.Contains("/deleteuser"));
                 Assert.AreEqual(commands.Count, lines.Length);
                 foreach (var command in commands)

@@ -37,11 +37,6 @@ namespace ValorantApp.DiscordBot
                     .AddOption("username", ApplicationCommandOptionType.User, "The username of the user to delete", isRequired: true)
                     .WithDefaultMemberPermissions(GuildPermission.KickMembers)
                     .WithContextTypes(InteractionContextType.Guild),
-                new SlashCommandBuilder()
-                    .WithName("heatmap")
-                    .WithDescription("Generate a heatmap of the selected game")
-                    .WithContextTypes(InteractionContextType.Guild),
-
             };
 
             // Dev-only commands: only registered outside Production (dev bot token). Because registration is a

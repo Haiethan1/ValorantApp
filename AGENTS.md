@@ -73,7 +73,6 @@ docs/                        project knowledge for humans and agents
 - **Slash commands are registered globally** on every startup (`BulkOverwriteGlobalApplicationCommandsAsync`).
   Global command changes can take time to propagate in Discord.
 - Timezone handling: stored match times are UTC. Daily report fires at 11:00 UTC.
-- Some heatmap commands are gated to the owner's Discord ID (hardcoded). They're unfinished.
 
 ## Agent loop rules
 These keep autonomous work honest. A passing check only means the outputs matched. It doesn't mean the fix is good enough to ship.
