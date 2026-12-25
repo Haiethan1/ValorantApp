@@ -627,7 +627,7 @@
     "method": "ExitForRestart"
   },
   {
-    "id": "1bbd4730",
+    "id": "2466271a",
     "level": "ERR",
     "prefix": "Failed to get the last match for PUUID: ",
     "template": "Failed to get the last match for PUUID: {*}. {*}",
@@ -639,7 +639,7 @@
     "method": "GetLastMatchOrNull"
   },
   {
-    "id": "2466271a",
+    "id": "4fb5094c",
     "level": "ERR",
     "prefix": "Failed to get the last match for PUUID: ",
     "template": "Failed to get the last match for PUUID: {*}. {*}",
@@ -1023,6 +1023,54 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateCurrentTierAllUsers"
+  },
+  {
+    "id": "23359443",
+    "level": "ERR",
+    "prefix": "API request failed in ",
+    "template": "API request failed in {*} ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "API request failed in ",
+      " (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "ce7a722a",
+    "level": "ERR",
+    "prefix": "API request failed when updating user (",
+    "template": "API request failed when updating user ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "API request failed when updating user (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "fe3e37c3",
+    "level": "ERR",
+    "prefix": "Error in ",
+    "template": "Error in {*}: {*}",
+    "literals": [
+      "Error in ",
+      ": "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "3d15979b",
+    "level": "ERR",
+    "prefix": "Error updating user: ",
+    "template": "Error updating user: {*}",
+    "literals": [
+      "Error updating user: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
   },
   {
     "id": "2dd07e40",

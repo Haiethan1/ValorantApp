@@ -628,7 +628,15 @@ namespace ValorantApp.Valorant
                     }
                     catch (Exception ex) when (!tickToken.IsCancellationRequested)
                     {
-                        Logger.LogError(ex, $"Error: {ex.Message} - when updating user {user.UserInfo.Val_username}");
+                        if (ex is HttpRequestException or TaskCanceledException)
+                        {
+                            Logger.ApiError($"Error updating user: {ex}");
+                            Logger.LogError($"API request failed when updating user ({ex.GetType().Name}). See the API log (apilogs.txt) for details.");
+                        }
+                        else
+                        {
+                            Logger.LogError(ex, $"Error: {ex.Message} - when updating user {user.UserInfo.Val_username}");
+                        }
                         _tickFailed++;
                     }
                 }
@@ -645,9 +653,16 @@ namespace ValorantApp.Valorant
             }
             catch (Exception e)
             {
-                // A stack trace per network error would push the log history out during an outage.
                 bool network = e is HttpRequestException or TaskCanceledException;
-                Logger.LogError(network ? null : e, $"Error: {e.Message} - in {nameof(UpdateMatchQueueUsers)}");
+                if (network)
+                {
+                    Logger.ApiError($"Error in {nameof(UpdateMatchQueueUsers)}: {e}");
+                    Logger.LogError($"API request failed in {nameof(UpdateMatchQueueUsers)} ({e.GetType().Name}). See the API log (apilogs.txt) for details.");
+                }
+                else
+                {
+                    Logger.LogError(e, $"Error: {e.Message} - in {nameof(UpdateMatchQueueUsers)}");
+                }
                 _tickFailed = _tickPolled;
             }
             finally
