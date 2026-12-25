@@ -48,7 +48,6 @@ namespace ValorantApp.DiscordBot
             double? averageRounds = matches.Average(m => (double?)m.Matches.Rounds_Played);
             StringBuilder description = new();
             description.AppendLine($"Games: {games} | Wins: {wins} | Win rate: {F(100.0 * wins / games)}%");
-            description.AppendLine($"Average K/D/A: {F(matches.Average(m => m.MatchStats.Kills))} / {F(matches.Average(m => m.MatchStats.Deaths))} / {F(matches.Average(m => m.MatchStats.Assists))}");
             description.AppendLine($"Headshots: {F(matches.Average(m => m.MatchStats.Headshots))}% | Combat score: {(rounds == 0 ? "N/A" : F(scored.Sum(m => (double)m.MatchStats.Score) / rounds))}");
             description.AppendLine($"Triple kills: {F(matches.Average(m => m.MatchStats.Triple_Kills))} | Quad kills: {F(matches.Average(m => m.MatchStats.Quad_Kills))} | Aces: {F(matches.Average(m => m.MatchStats.Aces))} per game");
             description.AppendLine($"Average game length: {F(matches.Average(m => (double)m.Matches.Game_Length) / 60)} min | Rounds: {(averageRounds.HasValue ? F(averageRounds.Value) : "N/A")}");

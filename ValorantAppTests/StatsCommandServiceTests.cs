@@ -27,10 +27,10 @@ namespace ValorantAppTests
             return new StatsCommandService(new BaseValorantProgram(new RecordingNotifier(), api, NullLogger<BaseValorantProgram>.Instance), new FixedTimeProvider(now));
         }
 
-        private static void Seed(string id, string puuid, string map, DateTime date, int? rounds, byte blue, byte red, bool? blueWin, string team, short score, double headshots, byte triples, byte quads, byte aces, string mode = "Competitive")
+        private static void Seed(string id, string puuid, string map, DateTime date, int? rounds, byte blue, byte red, bool? blueWin, string team, short score, double headshots, byte triples, byte quads, byte aces, string mode = "Competitive", bool? won = null)
         {
             var match = new Matches(id, map, mode, mode, 1200, new DateTimeOffset(date).ToUnixTimeSeconds(), date, rounds, blue, red, 0, 0, blueWin, "season");
-            var stats = new MatchStats(id, puuid, map, mode, 0, "Jett", 0, 0, triples, quads, aces, 10, 0, 5, 0, 2, 0, headshots, score, 0, 0, 0, 0, 0, 0, 0, 1200, date, false, 0, team, 0, null);
+            var stats = new MatchStats(id, puuid, map, mode, 0, "Jett", 0, 0, triples, quads, aces, 10, 0, 5, 0, 2, 0, headshots, score, 0, 0, 0, 0, 0, 0, 0, 1200, date, false, 0, team, 0, won);
             MatchesExtension.InsertRow(match);
             MatchStatsExtension.InsertRow(stats);
         }
@@ -47,7 +47,7 @@ namespace ValorantAppTests
                 Seed(Ids[1], Puuid, "Ascent", InAct, 20, 5, 13, false, "red", 4000, 30, 2, 1, 0);
                 Seed(Ids[2], Puuid, "Bind", InAct, 0, 12, 12, false, "blue", 9000, 20, 0, 2, 0);
                 Seed(Ids[3], Puuid, "Haven", InAct, 10, 13, 5, true, "blue", 1000, 10, 0, 0, 0, "Swiftplay");
-                Seed(Ids[4], Puuid, "Haven", new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc), 10, 13, 5, true, "blue", 1000, 10, 0, 0, 0);
+                Seed(Ids[4], Puuid, "Haven", new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc), 10, 13, 5, true, "blue", 1000, 10, 0, 0, 0, won: false);
                 Seed(Ids[5], Other, "Haven", InAct, 10, 13, 5, true, "blue", 1000, 10, 0, 0, 0);
                 Seed(Ids[6], Puuid, "Haven", new DateTime(2027, 1, 6, 0, 0, 0, DateTimeKind.Utc), 10, 13, 5, true, "blue", 1000, 10, 0, 0, 0);
                 var service = Create(new DateTimeOffset(InAct));
@@ -61,6 +61,7 @@ namespace ValorantAppTests
                 StringAssert.Contains(description, "Ascent: 2 | 2 | 100.00%");
                 StringAssert.Contains(description, "Bind: 1 | 0 | 0.00%");
                 Assert.IsFalse(description.Contains("Haven"));
+                StringAssert.Contains(service.GetStats(User, "Caller", Channel, "E26A5").Data!.Value.Description, "Games: 1 | Wins: 0 | Win rate: 0.00%");
                 Assert.IsTrue(service.GetStats(User, "Caller", Channel).Success);
                 StringAssert.Contains(service.GetStats(User, "Caller", Channel, "bad").ErrorMessage!, "E26A6");
                 StringAssert.Contains(service.GetStats(User, "Caller", Channel, "E26A1").ErrorMessage!, "No stored competitive matches");
