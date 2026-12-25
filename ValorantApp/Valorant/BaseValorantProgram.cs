@@ -429,6 +429,14 @@ namespace ValorantApp.Valorant
 
             // Oldest first, so recaps post in order and the newest match sets the final tier.
             List<BaseValorantMatch> found = usersMatchStats.Values.OrderBy(x => x.Matches.Game_Start).ToList();
+            HashSet<(string Player, string Match)> foundPairs = found
+                .Select(m => (m.UserInfo.Val_puuid, m.Matches.Match_Id)).ToHashSet();
+            HashSet<(string Player, string Match)> late = found
+                .Where(m => ModesExtension.ModeFromString(m.Matches.Mode.Safe()) == Modes.Competitive
+                    && m.Matches.Game_Start is long start
+                    && MatchStatsExtension.GetNewerCompMatchIds(m.UserInfo.Val_puuid, start)
+                        .Any(id => !foundPairs.Contains((m.UserInfo.Val_puuid, id))))
+                .Select(m => (m.UserInfo.Val_puuid, m.Matches.Match_Id)).ToHashSet();
             List<string> matchIds = found.Select(x => x.Matches.Match_Id).Distinct().ToList();
             _tickMatches = matchIds.Count;
             long? maxFoundEndUnix = found
@@ -455,7 +463,10 @@ namespace ValorantApp.Valorant
                 List<BaseValorantMatch> sortedByMatch = usersMatchStats.Values.Where(x => x.Matches.Match_Id == matchid).ToList();
 
                 HashSet<ulong> channelsToSend = [];
-                sortedByMatch.ForEach(x => channelsToSend.UnionWith(GetValorantUser(x.UserInfo.Val_puuid)?.ChannelIds ?? new HashSet<ulong>()));
+                if (ModesExtension.ModeFromString(sortedByMatch[0].Matches.Mode.Safe()) != Modes.TeamDeathmatch)
+                {
+                    sortedByMatch.ForEach(x => channelsToSend.UnionWith(GetValorantUser(x.UserInfo.Val_puuid)?.ChannelIds ?? new HashSet<ulong>()));
+                }
 
                 List<Outbox> recapRows = [];
                 List<RrUpdateRecapTarget> recapTargets = [];
@@ -495,7 +506,7 @@ namespace ValorantApp.Valorant
                     }
                 }
 
-                if (_outboxEnabled && !QueueRecaps(matchid, sortedByMatch, recapRows, recapTargets))
+                if (_outboxEnabled && !QueueRecaps(matchid, sortedByMatch, recapRows, recapTargets, late))
                 {
                     unsaved.Add(matchid);
                     _tickMatches--;
@@ -504,7 +515,7 @@ namespace ValorantApp.Valorant
             }
 
             // No rank notice or new tier for a match that was not stored: it is processed again on a later tick.
-            found.RemoveAll(m => unsaved.Contains(m.Matches.Match_Id));
+            found.RemoveAll(m => unsaved.Contains(m.Matches.Match_Id) || late.Contains((m.UserInfo.Val_puuid, m.Matches.Match_Id)));
             await UpdateCurrentTierAllUsers(found);
 
             return;
@@ -891,7 +902,7 @@ namespace ValorantApp.Valorant
         /// Stores a match and queues its recaps in one transaction, with an rr_update row when a player's RR is still missing.
         /// Returns false when nothing was stored.
         /// </summary>
-        private bool QueueRecaps(string matchid, List<BaseValorantMatch> sortedByMatch, List<Outbox> recapRows, List<RrUpdateRecapTarget> recapTargets)
+        private bool QueueRecaps(string matchid, List<BaseValorantMatch> sortedByMatch, List<Outbox> recapRows, List<RrUpdateRecapTarget> recapTargets, HashSet<(string Player, string Match)> late)
         {
             DateTime now = NowUtc;
             List<string> pendingPlayers = sortedByMatch
@@ -909,6 +920,7 @@ namespace ValorantApp.Valorant
                 {
                     MatchId = matchid,
                     PendingPlayers = pendingPlayers,
+                    SuppressRankNoticePlayers = pendingPlayers.Where(p => late.Contains((p, matchid))).ToList(),
                     Recaps = recapTargets,
                 };
                 rrUpdateRow = new Outbox(
@@ -1254,6 +1266,7 @@ namespace ValorantApp.Valorant
             foreach (string puuid in payload.PendingPlayers)
             {
                 if (!currentStatsByPuuid.TryGetValue(puuid, out MatchStats? stats)
+                    || payload.SuppressRankNoticePlayers.Contains(puuid)
                     || IsRrPending(stats, match.Mode)
                     || stats.Current_Tier == stats.New_Tier
                     || (stats.Current_Tier ?? 0) == 0

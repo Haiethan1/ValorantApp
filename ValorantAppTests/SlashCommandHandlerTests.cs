@@ -836,6 +836,57 @@ namespace ValorantAppTests
             Assert.AreEqual("This feature is under construction!", h.LastEmbed?.Description);
         }
 
+        [TestMethod]
+        public async Task MatchSelection_TimedOut_DoesNotSendFile()
+        {
+            var h = CreateHarness(callerId: 158031143231422466, isComponent: true);
+            var message = new Mock<IUserMessage>();
+            message.SetupGet(m => m.Timestamp).Returns(DateTimeOffset.UtcNow.AddHours(-6));
+            h.ComponentInteractionMock.SetupGet(i => i.Message).Returns(message.Object);
+
+            await h.Module.MatchSelection(["match-1"]);
+
+            Assert.AreEqual(1, h.RespondCount);
+            Assert.IsNotNull(h.LastEmbed);
+            StringAssert.Contains(h.LastEmbed.Description, "timed out");
+            Assert.IsFalse(h.ComponentInteractionMock.Invocations.Any(i => i.Method.Name == "RespondWithFileAsync"));
+        }
+
+        [TestMethod]
+        public async Task RoundSelection_TimedOut_DoesNotModifyResponse()
+        {
+            var h = CreateHarness(callerId: 158031143231422466, isComponent: true);
+            var message = new Mock<IUserMessage>();
+            message.SetupGet(m => m.Timestamp).Returns(DateTimeOffset.UtcNow.AddHours(-6));
+            var menu = new SelectMenuBuilder().WithCustomId("round_selection").AddOption("Round 1", "1");
+            message.SetupGet(m => m.Components).Returns(new ComponentBuilder().WithSelectMenu(menu).Build().Components);
+            h.ComponentInteractionMock.SetupGet(i => i.Message).Returns(message.Object);
+
+            await h.Module.RoundSelection(["1"]);
+
+            Assert.AreEqual(1, h.RespondCount);
+            Assert.IsNotNull(h.LastEmbed);
+            StringAssert.Contains(h.LastEmbed.Description, "timed out");
+            Assert.IsFalse(h.ComponentInteractionMock.Invocations.Any(i => i.Method.Name == "ModifyOriginalResponseAsync"));
+        }
+
+        [TestMethod]
+        public async Task KillEventSelection_TimedOut_DoesNotModifyMessage()
+        {
+            var h = CreateHarness(callerId: 158031143231422466, isComponent: true);
+            var message = new Mock<IUserMessage>();
+            message.SetupGet(m => m.Timestamp).Returns(DateTimeOffset.UtcNow.AddHours(-6));
+            message.SetupGet(m => m.Embeds).Returns(new[] { new EmbedBuilder().Build() });
+            h.ComponentInteractionMock.SetupGet(i => i.Message).Returns(message.Object);
+
+            await h.Module.KillEventSelection(["1"]);
+
+            Assert.AreEqual(1, h.RespondCount);
+            Assert.IsNotNull(h.LastEmbed);
+            StringAssert.Contains(h.LastEmbed.Description, "timed out");
+            Assert.IsFalse(message.Invocations.Any(i => i.Method.Name == "ModifyAsync"));
+        }
+
         #endregion
 
         #region Framework compatibility
@@ -861,13 +912,56 @@ namespace ValorantAppTests
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "heatmap", "mmr" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "heatmap", "help", "mmr" },
                 slashNames);
+
+            CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());
 
             var componentIds = moduleInfo.ComponentCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
                 new[] { "kill_event_selection", "match_selection", "round_selection" },
                 componentIds);
+        }
+
+        [TestMethod]
+        public void SlashCommandCatalog_FiltersDevelopmentCommandsAndPreservesPermissions()
+        {
+            var production = SlashCommandCatalog.Build(true);
+            var development = SlashCommandCatalog.Build(false);
+            Assert.IsFalse(production.Any(c => c.Name.StartsWith("dev", StringComparison.Ordinal)));
+            Assert.IsTrue(development.Any(c => c.Name == "devdeletematch"));
+            Assert.IsTrue(development.Any(c => c.Name == "devdailyreport"));
+            Assert.AreEqual(GuildPermission.KickMembers, development.Single(c => c.Name == "deleteuser").DefaultMemberPermissions);
+            Assert.AreEqual(GuildPermission.KickMembers, production.Single(c => c.Name == "deleteuser").DefaultMemberPermissions);
+        }
+
+        [DataTestMethod]
+        [DataRow("Production")]
+        [DataRow("Development")]
+        public async Task Help_ListsCatalogCommandsWithinEmbedLimit(string environment)
+        {
+            await WithEnvAsync(environment, async () =>
+            {
+                var h = CreateHarness();
+                await h.Module.Help();
+
+                Assert.AreEqual(0, h.DeferCount);
+                Assert.AreEqual(1, h.RespondCount);
+                Assert.AreEqual(0, h.FollowupCount);
+                Assert.IsNotNull(h.LastEmbed);
+                string description = h.LastEmbed.Description;
+                Assert.IsNotNull(description);
+                Assert.IsTrue(description.Length <= 4096);
+                var lines = description.Split('\n');
+                var commands = SlashCommandCatalog.Build(AppConfig.Current.IsProduction)
+                    .Where(c => c.Name is not ("heatmap" or "deleteuser")).ToList();
+                Assert.IsFalse(description.Contains("/heatmap") || description.Contains("/deleteuser"));
+                Assert.AreEqual(commands.Count, lines.Length);
+                foreach (var command in commands)
+                {
+                    Assert.IsTrue(lines.Any(line => line.Contains($"/{command.Name}") && line.Contains(command.Description)));
+                }
+            });
         }
 
         [TestMethod]

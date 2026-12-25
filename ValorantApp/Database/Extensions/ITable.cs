@@ -26,6 +26,7 @@ namespace ValorantApp.Database.Extensions
 
                 ValorantUsersExtension.EnsureColumns(connection);
                 OutboxExtension.EnsureColumns(connection);
+                MatchStatsExtension.EnsureColumns(connection);
             }
             catch (Exception ex)
             {

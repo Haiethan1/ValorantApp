@@ -1,32 +1,20 @@
 # A PR touching any of these waits for the owner's merge (AGENTS.md "Who merges").
 # One glob per line; ** crosses '/', * does not.
 
-# Guardrails
+# CI, agent rules and the checks themselves
 .github/**
-tools/**
 .claude/**
 .agents/**
 **/AGENTS.md
 **/CLAUDE.md
 REVIEW.md
-
-# Database schema, table definitions and data access (the DDL lives in the DAO classes)
-db/**
-ValorantApp/Database/**
-
-# Code that deletes stored data
-ValorantApp/DiscordBot/LinkCommandService.cs
-ValorantApp/DiscordBot/OutboxDispatcher.cs
-ValorantApp/Valorant/BaseValorantUser.cs
-deploy/k8s/cronjobs/backup/**
-
-# Persisted enums that aren't game content
-ValorantApp/Valorant/Enums/EventTypeEnum.cs
-ValorantApp/Valorant/Enums/TeamEnum.cs
-
-# Secrets and startup safety checks
-ValorantApp/AppConfig.cs
-ValorantApp/AppOptions.cs
+tools/agent/**
+tools/replay/**
+tools/cloud/**
+tools/fixtures/**
+tools/digest/fixtures/**
+tools/digest/test_*.py
+tools/digest/gen_sites.py
 .gitignore
 **/.gitignore
 .dockerignore

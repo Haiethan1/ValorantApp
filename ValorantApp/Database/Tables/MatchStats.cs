@@ -41,6 +41,7 @@ namespace ValorantApp.Database.Tables
         public byte? Current_Tier { get; private set; }
         public string? Team { get; private set; }
         public byte? New_Tier { get; private set; }
+        public bool? Won { get; private set; }
 
         public MatchStats(
             string matchId,
@@ -74,7 +75,8 @@ namespace ValorantApp.Database.Tables
             bool mvp,
             byte? currentTier,
             string? team,
-            byte? newTier
+            byte? newTier,
+            bool? won = null
             )
         {
             Match_id = matchId;
@@ -109,6 +111,7 @@ namespace ValorantApp.Database.Tables
             Current_Tier = currentTier;
             Team = team;
             New_Tier = newTier;
+            Won = won;
         }
 
         public static MatchStats CreateFromRow(SqliteDataReader reader)
@@ -145,7 +148,8 @@ namespace ValorantApp.Database.Tables
                 reader.GetBoolean(reader.GetOrdinal("mvp")),
                 reader.IsDBNull(reader.GetOrdinal("current_tier")) ? null : reader.GetByte(reader.GetOrdinal("current_tier")),
                 reader.IsDBNull(reader.GetOrdinal("team")) ? null : reader.GetString(reader.GetOrdinal("team")),
-                reader.IsDBNull(reader.GetOrdinal("new_tier")) ? null : reader.GetByte(reader.GetOrdinal("new_tier"))
+                reader.IsDBNull(reader.GetOrdinal("new_tier")) ? null : reader.GetByte(reader.GetOrdinal("new_tier")),
+                reader.IsDBNull(reader.GetOrdinal("won")) ? null : reader.GetBoolean(reader.GetOrdinal("won"))
             );
         }
 
@@ -158,7 +162,7 @@ namespace ValorantApp.Database.Tables
                    $"Headshots: {Headshots}, Score: {Score}, Damage: {Damage}, C_casts: {C_casts}, Q_casts: {Q_casts}, " +
                    $"E_casts: {E_casts}, X_casts: {X_casts}, Damage_To_Allies: {Damage_To_Allies}, " +
                    $"Damage_From_Allies: {Damage_From_Allies}, Game_Length: {Game_Length}, Game_Start_Patched: {Game_Start_Patched ?? DateTime.MinValue}" +
-                   $", MVP: {MVP}, Current_Tier: {Current_Tier}, Team: {Team}, New_Tier: {New_Tier}";
+                   $", MVP: {MVP}, Current_Tier: {Current_Tier}, Team: {Team}, New_Tier: {New_Tier}, Won: {Won}";
         }
     }
 
