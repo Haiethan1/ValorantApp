@@ -234,8 +234,7 @@ namespace ValorantAppTests
 
                 // Golden values characterization lock
                 var embed = sent.Embed;
-                // NOTE: possible bug: Modes.SwiftPlay uses Description("SwiftPlay") with capital 'P', whereas API returns "Swiftplay"
-                Assert.AreEqual("SwiftPlay - Ascent", embed.Title);
+                Assert.AreEqual("Swiftplay - Ascent", embed.Title);
                 Assert.IsNull(embed.Author);
                 Assert.AreEqual($"https://tracker.gg/valorant/match/{matchId}", embed.Url);
                 Assert.AreEqual(Color.Red, embed.Color);
@@ -246,7 +245,7 @@ namespace ValorantAppTests
                 Assert.AreEqual("Combat Score: 227, K/D/A: 6/6/1\nHeadshot: 63.64%, RR: 0", embed.Fields[0].Value);
 
                 Assert.AreEqual($"__{new string(' ', 40)}__\n\nMatch Stats", embed.Fields[1].Name);
-                // NOTE: possible bug: BaseValorantProgram.SetUpMatchInfo compares matchStats.Team to "blue", ordering rounds Red : Blue for Red team
+                // The tracked player's team is shown first in the round score.
                 Assert.AreEqual($"<t:{epoch}:f>, 11 minutes\nRounds 3 : 5\nAverage Ranks <:unr:1214734089165475850> : <:unr:1214734089165475850>", embed.Fields[1].Value);
 
                 // HTTP endpoints requested
@@ -449,7 +448,7 @@ namespace ValorantAppTests
                 StringAssert.Contains(sent.Text, $"<@{OreoZDiscordId}>");
 
                 var embed = sent.Embed;
-                Assert.AreEqual("SwiftPlay - Ascent", embed.Title);
+                Assert.AreEqual("Swiftplay - Ascent", embed.Title);
                 // Combined embed contains 2 player fields (sorted by score descending: OreoZ first, Ethan second) + 1 match info field
                 Assert.AreEqual(3, embed.Fields.Length);
                 StringAssert.Contains(embed.Fields[0].Name, "Player02");

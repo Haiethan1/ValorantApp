@@ -1,4 +1,5 @@
 ﻿using Microsoft.Data.Sqlite;
+using System.Globalization;
 using ValorantApp.Database.Tables;
 using ValorantApp.GenericExtensions;
 using ValorantApp.HenrikJson;
@@ -487,11 +488,9 @@ namespace ValorantApp.Database.Extensions
             PlayerAbilityCastsJson? abilities = player.Ability_Casts;
 
             DateTime? gameStartPatched = null;
-            if (!string.IsNullOrEmpty(metadata.Game_Start_Patched) && DateTime.TryParse(metadata.Game_Start_Patched, out DateTime parsedStartPatched))
+            if (!string.IsNullOrEmpty(metadata.Game_Start_Patched) && DateTime.TryParse(metadata.Game_Start_Patched, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime parsedStartPatched))
             {
-                TimeZoneInfo sourceTimeZone = TimeZoneInfo.Utc; // Source timezone (UTC)
-                TimeZoneInfo targetTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time"); // Target timezone
-                gameStartPatched = TimeZoneInfo.ConvertTime(parsedStartPatched, sourceTimeZone, targetTimeZone); ;
+                gameStartPatched = parsedStartPatched;
             }
 
             PlayerStatsJson? stats = player.Stats;

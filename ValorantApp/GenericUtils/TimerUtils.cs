@@ -10,8 +10,8 @@
             DateTime now = nowUtc ?? DateTime.UtcNow;
             DateTime target = new(now.Year, now.Month, now.Day, hourUTC, minuteUTC, secondUTC, DateTimeKind.Utc);
 
-            // If it's already past 11:00 AM UTC today, schedule for 11:00 AM UTC tomorrow
-            if (now > target)
+            // If it's already at or past 11:00 AM UTC today, schedule for 11:00 AM UTC tomorrow
+            if (now >= target)
             {
                 target = target.AddDays(1);
             }

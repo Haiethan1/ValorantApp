@@ -28,8 +28,7 @@ real-Discord smoke test (below), and `[Ignore]`d tests that pin known bugs or st
 `.github/workflows/ci.yml` runs restore, build (Release) and test on Linux for every PR and for pushes to `main` and
 `develop`. It uses no secrets and must stay that way: the suite is hermetic by design. If CI is red, reproduce locally
 with the same three commands (`dotnet restore`, `dotnet build -c Release`, `dotnet test -c Release`). Linux-only
-failures are most likely path case, or time zone ids (the code uses the Windows id `"Eastern Standard Time"`,
-which needs ICU/tzdata on Linux).
+failures are most likely path case.
 
 ## Coverage
 Generate code coverage locally using the Coverlet collector:

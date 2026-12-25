@@ -28,14 +28,12 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public void TimeSpanUntilUTC_ExactlyAtTarget_ReturnsZero()
+        public void TimeSpanUntilUTC_ExactlyAtTarget_Returns24Hours()
         {
-            // NOTE: possible bug: when now == target (11:00:00 UTC), strict inequality `now > target` is false,
-            // so target is not advanced to tomorrow and TimeSpan.Zero is returned instead of 24 hours.
             DateTime nowUtc = new(2026, 11, 23, 11, 0, 0, DateTimeKind.Utc);
             TimeSpan result = TimerUtils.TimeSpanUntilUTC(11, 0, 0, nowUtc);
 
-            Assert.AreEqual(TimeSpan.Zero, result);
+            Assert.AreEqual(TimeSpan.FromHours(24), result);
         }
 
         [DataTestMethod]
