@@ -318,7 +318,7 @@ namespace ValorantAppTests
 
                 // The recorder writes exactly what the bot "posted", one JSON object per line.
                 IDiscordNotifier notifier = provider.GetRequiredService<IDiscordNotifier>();
-                await notifier.SendEmbedAsync(42UL, "<@1>", new EmbedBuilder().WithTitle("T").WithDescription("D").AddField("n", "v"));
+                Assert.IsNotNull(await notifier.SendEmbedAsync(42UL, "<@1>", new EmbedBuilder().WithTitle("T").WithDescription("D").AddField("n", "v")));
                 await notifier.SetStatusAsync("status text");
 
                 string[] lines = File.ReadAllLines(recordPath);
