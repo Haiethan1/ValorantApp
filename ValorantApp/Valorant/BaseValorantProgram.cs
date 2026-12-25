@@ -28,6 +28,7 @@ namespace ValorantApp.Valorant
         private readonly ILogger<BaseValorantProgram> Logger;
         private readonly bool _outboxEnabled;
         private readonly OutboxDispatcher _outboxDispatcher;
+        private readonly RecapEmbeds _recapEmbeds;
 
         /// <summary>Current UTC time from the injected clock (the system clock in production).</summary>
         private DateTime NowUtc => _timeProvider.GetUtcNow().UtcDateTime;
@@ -51,6 +52,7 @@ namespace ValorantApp.Valorant
             _notifier = notifier;
             _timeProvider = timeProvider ?? TimeProvider.System;
             Logger = logger;
+            _recapEmbeds = new RecapEmbeds(logger);
             _outboxEnabled = outboxEnabled;
             _tickDuration = Meter.CreateHistogram<double>("poll.tick.duration", "s");
             _recapDelay = Meter.CreateHistogram<double>("match.recap.delay", "s");
@@ -997,21 +999,6 @@ namespace ValorantApp.Valorant
             return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
         }
 
-        internal static bool IsRrPending(MatchStats stats, string? mode) =>
-            ModesExtension.ModeFromString(mode.Safe()) == Modes.Competitive
-            && (stats.Current_Tier ?? 0) != 0
-            && (stats.New_Tier ?? 0) == 0;
-
-        private static string RrText(MatchStats stats, string? mode, bool unavailable)
-        {
-            if (!IsRrPending(stats, mode))
-            {
-                return stats.Rr_change.ToString();
-            }
-
-            return unavailable ? "unavailable" : "⏳ pending";
-        }
-
         /// <summary>
         /// Stores a match and queues its recaps in one transaction, with an rr_update row when a player's RR is still missing.
         /// Returns false when nothing was stored.
@@ -1020,7 +1007,7 @@ namespace ValorantApp.Valorant
         {
             DateTime now = NowUtc;
             List<string> pendingPlayers = sortedByMatch
-                .Where(m => IsRrPending(m.MatchStats, m.Matches.Mode))
+                .Where(m => RecapEmbeds.IsRrPending(m.MatchStats, m.Matches.Mode))
                 .Select(m => m.UserInfo.Val_puuid)
                 .Distinct()
                 .ToList();
@@ -1073,7 +1060,7 @@ namespace ValorantApp.Valorant
 
         private Outbox? BuildMatchRecapOutboxRow(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
         {
-            (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? built = BuildMatchRecapEmbed(baseValorantMatches);
+            (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? built = _recapEmbeds.BuildMatchRecapEmbed(baseValorantMatches);
             if (built == null)
             {
                 return null;
@@ -1096,49 +1083,13 @@ namespace ValorantApp.Valorant
                 sent_at: null);
         }
 
-        private (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? BuildMatchRecapEmbed(List<BaseValorantMatch> baseValorantMatches)
-        {
-            if (baseValorantMatches == null || baseValorantMatches.Count == 0)
-            {
-                Logger.LogWarning($"{nameof(SendScheduledMessage)}: Match list is null or empty, stopping send.");
-                return null;
-            }
-
-            bool isSingleUser = baseValorantMatches.Count == 1;
-
-            MatchStats setupMatchStats = baseValorantMatches.First().MatchStats;
-            Matches setupMatches = baseValorantMatches.First().Matches;
-
-            string thumbnailUrl = isSingleUser
-                ? $"{AgentsExtension.AgentFromString(setupMatchStats.Character).ImageURLFromAgent()}"
-                : MapsExtension.MapFromString(setupMatches.Map.Safe()).ImageUrlFromMap();
-
-            EmbedBuilder embed = new EmbedBuilder()
-                .WithThumbnailUrl(thumbnailUrl)
-                .WithTitle($"{ModesExtension.ModeFromString(setupMatches.Mode.Safe().ToLower()).StringFromMode()} - {setupMatches.Map.Safe()}");
-
-            string userUpdated = "";
-            foreach (BaseValorantMatch match in baseValorantMatches)
-            {
-                userUpdated += isSingleUser ? $"<@{match.UserInfo.Disc_id}>" : $"<@{match.UserInfo.Disc_id}> ";
-
-                match.LogMatch();
-
-                SetUpPlayerField(embed, match.MatchStats, match.Matches, match.UserInfo);
-            }
-
-            SetUpMatchInfo(embed, setupMatchStats, setupMatches);
-            long? matchEndUnix = setupMatches.Game_Start is long gameStart ? gameStart + setupMatches.Game_Length : null;
-            return (userUpdated, embed, setupMatches.Match_Id, matchEndUnix);
-        }
-
         /// <summary>
         /// Sends one recap embed for a match to a channel. Handles one or many tracked users: each user gets a player field.
         /// Thumbnail is the agent for a single user and the map for several.
         /// </summary>
         private async Task SendMatchRecap(List<BaseValorantMatch> baseValorantMatches, ulong channelId)
         {
-            (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? built = BuildMatchRecapEmbed(baseValorantMatches);
+            (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? built = _recapEmbeds.BuildMatchRecapEmbed(baseValorantMatches);
             if (built == null)
             {
                 return;
@@ -1152,43 +1103,6 @@ namespace ValorantApp.Valorant
             }
 
             Logger.LogInformation($"{nameof(SendScheduledMessage)}: Successfully sending users data for match id {built.Value.matchId}");
-        }
-
-        private static void SetUpPlayerField(EmbedBuilder embed, MatchStats stats, Matches matches, ValorantUsers userInfo)
-        {
-            double legshots = 100.0 - (stats.Headshots + stats.Bodyshots);
-            EmbedFieldBuilder embedField = new()
-            {
-                Name = $"{AgentsExtension.AgentFromString(stats.Character).Id()} {userInfo.Val_username} | {((RankEmojis)(stats.Current_Tier ?? 0)).Id()}" +
-                $"{(stats.MVP ? $" {MemeEmojisEnum.Sparkles.Id()}" : "")}" +
-                $"{(legshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && legshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : "")}",
-                Value = $"Combat Score: {stats.Score / matches.Rounds_Played}, K/D/A: {stats.Kills}/{stats.Deaths}/{stats.Assists}\nHeadshot: {stats.Headshots:0.00}%, RR: {RrText(stats, matches.Mode, unavailable: false)}"
-            };
-            embed.AddField(embedField);
-        }
-
-        private static void SetUpMatchInfo(EmbedBuilder embed, MatchStats matchStats, Matches matches)
-        {
-            string rounds = string.Equals(matchStats.Team, "blue", StringComparison.InvariantCultureIgnoreCase)
-                ? $"{matches.Blue_Team_Rounds_Won ?? 0} : {matches.Red_Team_Rounds_Won ?? 0}"
-                : $"{matches.Red_Team_Rounds_Won ?? 0} : {matches.Blue_Team_Rounds_Won ?? 0}";
-
-            string averageRank = string.Equals(matchStats.Team, "blue", StringComparison.InvariantCultureIgnoreCase)
-                ? $"{((RankEmojis)(matches.Blue_Team_Average_Rank ?? 0)).Id()} : {((RankEmojis)(matches.Red_Team_Average_Rank ?? 0)).Id()}"
-                : $"{((RankEmojis)(matches.Red_Team_Average_Rank ?? 0)).Id()} : {((RankEmojis)(matches.Blue_Team_Average_Rank ?? 0)).Id()}";
-
-            EmbedFieldBuilder matchInfo = new()
-            {
-                Name = "__" + " ".Repeat(40) + "__" + "\n\nMatch Stats",
-                Value = $"<t:{matches.Game_Start ?? 0}:f>, {Math.Floor(TimeSpan.FromSeconds(matches.Game_Length).TotalMinutes)} minutes\nRounds {rounds}\nAverage Ranks {averageRank}"
-            };
-            embed.AddField(matchInfo);
-
-            bool didTeamWin = string.Equals(matchStats.Team, "blue", StringComparison.InvariantCultureIgnoreCase)
-                ? matches.Blue_Team_Win ?? false
-                : !matches.Blue_Team_Win ?? false;
-            embed.WithColor(matches.Blue_Team_Rounds_Won == matches.Red_Team_Rounds_Won ? Color.DarkerGrey : didTeamWin ? Color.Green : Color.Red);
-            embed.WithUrl($"https://tracker.gg/valorant/match/{matches.Match_Id}");
         }
 
         #endregion Check Matches - Helpers Discord Message
@@ -1242,45 +1156,7 @@ namespace ValorantApp.Valorant
                 Logger.LogWarning($"{nameof(UpdateCurrentTierAllUsers)}: no act in the table for {NowUtc:O}; add the new year's acts to EpisodeActInfos.cs");
             }
             IEnumerable<BaseValorantMatch> seasonMatchStats = currentAct == null ? Enumerable.Empty<BaseValorantMatch>() : valorantUser.GetBaseValorantMatchBySeason(currentAct);
-            IEnumerable<BaseValorantMatch> seasonMatchStatsPreviousTier = seasonMatchStats.Where(x => x.MatchStats.Current_Tier?.Equals((byte)previousTier) ?? false);
-
-            string userUpdated = $"<@{valorantUser.UserInfo.Disc_id}>";
-            string arrowIcon = currentTier - previousTier == 2 ? $"{MemeEmojisEnum.ArrowDoubleUp.Id()}"
-                : currentTier > previousTier
-                    ? $"{MemeEmojisEnum.ArrowUp.Id()}"
-                    : $"{MemeEmojisEnum.ArrowDown.Id()}";
-            int kills = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Kills);
-            int deaths = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Deaths);
-            int assists = seasonMatchStatsPreviousTier.Sum(x => x.MatchStats.Assists);
-            string numberOfMatchesAtPreviousTier = seasonMatchStatsPreviousTier.Count().ToString();
-            string numberOfMinutesAtPreviousTier = Math.Floor(TimeSpan.FromSeconds(seasonMatchStatsPreviousTier.Sum(x => x.Matches.Game_Length)).TotalMinutes).ToString();
-            string mostSelectedAgent = seasonMatchStatsPreviousTier
-                .GroupBy(m => m.MatchStats.Character) // Group matches by agent
-                .OrderByDescending(group => group.Count()) // Order groups by count in descending order
-                .FirstOrDefault()?.Key ?? "";
-            string kda = $"{kills}/{deaths}/{assists}";
-            // DefaultIfEmpty: no matches at the old tier in the current act (just after an act change, or no act in the table) must not throw.
-            double averageHeadshots = seasonMatchStatsPreviousTier.Select(x => (double)x.MatchStats.Headshots).DefaultIfEmpty(0).Average();
-            double averageBodyshots = seasonMatchStatsPreviousTier.Select(x => (double)x.MatchStats.Bodyshots).DefaultIfEmpty(0).Average();
-            double averageLegshots = 100.0 - (averageHeadshots + averageBodyshots);
-            string clown = previousTier > currentTier ? $" {MemeEmojisEnum.Clown.Id()}" : $" {MemeEmojisEnum.Sunglasses.Id()}";
-            string toeShooter = averageLegshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && averageLegshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : "";
-
-            Logger.LogInformation($@"{nameof(UpdateCurrentTierAllUsers)}: {valorantUser.UserInfo.Val_username}#{valorantUser.UserInfo.Val_tagname}
-                        PreviousTier = {previousTier}
-                        CurrentTier = {currentTier}
-                        KDA = {kda}
-                        MostSelectedAgent = {mostSelectedAgent}
-                        NumberOfMatchesAtPreviousTier = {numberOfMatchesAtPreviousTier}
-                        NumberOfMinutesAtPreviousTier = {numberOfMinutesAtPreviousTier}
-                        AverageHeadshots = {averageHeadshots:0.##}
-                        AverageBodyshots = {averageBodyshots:0.##}");
-
-            EmbedBuilder embed = new EmbedBuilder()
-                .WithThumbnailUrl($"{AgentsExtension.AgentFromString(mostSelectedAgent).ImageURLFromAgent()}")
-                .WithTitle($"{valorantUser.UserInfo.Val_username}#{valorantUser.UserInfo.Val_tagname}{clown}{toeShooter}")
-                .WithDescription($"{((RankEmojis)previousTier).Id()} {arrowIcon} {((RankEmojis)currentTier).Id()}")
-                .AddField($"{((RankEmojis)previousTier).ToDescriptionString()} Competitive Stats", $"Matches: {numberOfMatchesAtPreviousTier} | Minutes: {numberOfMinutesAtPreviousTier}\nK/D/A: {kda}\nHeadshot: {averageHeadshots:0.##}% | Bodyshot: {averageBodyshots:0.##}%");
+            (string userUpdated, EmbedBuilder embed) = _recapEmbeds.BuildRankChangeEmbed(valorantUser.UserInfo, previousTier, currentTier, seasonMatchStats);
 
             IReadOnlySet<ulong> channelIds = valorantUser.ChannelIds;
             if (_outboxEnabled)
@@ -1336,7 +1212,7 @@ namespace ValorantApp.Valorant
                     continue;
                 }
 
-                if (IsRrPending(stats, match.Mode))
+                if (RecapEmbeds.IsRrPending(stats, match.Mode))
                 {
                     ct.ThrowIfCancellationRequested();
                     if (mmrCts.IsCancellationRequested || !_users.TryGetValue(puuid, out BaseValorantUser? user))
@@ -1381,7 +1257,7 @@ namespace ValorantApp.Valorant
             {
                 if (!currentStatsByPuuid.TryGetValue(puuid, out MatchStats? stats)
                     || payload.SuppressRankNoticePlayers.Contains(puuid)
-                    || IsRrPending(stats, match.Mode)
+                    || RecapEmbeds.IsRrPending(stats, match.Mode)
                     || stats.Current_Tier == stats.New_Tier
                     || (stats.Current_Tier ?? 0) == 0
                     || (stats.New_Tier ?? 0) == 0)
@@ -1442,7 +1318,7 @@ namespace ValorantApp.Valorant
                         continue;
                     }
 
-                    string updatedValue = fieldValue[..(rrIdx + 4)] + RrText(stats, match.Mode, unavailable);
+                    string updatedValue = fieldValue[..(rrIdx + 4)] + RecapEmbeds.RrText(stats, match.Mode, unavailable);
                     if (updatedValue != fieldValue)
                     {
                         embedPayload.Fields[i].Value = updatedValue;

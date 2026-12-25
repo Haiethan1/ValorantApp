@@ -696,17 +696,6 @@
     "method": "BaseValorantProgram"
   },
   {
-    "id": "241e2ac0",
-    "level": "WRN",
-    "prefix": "",
-    "template": "{*}: Match list is null or empty, stopping send.",
-    "literals": [
-      ": Match list is null or empty, stopping send."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "BuildMatchRecapOutboxRow"
-  },
-  {
     "id": "bb07c538",
     "level": "ERR",
     "prefix": "Poll watchdog: no poll tick finished in ",
@@ -909,26 +898,6 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "SendNewMatches"
-  },
-  {
-    "id": "e89ba68d",
-    "level": "INF",
-    "prefix": "",
-    "template": "{*}: {*}#{*}\n                        PreviousTier = {*}\n                        CurrentTier = {*}\n                        KDA = {*}\n                        MostSelectedAgent = {*}\n                        NumberOfMatchesAtPreviousTier = {*}\n                        NumberOfMinutesAtPreviousTier = {*}\n                        AverageHeadshots = {*}\n                        AverageBodyshots = {*}",
-    "literals": [
-      ": ",
-      "#",
-      "\n                        PreviousTier = ",
-      "\n                        CurrentTier = ",
-      "\n                        KDA = ",
-      "\n                        MostSelectedAgent = ",
-      "\n                        NumberOfMatchesAtPreviousTier = ",
-      "\n                        NumberOfMinutesAtPreviousTier = ",
-      "\n                        AverageHeadshots = ",
-      "\n                        AverageBodyshots = "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendOrEnqueueRankChangeAsync"
   },
   {
     "id": "b28e4117",
@@ -1355,5 +1324,36 @@
     ],
     "file": "ValorantApp/Valorant/DailyReports.cs",
     "method": "SendReport"
+  },
+  {
+    "id": "316ccf5a",
+    "level": "WRN",
+    "prefix": "SendScheduledMessage: Match list is null or empty, stopping send.",
+    "template": "SendScheduledMessage: Match list is null or empty, stopping send.",
+    "literals": [
+      "SendScheduledMessage: Match list is null or empty, stopping send."
+    ],
+    "file": "ValorantApp/Valorant/RecapEmbeds.cs",
+    "method": "RrText"
+  },
+  {
+    "id": "1f5755ab",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: {*}#{*}\n                        PreviousTier = {*}\n                        CurrentTier = {*}\n                        KDA = {*}\n                        MostSelectedAgent = {*}\n                        NumberOfMatchesAtPreviousTier = {*}\n                        NumberOfMinutesAtPreviousTier = {*}\n                        AverageHeadshots = {*}\n                        AverageBodyshots = {*}",
+    "literals": [
+      ": ",
+      "#",
+      "\n                        PreviousTier = ",
+      "\n                        CurrentTier = ",
+      "\n                        KDA = ",
+      "\n                        MostSelectedAgent = ",
+      "\n                        NumberOfMatchesAtPreviousTier = ",
+      "\n                        NumberOfMinutesAtPreviousTier = ",
+      "\n                        AverageHeadshots = ",
+      "\n                        AverageBodyshots = "
+    ],
+    "file": "ValorantApp/Valorant/RecapEmbeds.cs",
+    "method": "SetUpMatchInfo"
   }
 ]
