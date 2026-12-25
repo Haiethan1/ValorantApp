@@ -696,18 +696,6 @@
     "method": "BaseValorantProgram"
   },
   {
-    "id": "bb07c538",
-    "level": "ERR",
-    "prefix": "Poll watchdog: no poll tick finished in ",
-    "template": "Poll watchdog: no poll tick finished in {*} minutes. Exiting.",
-    "literals": [
-      "Poll watchdog: no poll tick finished in ",
-      " minutes. Exiting."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "ExitForRestart"
-  },
-  {
     "id": "a22fbfa0",
     "level": "ERR",
     "prefix": "Failed to get the last match (",
@@ -922,18 +910,6 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "SendScheduledMessage"
-  },
-  {
-    "id": "e2c50d7a",
-    "level": "ERR",
-    "prefix": "Error: ",
-    "template": "Error: {*} - {*}",
-    "literals": [
-      "Error: ",
-      " - "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendScheduledMessageTimer"
   },
   {
     "id": "5a844abb",
@@ -1298,6 +1274,30 @@
     ],
     "file": "ValorantApp/Valorant/DailyReports.cs",
     "method": "SendReport"
+  },
+  {
+    "id": "1b1650e0",
+    "level": "ERR",
+    "prefix": "Poll watchdog: no poll tick finished in ",
+    "template": "Poll watchdog: no poll tick finished in {*} minutes. Exiting.",
+    "literals": [
+      "Poll watchdog: no poll tick finished in ",
+      " minutes. Exiting."
+    ],
+    "file": "ValorantApp/Valorant/PollLoop.cs",
+    "method": "ExitForRestart"
+  },
+  {
+    "id": "6c362cac",
+    "level": "ERR",
+    "prefix": "Error: ",
+    "template": "Error: {*} - {*}",
+    "literals": [
+      "Error: ",
+      " - "
+    ],
+    "file": "ValorantApp/Valorant/PollLoop.cs",
+    "method": "SendScheduledMessageTimer"
   },
   {
     "id": "316ccf5a",

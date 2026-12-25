@@ -28,6 +28,7 @@ namespace ValorantApp.Valorant
         private readonly bool _outboxEnabled;
         private readonly OutboxDispatcher _outboxDispatcher;
         private readonly RrUpdates _rrUpdates;
+        private readonly PollLoop _pollLoop;
         private readonly RecapEmbeds _recapEmbeds;
 
         /// <summary>Current UTC time from the injected clock (the system clock in production).</summary>
@@ -63,12 +64,10 @@ namespace ValorantApp.Valorant
             _rrUpdates = new RrUpdates(_notifier, Logger, _timeProvider, () => _users, SendOrEnqueueRankChangeAsync);
             _outboxDispatcher = new OutboxDispatcher(_notifier, Logger, _timeProvider, _outboxSends, recapDelayHistogram: _recapDelay, rrUpdateHandler: _rrUpdates.ProcessRrUpdateAsync);
 
+            _pollLoop = new PollLoop(Logger, SendScheduledMessage);
+
             // Read on the scrape thread, so it keeps rising while the poller is hung.
-            Meter.CreateObservableGauge("poll.seconds.since.last.tick", () =>
-            {
-                long last = Interlocked.Read(ref _lastTickFinished);
-                return last == 0 ? 0 : Stopwatch.GetElapsedTime(last).TotalSeconds;
-            });
+            Meter.CreateObservableGauge("poll.seconds.since.last.tick", () => _pollLoop.SecondsSinceLastTick());
             Meter.CreateObservableGauge("players.tracked", () => _users.Count);
             // Read from the database so it survives restarts and picks up the CronJob process (#319).
             try
@@ -127,20 +126,19 @@ namespace ValorantApp.Valorant
                 }
 
                 _dailyReports.CatchUpDue = true;
-                _pollInterval = pollInterval ?? DefaultPollInterval;
+                _pollLoop.SetInterval(pollInterval);
                 CancellationToken stopping = _stopping.Token;
                 DateTime now = NowUtc;
                 DateTime nextDaily = now + TimerUtils.TimeSpanUntilUTC(11, 0, 0, now);
                 // Task.Run: with a zero delay the first tick would otherwise run inside this lock.
-                ScheduledMessageTimer = Task.Run(() => PollLoopAsync(pollInitialDelay ?? DefaultPollInitialDelay, stopping));
+                ScheduledMessageTimer = Task.Run(() => _pollLoop.PollLoopAsync(pollInitialDelay ?? PollLoop.DefaultPollInitialDelay, stopping));
                 DailyCheckTimer = Task.Run(() => DailyLoopAsync(nextDaily, stopping));
                 if (_outboxEnabled)
                 {
                     OutboxDispatcherTimer = Task.Run(() => OutboxLoopAsync(stopping));
                 }
 
-                _lastTickFinished = Stopwatch.GetTimestamp();
-                new Thread(() => WatchPolling(stallLimit ?? DefaultStallLimit, onStall ?? ExitForRestart)) { IsBackground = true, Name = "PollWatchdog" }.Start();
+                _pollLoop.StartWatchdog(stallLimit, onStall);
             }
         }
 
@@ -154,15 +152,10 @@ namespace ValorantApp.Valorant
         internal Action<IEnumerable<string>, DateTime, DateTime> PersistPollCursor = ValorantUsersExtension.UpdatePollCursor;
 
         private readonly SemaphoreSlim _tickGuard = new(1, 1);
-        private static readonly TimeSpan DefaultTickDeadline = TimeSpan.FromMinutes(5);
-        internal TimeSpan TickDeadline = DefaultTickDeadline;
+        internal TimeSpan TickDeadline { get => _pollLoop.TickDeadline; set => _pollLoop.TickDeadline = value; }
 
         /// <summary>Time one rr_update attempt may spend on MMR calls, for all its players together. Settable for tests.</summary>
         internal TimeSpan RrUpdateMmrBudget { get => _rrUpdates.RrUpdateMmrBudget; set => _rrUpdates.RrUpdateMmrBudget = value; }
-
-        private static readonly TimeSpan DefaultPollInitialDelay = TimeSpan.FromMinutes(1);
-        private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMinutes(0.5);
-        private TimeSpan _pollInterval = DefaultPollInterval;
 
         // Cancelled on shutdown. Never disposed: a loop may still be reading its token, and it holds no timer.
         private readonly CancellationTokenSource _stopping = new();
@@ -200,14 +193,10 @@ namespace ValorantApp.Valorant
         // Counts for the "Poll tick finished" line. Ticks never overlap, so plain fields are enough.
         private int _tickPolled, _tickMatches, _tickFailed;
 
-        private static readonly TimeSpan DefaultStallLimit = TimeSpan.FromMinutes(10);
-        private static readonly TimeSpan HealthStallLimit = TimeSpan.FromMinutes(15);
-        private long _lastTickFinished;
         private long _lastMatchFoundUnix;
         private bool _dailyLastSuccessReadFailed;
         private bool _usersLoaded;
         private readonly DailyReports _dailyReports;
-        private readonly ManualResetEventSlim _watchdogStop = new();
 
         internal static long GetDatabaseSizeBytes(string connectionString)
         {
@@ -319,40 +308,6 @@ namespace ValorantApp.Valorant
         #endregion
 
         #region Check matches
-
-        private async Task PollLoopAsync(TimeSpan initialDelay, CancellationToken cancellationToken)
-        {
-            try
-            {
-                await Task.Delay(initialDelay, cancellationToken);
-                while (true)
-                {
-                    await SendScheduledMessageTimer(cancellationToken);
-                    // Not a PeriodicTimer: the interval runs from the end of a tick, so a slow tick doesn't bunch up HenrikDev calls.
-                    await Task.Delay(_pollInterval, cancellationToken);
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                // Shutting down.
-            }
-        }
-
-        private async Task SendScheduledMessageTimer(CancellationToken cancellationToken)
-        {
-            try
-            {
-                await SendScheduledMessage(cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError(ex, $"Error: {nameof(SendScheduledMessageTimer)} - {ex.Message}");
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _lastTickFinished, Stopwatch.GetTimestamp());
-            }
-        }
 
         /// <summary>
         /// Runs one poll tick on demand (no timer involved). Exceptions propagate, unlike the timer wrapper.
@@ -567,8 +522,7 @@ namespace ValorantApp.Valorant
         private async Task BackfillAsync(IEnumerable<ValorantUsers> users, CancellationToken cancellationToken)
         {
             if (!_usersLoaded) return;
-            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            deadline.CancelAfter(TickDeadline);
+            using CancellationTokenSource deadline = _pollLoop.CreateDeadline(cancellationToken);
             foreach (ValorantUsers user in users)
             {
                 bool advance = true;
@@ -631,9 +585,9 @@ namespace ValorantApp.Valorant
                     {
                         DateTime now = NowUtc;
                         int cycles = Math.Max(1, (int)Math.Ceiling(ValorantUsersExtension.GetActiveUserCount() / (double)UsersPerTick));
-                        PersistPollCursor([user.Val_puuid], now, now + TimeSpan.FromTicks(DefaultPollInterval.Ticks * cycles));
+                        PersistPollCursor([user.Val_puuid], now, now + TimeSpan.FromTicks(PollLoop.DefaultPollInterval.Ticks * cycles));
                     }
-                    Interlocked.Exchange(ref _lastTickFinished, Stopwatch.GetTimestamp());
+                    _pollLoop.RecordProgress();
                 }
             }
         }
@@ -659,8 +613,7 @@ namespace ValorantApp.Valorant
             }
 
             _tickPolled = queueUsers.Count;
-            using CancellationTokenSource tickCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            tickCts.CancelAfter(TickDeadline);
+            using CancellationTokenSource tickCts = _pollLoop.CreateDeadline(cancellationToken);
             CancellationToken tickToken = tickCts.Token;
 
             int currentIndex = 0;
@@ -811,7 +764,7 @@ namespace ValorantApp.Valorant
                         DateTime now = NowUtc;
                         int activeUsers = ValorantUsersExtension.GetActiveUserCount();
                         int cycles = Math.Max(1, (int)Math.Ceiling(activeUsers / (double)UsersPerTick));
-                        DateTime nextPollAt = now + TimeSpan.FromTicks(DefaultPollInterval.Ticks * cycles);
+                        DateTime nextPollAt = now + TimeSpan.FromTicks(PollLoop.DefaultPollInterval.Ticks * cycles);
                         IEnumerable<string> order = tickToken.IsCancellationRequested
                             ? queueUsers.Skip(currentIndex + 1).Concat(queueUsers.Take(currentIndex + 1))
                             : queueUsers;
@@ -1257,49 +1210,8 @@ namespace ValorantApp.Valorant
 
         #region Timer Utils
 
-        // A dedicated thread, not a Timer: timer callbacks need the thread pool, which a hang can exhaust.
-        private void WatchPolling(TimeSpan stallLimit, Action onStall)
-        {
-            while (!_watchdogStop.Wait(stallLimit / 10))
-            {
-                if (Stopwatch.GetElapsedTime(Interlocked.Read(ref _lastTickFinished)) < stallLimit)
-                {
-                    continue;
-                }
-
-                onStall();
-                return;
-            }
-        }
-
-        /// <summary>
-        /// For the /healthz probe (#257). Unhealthy once no poll tick has finished within <paramref name="limit"/> (default 15 minutes,
-        /// longer than the 10-minute watchdog so the watchdog acts first; this is the backstop if it dies). Healthy before Start.
-        /// </summary>
-        public bool IsPollHealthy(TimeSpan? limit = null)
-        {
-            long last = Interlocked.Read(ref _lastTickFinished);
-            return last == 0 || Stopwatch.GetElapsedTime(last) < (limit ?? HealthStallLimit);
-        }
-
-        // A non-zero exit makes systemd restart the bot (deploy/valorantapp.service: Restart=on-failure).
-        private void ExitForRestart()
-        {
-            if (Debugger.IsAttached)
-            {
-                return; // paused at a breakpoint is not a hang
-            }
-
-            // Bounded: the log drive may be what hung, and that must not block the exit.
-            Thread log = new(() =>
-            {
-                Logger.LogError($"Poll watchdog: no poll tick finished in {DefaultStallLimit.TotalMinutes:0} minutes. Exiting.");
-                Serilog.Log.CloseAndFlush();
-            }) { IsBackground = true };
-            log.Start();
-            log.Join(TimeSpan.FromSeconds(10));
-            Environment.Exit(1);
-        }
+        /// <summary>For the /healthz probe (#257). See <see cref="PollLoop.IsPollHealthy"/>.</summary>
+        public bool IsPollHealthy(TimeSpan? limit = null) => _pollLoop.IsPollHealthy(limit);
 
         /// <summary>Runs one outbox dispatch pass on demand. Used by tests.</summary>
         internal Task<int> RunOutboxDispatchAsync(CancellationToken cancellationToken = default) => _outboxDispatcher.DispatchDueAsync(cancellationToken);
@@ -1345,7 +1257,7 @@ namespace ValorantApp.Valorant
             }
 
             // The watchdog must not exit the process during the wait below.
-            _watchdogStop.Set();
+            _pollLoop.StopWatchdog();
             await _stopping.CancelAsync();
             try
             {
@@ -1368,7 +1280,7 @@ namespace ValorantApp.Valorant
             lock (SendMessageTimerLock)
             {
                 _disposed = true;
-                _watchdogStop.Set();
+                _pollLoop.StopWatchdog();
                 Meter.Dispose();
                 ScheduledMessageTimer = DailyCheckTimer = OutboxDispatcherTimer = null;
             }
