@@ -192,32 +192,37 @@ namespace ValorantApp.Valorant
                 string puuid = entry.Key;
                 BaseValorantUser user = entry.Value;
 
-                IEnumerable<BaseValorantMatch> seasonMatchStats = user.GetBaseValorantMatch(startDateUTC, endDateUTC, true);
-                if (seasonMatchStats.IsNullOrEmpty())
+                IEnumerable<BaseValorantMatch> seasonMatchStats = user.GetBaseValorantMatch(startDateUTC, endDateUTC, false);
+                List<BaseValorantMatch> sortedSeasonMatchStats = seasonMatchStats
+                    .OrderBy(matchStat => matchStat.Matches.Game_Start_Patched_UTC == null)
+                    .ThenBy(matchStat => matchStat.Matches.Game_Start_Patched_UTC)
+                    .ToList();
+                if (sortedSeasonMatchStats.Count == 0)
                 {
                     continue;
                 }
 
-                IEnumerable<BaseValorantMatch> sortedSeasonMatchStats = seasonMatchStats
-                    .OrderBy(matchStat => matchStat.Matches.Game_Start_Patched_UTC == null)
-                    .ThenBy(matchStat => matchStat.Matches.Game_Start_Patched_UTC);
+                List<BaseValorantMatch> competitiveMatches = sortedSeasonMatchStats
+                    .Where(x => ModesExtension.ModeFromString(x.Matches.Mode.Safe()) == Modes.Competitive).ToList();
+                List<BaseValorantMatch> nonDeathmatches = sortedSeasonMatchStats
+                    .Where(x => ModesExtension.ModeFromString(x.Matches.Mode.Safe()) != Modes.Deathmatch).ToList();
 
                 // Field properties
-                int startingTier = sortedSeasonMatchStats.FirstOrDefault(x => (x.MatchStats.Current_Tier ?? 0) != 0)?.MatchStats.Current_Tier ?? 0;
-                int endTier = sortedSeasonMatchStats.LastOrDefault(x => (x.MatchStats.New_Tier ?? 0) != 0)?.MatchStats?.New_Tier ?? 0;
-                int unknownRr = sortedSeasonMatchStats.Count(x => BaseValorantProgram.IsRrPending(x.MatchStats, x.Matches.Mode));
+                int startingTier = competitiveMatches.FirstOrDefault(x => (x.MatchStats.Current_Tier ?? 0) != 0)?.MatchStats.Current_Tier ?? 0;
+                int endTier = competitiveMatches.LastOrDefault(x => (x.MatchStats.New_Tier ?? 0) != 0)?.MatchStats?.New_Tier ?? 0;
+                int unknownRr = competitiveMatches.Count(x => BaseValorantProgram.IsRrPending(x.MatchStats, x.Matches.Mode));
                 if (unknownRr > 0)
                 {
-                    var latestTier = sortedSeasonMatchStats.LastOrDefault(x => (x.MatchStats.New_Tier ?? 0) != 0 || (x.MatchStats.Current_Tier ?? 0) != 0)?.MatchStats;
+                    var latestTier = competitiveMatches.LastOrDefault(x => (x.MatchStats.New_Tier ?? 0) != 0 || (x.MatchStats.Current_Tier ?? 0) != 0)?.MatchStats;
                     endTier = (latestTier?.New_Tier ?? 0) != 0 ? latestTier!.New_Tier!.Value : latestTier?.Current_Tier ?? 0;
                 }
-                int knownRr = sortedSeasonMatchStats.Count(x => ModesExtension.ModeFromString(x.Matches.Mode.Safe()) == Modes.Competitive && !BaseValorantProgram.IsRrPending(x.MatchStats, x.Matches.Mode));
-                int rrChange = sortedSeasonMatchStats.Where(x => !BaseValorantProgram.IsRrPending(x.MatchStats, x.Matches.Mode)).Sum(x => x.MatchStats.Rr_change);
+                int knownRr = competitiveMatches.Count(x => !BaseValorantProgram.IsRrPending(x.MatchStats, x.Matches.Mode));
+                int rrChange = competitiveMatches.Where(x => !BaseValorantProgram.IsRrPending(x.MatchStats, x.Matches.Mode)).Sum(x => x.MatchStats.Rr_change);
                 string rrText = unknownRr > 0 && knownRr == 0 ? "RR unknown" : $"{(rrChange >= 0 ? "+" : string.Empty)}{rrChange} RR" + (unknownRr > 0 ? $" ({unknownRr} unknown)" : string.Empty);
                 int kills = sortedSeasonMatchStats.Sum(x => x.MatchStats.Kills);
                 int deaths = sortedSeasonMatchStats.Sum(x => x.MatchStats.Deaths);
                 int assists = sortedSeasonMatchStats.Sum(x => x.MatchStats.Assists);
-                int aces = sortedSeasonMatchStats.Sum(x => x.MatchStats.Aces);
+                int aces = nonDeathmatches.Sum(x => x.MatchStats.Aces);
                 int numMatches = sortedSeasonMatchStats.Count();
                 int numMinutes = (int)Math.Floor(TimeSpan.FromSeconds(sortedSeasonMatchStats.Sum(x => x.Matches.Game_Length)).TotalMinutes);
                 string mostSelectedAgent = sortedSeasonMatchStats
@@ -225,11 +230,11 @@ namespace ValorantApp.Valorant
                         .OrderByDescending(group => group.Count()) // Order groups by count in descending order
                         .FirstOrDefault()?.Key ?? string.Empty;
                 string kda = $"{kills}/{deaths}/{assists}";
-                double averageHeadshots = sortedSeasonMatchStats.Average(x => x.MatchStats.Headshots);
-                double averageBodyshots = sortedSeasonMatchStats.Average(x => x.MatchStats.Bodyshots);
+                double averageHeadshots = nonDeathmatches.Count > 0 ? nonDeathmatches.Average(x => x.MatchStats.Headshots) : 0;
+                double averageBodyshots = nonDeathmatches.Count > 0 ? nonDeathmatches.Average(x => x.MatchStats.Bodyshots) : 0;
                 double averageLegshots = 100.0 - (averageHeadshots + averageBodyshots);
                 string touchGrass = numMinutes / (endDateUTC - startDateUTC).TotalMinutes * 100 > ValorantConstants.TOUCH_GRASS_THRESHOLD_PERCENT ? $" {MemeEmojisEnum.TouchGrass.Id()}" : string.Empty;
-                string toeShooter = averageLegshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && averageLegshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : string.Empty;
+                string toeShooter = nonDeathmatches.Count > 0 && averageLegshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && averageLegshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : string.Empty;
 
                 Logger.LogInformation($@"{nameof(SetupReport)}: {user.UserInfo.Val_username}#{user.UserInfo.Val_tagname}
                         StartingTier = {startingTier}
@@ -246,11 +251,10 @@ namespace ValorantApp.Valorant
                 EmbedFieldBuilder field = new()
                 {
                     Name = $"{user.UserInfo.Val_username}#{user.UserInfo.Val_tagname}{touchGrass}{toeShooter}" +
-                    $" {((RankEmojis)startingTier).Id()} {MemeEmojisEnum.ArrowRight.Id()} {((RankEmojis)endTier).Id()}" +
-                    $" {rrText}",
+                    (competitiveMatches.Count > 0 ? $" {((RankEmojis)startingTier).Id()} {MemeEmojisEnum.ArrowRight.Id()} {((RankEmojis)endTier).Id()} {rrText}" : string.Empty),
                     Value = $"Matches: {numMatches} | Minutes: {numMinutes} | Aces: {aces}" +
                     $"\nK/D/A: {kda} | Most Played: {AgentsExtension.AgentFromString(mostSelectedAgent).Id()}" +
-                    $"\nHeadshot: {averageHeadshots:0.##}% | Bodyshot: {averageBodyshots:0.##}%"
+                    (nonDeathmatches.Count > 0 ? $"\nHeadshot: {averageHeadshots:0.##}% | Bodyshot: {averageBodyshots:0.##}%" : "\nHeadshot: n/a | Bodyshot: n/a")
                 };
 
                 embedFieldBuildersPuuid.Add(puuid, (rrChange, field));
