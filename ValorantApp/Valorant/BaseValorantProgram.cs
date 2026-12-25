@@ -33,6 +33,7 @@ namespace ValorantApp.Valorant
 
         /// <summary>Current UTC time from the injected clock (the system clock in production).</summary>
         private DateTime NowUtc => _timeProvider.GetUtcNow().UtcDateTime;
+        private DateTime? _silentBefore;
 
         // Scraped at /metrics (#176). No names, PUUIDs or channel IDs in labels.
         internal Meter Meter { get; } = new("ValorantApp");
@@ -425,7 +426,8 @@ namespace ValorantApp.Valorant
             if (gaps.Count > 0)
             {
                 _catchUpDue = true;
-                await BackfillAsync(gaps.Take(UsersPerTick), cancellationToken);
+                try { await BackfillAsync(gaps.Take(UsersPerTick), cancellationToken); }
+                finally { _silentBefore = NowUtc; }
                 return;
             }
             if (_catchUpDue && _outboxEnabled && _usersLoaded)
@@ -474,9 +476,28 @@ namespace ValorantApp.Valorant
             }
 
             HashSet<string> unsaved = [];
+            HashSet<string> silent = [];
             foreach (string matchid in matchIds)
             {
                 List<BaseValorantMatch> sortedByMatch = usersMatchStats.Values.Where(x => x.Matches.Match_Id == matchid).ToList();
+
+                if (_silentBefore is DateTime cutoff && sortedByMatch[0].Matches.Game_Start is long start
+                    && start + sortedByMatch[0].Matches.Game_Length <= new DateTimeOffset(cutoff).ToUnixTimeSeconds())
+                {
+                    silent.Add(matchid);
+                    if (_outboxEnabled)
+                    {
+                        try { OutboxExtension.InsertRecaps([], null, sortedByMatch[0].Matches, sortedByMatch.Select(m => m.MatchStats).ToList()); }
+                        catch (Exception ex)
+                        {
+                            Logger.LogWarning("Silent match storage failed ({ErrorType}).", ex.GetType().Name);
+                            unsaved.Add(matchid);
+                            _tickMatches--;
+                            _tickFailed += sortedByMatch.Count;
+                        }
+                    }
+                    continue;
+                }
 
                 HashSet<ulong> channelsToSend = [];
                 if (ModesExtension.ModeFromString(sortedByMatch[0].Matches.Mode.Safe()) != Modes.TeamDeathmatch)
@@ -531,7 +552,7 @@ namespace ValorantApp.Valorant
             }
 
             // No rank notice or new tier for a match that was not stored: it is processed again on a later tick.
-            found.RemoveAll(m => unsaved.Contains(m.Matches.Match_Id) || late.Contains((m.UserInfo.Val_puuid, m.Matches.Match_Id)));
+            found.RemoveAll(m => unsaved.Contains(m.Matches.Match_Id) || silent.Contains(m.Matches.Match_Id) || late.Contains((m.UserInfo.Val_puuid, m.Matches.Match_Id)));
             await UpdateCurrentTierAllUsers(found);
 
             return;
@@ -556,6 +577,7 @@ namespace ValorantApp.Valorant
                     if (GetValorantUser(user.Val_puuid) == null) continue;
                     var result = await _henrikApi.Match(user.Val_affinity, user.Val_puuid, Modes.Unknown, Maps.Unknown, 10, deadline.Token);
                     reached = true;
+                    if (result.Status != HenrikStatus.Ok) Logger.LogWarning("Backfill match request returned {Status}.", result.Status);
                     var missing = (result.Data ?? []).Where(m => m.Metadata?.MatchId != null
                         && !MatchStatsExtension.MatchIdExistsForUser(m.Metadata.MatchId, user.Val_puuid)).ToList();
                     List<MmrHistoryJson> history = [];
@@ -564,6 +586,7 @@ namespace ValorantApp.Valorant
                         try
                         {
                             var mmr = await _henrikApi.MmrHistory(user.Val_affinity, user.Val_puuid, deadline.Token);
+                            if (mmr.Status != HenrikStatus.Ok) Logger.LogWarning("Backfill MMR request returned {Status}.", mmr.Status);
                             history = mmr.Data ?? [];
                         }
                         catch (Exception ex) when (!deadline.IsCancellationRequested)

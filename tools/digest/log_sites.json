@@ -608,6 +608,17 @@
     "method": "LogMatch"
   },
   {
+    "id": "26054ede",
+    "level": "WRN",
+    "prefix": "Backfill MMR request returned {Status}.",
+    "template": "Backfill MMR request returned {Status}.",
+    "literals": [
+      "Backfill MMR request returned {Status}."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BackfillAsync"
+  },
+  {
     "id": "f7d1b640",
     "level": "WRN",
     "prefix": "Backfill MMR unavailable ({ErrorType}); RR remains unknown.",
@@ -647,6 +658,17 @@
     "template": "Backfill match failed ({ErrorType}).",
     "literals": [
       "Backfill match failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "0f333def",
+    "level": "WRN",
+    "prefix": "Backfill match request returned {Status}.",
+    "template": "Backfill match request returned {Status}.",
+    "literals": [
+      "Backfill match request returned {Status}."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "BackfillAsync"
@@ -980,6 +1002,17 @@
     "template": "Report catch-up failed ({ErrorType}).",
     "literals": [
       "Report catch-up failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendNewMatches"
+  },
+  {
+    "id": "7acd53d7",
+    "level": "WRN",
+    "prefix": "Silent match storage failed ({ErrorType}).",
+    "template": "Silent match storage failed ({ErrorType}).",
+    "literals": [
+      "Silent match storage failed ({ErrorType})."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "SendNewMatches"

@@ -114,6 +114,71 @@ namespace ValorantAppTests
             finally { ValorantUsersExtension.DeleteRow(Player, Discord); }
         }
 
+        [DataTestMethod]
+        [DataRow(false, false, true)]
+        [DataRow(true, false, true)]
+        [DataRow(false, true, true)]
+        [DataRow(false, false, false)]
+        public async Task NormalPollAfterGapOnlyPostsMatchesEndingAfterCutoff(bool rateLimited, bool afterCutoff, bool outboxEnabled)
+        {
+            const string secondPlayer = "backfill-test-second-player";
+            var match = Matches()[0];
+            match.Players!.All_Players![1].Puuid = secondPlayer;
+            if (afterCutoff)
+            {
+                match.Metadata!.Game_Start = (int)Now.ToUnixTimeSeconds();
+                match.Metadata.Game_Start_Patched = Now.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss");
+            }
+            var api = new Mock<IHenrikApi>();
+            api.Setup(x => x.Match(It.IsAny<string>(), Player, Modes.Unknown, Maps.Unknown, 10, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<List<MatchJson>>(HenrikStatus.Ok, afterCutoff ? [] : [match]));
+            api.Setup(x => x.Match(It.IsAny<string>(), secondPlayer, Modes.Unknown, Maps.Unknown, 10, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<List<MatchJson>>(rateLimited ? HenrikStatus.RateLimited : HenrikStatus.Ok, rateLimited ? null : []));
+            api.Setup(x => x.Match(It.IsAny<string>(), Player, Modes.Unknown, Maps.Unknown, 1, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<List<MatchJson>>(HenrikStatus.Ok, [match]));
+            api.Setup(x => x.Match(It.IsAny<string>(), secondPlayer, Modes.Unknown, Maps.Unknown, 1, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<List<MatchJson>>(HenrikStatus.Ok, []));
+            // With the outbox off a ranked match is only stored when its RR is known.
+            api.Setup(x => x.MmrHistory(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<List<MmrHistoryJson>>(HenrikStatus.Ok,
+                    [new MmrHistoryJson { Match_id = match.Metadata!.MatchId, Currenttier = 15, Mmr_change_to_last_game = 20 }]));
+            long? previous = DailyReportStatusExtension.GetLastSuccess();
+            var notifier = new RecordingNotifier();
+            try
+            {
+                OutboxExtension.DeleteAllRows();
+                DailyReportStatusExtension.SetLastSuccess(Now.ToUnixTimeSeconds());
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Example", "TEST", "na", Player, Discord, last_polled_at: Now.UtcDateTime.AddHours(-1)));
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Second", "TEST", "na", secondPlayer, Discord, last_polled_at: Now.UtcDateTime.AddHours(-1)));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(Player, 12346));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(secondPlayer, 12346));
+                using var program = new BaseValorantProgram(notifier, api.Object, NullLogger<BaseValorantProgram>.Instance, new FixedTimeProvider(Now), outboxEnabled);
+                await program.RunPollTickAsync();
+                Assert.IsNull(MatchStatsExtension.GetRow(match.Metadata!.MatchId!, secondPlayer));
+                await program.RunPollTickAsync();
+                api.Verify(x => x.Match(It.IsAny<string>(), Player, Modes.Unknown, Maps.Unknown, 1, It.IsAny<CancellationToken>()), Times.Once);
+                Assert.IsNotNull(MatchStatsExtension.GetRow(match.Metadata.MatchId!, Player));
+                Assert.IsNotNull(MatchStatsExtension.GetRow(match.Metadata.MatchId!, secondPlayer));
+                if (afterCutoff)
+                    Assert.IsTrue(OutboxExtension.GetAllRows().Any(x => x.Kind == Outbox.KindMatchRecap));
+                else
+                {
+                    Assert.AreEqual(0, OutboxExtension.GetAllRows().Count);
+                    Assert.AreEqual(0, notifier.Sent.Count);
+                }
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(match.Metadata!.MatchId!);
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(Player, 12346));
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(secondPlayer, 12346));
+                ValorantUsersExtension.DeleteRow(Player, Discord);
+                ValorantUsersExtension.DeleteRow(secondPlayer, Discord);
+                OutboxExtension.DeleteAllRows();
+                RestoreStatus(previous);
+            }
+        }
+
         private static void Sql(string sql)
         {
             using var connection = new SqliteConnection(DbSettings.Sqlite);
