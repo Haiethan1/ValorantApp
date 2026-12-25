@@ -151,8 +151,9 @@ When the owner names a release scope (an ordered list of issues, normally a rele
     what they compare against) or does either of these to files the list misses:
     - changes what an agent may do, or what CI or the checks verify;
     - weakens tests: changed or removed assertions, snapshots, test helpers or fixtures, and any `*.csproj` or setting
-      change that excludes or skips tests. One exception: adding entries to an exact expected list in a test (such as the slash
-      command names in `SlashCommandHandlerTests`), with nothing removed, reordered away or loosened, is not weakening.
+      change that excludes or skips tests. One exception, to this bullet and the one above: adding the name of a new slash
+      command that the linked issue asks for to the exact expected name list in `SlashCommandHandlerTests`, with the
+      assertion and every existing entry unchanged, is not weakening.
   - Everything else may merge into `develop`, because the owner checks it before it reaches `main`. A change to visible
     Discord behavior, the database schema, data deletion, persisted enums, secrets, startup checks, rate limits or
     deploy files needs a `## Check before release` section in its PR: what changed, how to check it, any deploy step.
