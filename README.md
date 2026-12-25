@@ -1,21 +1,24 @@
 # Valorant Discord Match Tracker ("shamebot")
 
-A Discord bot that tracks Valorant matches for a group of friends, stores their stats, and posts
-match recaps, rank changes, and daily summaries to Discord servers. It's been running 24/7 since 2023,
-on a Raspberry Pi and now in Docker on a home NAS.
+[![CI](https://github.com/Haiethan1/ValorantApp/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/Haiethan1/ValorantApp/actions/workflows/ci.yml)
+
+A Discord bot that tracks Valorant matches for friends, stores their stats, and posts recaps and reports. It has run 24/7 since 2023, first on a Raspberry Pi and now on a home NAS in a k3d cluster (k3s in Docker).
+
+![Illustration of a Discord match recap with made-up data, not a screenshot](docs/images/recap.svg)
+
+*Illustration with made-up data, not a screenshot.*
 
 ## Features
-- `/addme` links your Riot ID; `/addchannel` subscribes a channel to your matches
-- Automatic match polling (HenrikDev API) with recap embeds: K/D/A, headshot %, multikills, RR change,
-  and roast-worthy stats
-- Rank promotion/demotion announcements and daily reports (11:00 UTC)
-- `/help` lists available commands and their descriptions
-- `/mmr` for current rank
-- Multi-server support: any number of Discord servers and channels per player
+
+- Link a Riot ID with `/addme` and manage recap channels with `/addchannel` and `/deletechannel`.
+- Track any number of Discord servers and channels per player, with one combined recap when several tracked players share a match.
+- Poll for matches and post recaps with combat score, K/D/A, headshot percentage, RR, match details, and MVP and "toe shooter" (high legshot percentage) markers.
+- Announce rank promotions and demotions, post daily reports at 11:00 UTC including aces, and provide end-of-act summaries.
+- Look up rank with `/mmr` and list commands with `/help`.
 
 ## Quick start (development)
-Requirements: .NET 10 SDK, a Discord bot token (separate **dev** bot recommended), a
-[HenrikDev API key](https://docs.henrikdev.xyz).
+
+Requirements: .NET 10 SDK, a Discord bot token (separate **dev** bot recommended), and a [HenrikDev API key](https://docs.henrikdev.xyz).
 
 ```bash
 git clone git@github.com:Haiethan1/ValorantApp.git && cd ValorantApp
@@ -25,28 +28,46 @@ dotnet build
 dotnet test
 dotnet run --project ValorantApp
 ```
-`VALORANTAPP_ENV` defaults to `Development` when unset (using `dotnet user-secrets`); `VALORANTAPP_ENV=Production`
-selects prod via `VALORANTAPP_`-prefixed environment variables. With no secrets set, `dotnet run` refuses to start.
-The SQLite database (`myDatabase.db`) is created automatically in the working directory.
+
+`VALORANTAPP_ENV` defaults to `Development`, which uses `dotnet user-secrets`; `VALORANTAPP_ENV=Production` uses `VALORANTAPP_`-prefixed environment variables. Without the required secrets, the bot refuses to start. SQLite creates `myDatabase.db` in the working directory by default.
 
 ## How it works
-```
-Discord ◄──► ValorantApp (.NET 10 in Docker on a NAS) ──► HenrikDev Valorant API
-                 └─► SQLite
-```
-Every 30 s the poller checks 15 tracked players (round-robin) for new matches. That keeps it
-inside HenrikDev's rate limit while leaving headroom for slash commands. With ~30 players, a match
-is usually posted within about 2 minutes of ending.
 
-More detail:
-- [docs/architecture.md](docs/architecture.md): components, runtime loops, commands, API usage
-- [docs/data-model.md](docs/data-model.md): database schema and migrations (`db/`)
-- [docs/hosting.md](docs/hosting.md): dev/prod environments, deploying to the NAS, logs, backups
-- [docs/backlog.md](docs/backlog.md): known issues and tech debt
+```mermaid
+flowchart LR
+    API[HenrikDev API] <--> Poller
+    subgraph NAS["Home NAS: k3d cluster"]
+        subgraph Bot[Bot process]
+            Poller[Bot poller]
+            Dispatcher[Outbox dispatcher]
+        end
+        Poller --> DB[("SQLite: matches and outbox")]
+        Daily[Daily-report CronJob] -->|queues reports| DB
+        DB --> Dispatcher
+        DB --> Backup[Backup CronJob]
+        Backup -->|writes snapshots| Volume[(Backup volume)]
+        DB -->|reads DB and logs| Digest[Digest CronJob]
+    end
+    Discord[Discord] -->|slash commands| Bot
+    Bot -->|replies| Discord
+    Dispatcher --> Discord[Discord]
+    Digest --> GitHub[GitHub issue digest]
+```
+
+The bot exposes Prometheus metrics; the repo includes Grafana dashboards and alert rules. In-cluster monitoring is not installed yet.
+
+## Hard problems
+
+- [Transactional outbox](ValorantApp/Database/Extensions/OutboxExtension.cs): save match data and delivery work together. Delivery is at-least-once, so a retry can post twice.
+- [Fair polling](docs/architecture.md#runtime-loops-valorantbasevalorantprogramcs): every 30 s, check up to 15 players, least recently polled first.
+- [Catch-up after downtime](deploy/k8s/cronjobs/daily-report/README.md): backfill matches before queuing eligible missed reports.
+- [Old-vs-new replay](tools/replay/replay.py): compare behavior with synthetic data and a fake API.
 
 ## Tech stack
-C# / .NET 10 · Discord.Net · Microsoft.Data.Sqlite · Serilog ·
-MSTest + Moq · deployed as a `linux-x64` Docker image to a home NAS.
+
+C# / .NET 10 · Discord.Net · SQLite · Serilog · MSTest + Moq · k3d (k3s in Docker) on a home NAS.
+
+See [architecture](docs/architecture.md), [data model](docs/data-model.md), [hosting](docs/hosting.md), and [backlog](docs/backlog.md) for more detail.
 
 ## Working on this repo with AI
 Agent instructions live in [AGENTS.md](AGENTS.md) (imported by `CLAUDE.md`). Repeatable workflows are
