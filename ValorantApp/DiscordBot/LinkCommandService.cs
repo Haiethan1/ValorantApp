@@ -60,6 +60,11 @@ namespace ValorantApp.DiscordBot
                     _logger.LogWarning($"{nameof(AddUser)} - no Valorant account found, or the lookup failed");
                 }
             }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+            {
+                // The HTTP logger already wrote the details to the API log (#107).
+                _logger.LogWarning($"{nameof(AddUser)} - account lookup failed: {e.GetType().Name}");
+            }
             catch (Exception e)
             {
                 _logger.LogWarning(e, $"{nameof(AddUser)} - Exception: {e.Message}");

@@ -23,8 +23,7 @@ This mirrors Anthropic's loop: deploy, watch production, group failures by finge
 - **No exception objects reach the log.** No `LogError(ex, ...)` exists; errors log `ex.Message` (e.g. BaseValorantProgram.cs:135, :162).
   Two sites interpolate the whole exception into the message (Program.cs:355, BaseValorantProgram.cs:1094). So there are no stack frames to fingerprint.
 - **~60 log call sites**, most with fixed text followed by interpolated values. Some interpolate usernames (BaseValorantProgram.cs:381).
-- **`ApiWarning` writes to `logs.txt` as well as `apilogs.txt`** and logs the request URL, which contains account name/tag and PUUIDs
-  (MinimalHttpLogger.cs:96, HenrikApi.cs:52,66), plus response headers.
+- **`ApiWarning` writes request details to `apilogs.txt`** and a generic pointer to `logs.txt`. Request paths can contain account names, tags and PUUIDs; the HTTP logger does not log response headers.
 - **The tick is not a fixed 30 s.** The timer stops during a tick and restarts afterwards (BaseValorantProgram.cs ~226-240), so the gap is 30 s plus the tick duration.
 - **The DB records no "posts sent" and stores raw API strings** for map/mode/agent, never "Unknown". The daily report only shows up as a log line.
 - Messages can span several lines; crashes and unhandled errors go to stdout (`nohup.out` before the systemd unit, the journal after it), not to `logs.txt`.

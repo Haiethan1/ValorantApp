@@ -30,7 +30,7 @@ namespace ValorantApp.GenericExtensions
 
         public static void ApiWarning<T>(this ILogger<T> logger, string message)
         {
-            logger.LogWarning(message);
+            LogApiFailurePointer(logger);
             using (logger.BeginScope(new Dictionary<string, object>
             {
                 ["ApiLog"] = true,
@@ -42,7 +42,7 @@ namespace ValorantApp.GenericExtensions
 
         public static void ApiError<T>(this ILogger<T> logger, string message)
         {
-            logger.LogError(message);
+            LogApiFailurePointer(logger);
             using (logger.BeginScope(new Dictionary<string, object>
             {
                 ["ApiLog"] = true,
@@ -50,6 +50,11 @@ namespace ValorantApp.GenericExtensions
             {
                 logger.LogError(message);
             }
+        }
+
+        private static void LogApiFailurePointer(ILogger logger)
+        {
+            logger.LogWarning("An API request failed. See the API log (apilogs.txt) for details.");
         }
     }
 }

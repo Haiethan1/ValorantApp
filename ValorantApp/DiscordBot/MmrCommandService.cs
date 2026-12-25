@@ -54,7 +54,16 @@ namespace ValorantApp.DiscordBot
                 return MmrCommandResult.Error("Valorant user must be connected to this channel to use this command.");
             }
 
-            MmrV2Json? mmr = await valorantUser.GetMMR();
+            MmrV2Json? mmr;
+            try
+            {
+                mmr = await valorantUser.GetMMR();
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+            {
+                _logger.LogWarning($"{nameof(GetMmr)} - MMR lookup failed: {e.GetType().Name}");
+                return MmrCommandResult.Error("API failed to respond.");
+            }
             if (mmr == null)
             {
                 return MmrCommandResult.Error("API failed to respond.");
