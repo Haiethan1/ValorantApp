@@ -172,7 +172,7 @@ groups:
         execErrState: Error
         for: 0s
         annotations:
-          summary: 'No daily report finished in the last 26 hours. A report where every channel failed still counts as finished.'
+          summary: 'No daily report finished in the last 26 hours. A run where a channel failed does not record success.'
         labels:
           severity: warning
       - uid: outbox-oldest-pending

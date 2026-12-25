@@ -74,7 +74,7 @@ spec:
           labels:
             severity: warning
           annotations:
-            summary: No daily report finished in the last 26 hours. A report where every channel failed still counts as finished.
+            summary: No daily report finished in the last 26 hours. A run where a channel failed does not record success.
 
         - alert: OutboxOldestPendingOld
           expr: (valorantapp_outbox_pending_oldest_age > bool 600) > 0
