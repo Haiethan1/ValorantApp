@@ -294,7 +294,7 @@ namespace ValorantAppTests
                 Assert.IsTrue(logger.Entries.Any(e => e.Api && e.Message.Contains(detail) && e.Message.Contains(type)));
                 Assert.IsTrue(logger.Entries.Any(e => !e.Api && e.Message.Contains("API log")));
                 Assert.IsTrue(logger.Entries.Any(e => !e.Api && e.Message.Contains(type)));
-                Assert.IsFalse(logger.Entries.Any(e => !e.Api && (e.Message.Contains(detail) || e.Exception != null)), string.Join(" ## ", logger.Entries.Where(e => !e.Api).Select(e => e.Message + " / " + e.Exception?.GetType().Name)));
+                Assert.IsFalse(logger.Entries.Any(e => !e.Api && (e.Message.Contains(detail) || e.Exception != null)));
             }
             finally
             {
