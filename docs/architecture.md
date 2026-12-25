@@ -24,6 +24,9 @@
    commands are bulk-overwritten globally.
 
 ## Runtime loops (`Valorant/BaseValorantProgram.cs`)
+
+Daily and act report scheduling and building live in `Valorant/DailyReports.cs`.
+
 - **Match poll loop.** Starts after 1 min, then waits 30 s after each tick finishes. A per-instance non-overlapping
   tick guard (`_tickGuard`) skips a tick with a warning if one is still running. Each tick enforces a 5-minute
   deadline on HenrikDev calls (linked to the shutdown token); if the deadline trips it logs one error, counts
