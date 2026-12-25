@@ -14,7 +14,7 @@ A Discord bot that tracks Valorant matches for friends, stores their stats, and 
 - Track any number of Discord servers and channels per player, with one combined recap when several tracked players share a match.
 - Poll for matches and post recaps with combat score, K/D/A, headshot percentage, RR, match details, and MVP and "toe shooter" (high legshot percentage) markers.
 - Announce rank promotions and demotions, post daily reports at 11:00 UTC including aces, and provide end-of-act summaries.
-- Look up rank with `/mmr` and list commands with `/help`.
+- Look up rank with `/mmr`, see today's competitive stats with `/today`, and list commands with `/help`.
 
 ## Quick start (development)
 

@@ -314,7 +314,7 @@ namespace ValorantApp.Database.Extensions
             return result.Value ? count : -count;
         }
 
-        private static bool? StreakResult(bool? won, string? team, byte? blue, byte? red, bool? blueWin)
+        internal static bool? StreakResult(bool? won, string? team, byte? blue, byte? red, bool? blueWin)
         {
             if (won.HasValue) return won;
             // Missing team data is stored as 0-0 rounds by MatchesExtension.CreateFromJson.

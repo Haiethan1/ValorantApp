@@ -70,6 +70,20 @@ namespace ValorantApp.DiscordBot
             await RespondSuccessAsync(embed);
         }
 
+        [SlashCommand("today", "Get your competitive stats since 11:00 UTC")]
+        public async Task Today()
+        {
+            await DeferAsync();
+            MmrCommandResult result = _mmrCommands.GetToday(Context.User.Id, Context.User.Username, Context.Channel.Id);
+            if (!result.Success)
+            {
+                await RespondErrorAsync(result.ErrorMessage!);
+                return;
+            }
+            MmrEmbedData data = result.Data!.Value;
+            await RespondSuccessAsync(new EmbedBuilder().WithAuthor(data.AuthorName).WithTitle(data.Title).WithDescription(data.Description));
+        }
+
         [SlashCommand("addme", "Add your Valorant account to the bot")]
         public async Task AddUser()
         {

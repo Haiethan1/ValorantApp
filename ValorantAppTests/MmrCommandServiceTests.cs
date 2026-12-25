@@ -84,7 +84,7 @@ namespace ValorantAppTests
                 => Task.FromException<HttpResponseMessage>(new TaskCanceledException());
         }
 
-        private static (MmrCommandService Service, BaseValorantProgram Program) CreateService(HttpMessageHandler? handler = null, ILogger<MmrCommandService>? logger = null)
+        private static (MmrCommandService Service, BaseValorantProgram Program) CreateService(HttpMessageHandler? handler = null, ILogger<MmrCommandService>? logger = null, TimeProvider? timeProvider = null)
         {
             var httpClient = new HttpClient(handler ?? new StubHttpMessageHandler())
             {
@@ -92,7 +92,7 @@ namespace ValorantAppTests
             };
             var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
-            var program = new BaseValorantProgram(new RecordingNotifier(), henrikApi, NullLogger<BaseValorantProgram>.Instance);
+            var program = new BaseValorantProgram(new RecordingNotifier(), henrikApi, NullLogger<BaseValorantProgram>.Instance, timeProvider);
             var service = new MmrCommandService(program, logger ?? NullLogger<MmrCommandService>.Instance);
             return (service, program);
         }
@@ -116,6 +116,111 @@ namespace ValorantAppTests
         }
 
         #endregion
+
+        private static void SeedTodayMatch(string id, DateTime time, bool? won, string? team = null,
+            byte? blue = null, byte? red = null, bool? blueWin = null, int rr = 18,
+            byte newTier = 19, string mode = "Competitive")
+        {
+            MatchesExtension.InsertRow(new Matches(id, "Bind", mode, mode.ToLowerInvariant(), 1800, 0, time,
+                20, blue ?? 0, red ?? 0, 0, 0, blueWin ?? false, ""));
+            MatchStatsExtension.InsertRow(new MatchStats(id, TestPuuid, "Bind", mode, 20, "Jett", rr,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                1, time, false, 18, team ?? "", newTier, won));
+        }
+
+        [DataTestMethod]
+        [DataRow(10)]
+        [DataRow(12)]
+        public void GetToday_UsesMostRecentBoundary(int hour)
+        {
+            DateTime now = new(2026, 11, 23, hour, 30, 0, DateTimeKind.Utc);
+            DateTime boundary = now.Date.AddHours(11).AddDays(hour < 11 ? -1 : 0);
+            try
+            {
+                SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
+                SeedTodayMatch("today-before", boundary, true);
+                SeedTodayMatch("today-after", boundary.AddSeconds(1), true);
+                SeedTodayMatch("today-future", now.AddSeconds(1), true);
+                SeedTodayMatch("today-other-mode", boundary.AddSeconds(2), true, mode: "Unrated");
+                var (service, _) = CreateService(timeProvider: new FixedTimeProvider(new DateTimeOffset(now)));
+                var result = service.GetToday(TestDiscordId, "FakePlayer", TestChannelId);
+                Assert.IsTrue(result.Success);
+                StringAssert.Contains(result.Data!.Value.Description, "Games played: 1");
+                StringAssert.Contains(result.Data.Value.Description, "Time played: 30 minutes");
+                StringAssert.Contains(result.Data.Value.Description, "+18 RR");
+                StringAssert.Contains(result.Data.Value.Description, "100% (1-0)");
+                StringAssert.Contains(result.Data.Value.Description, "since 11:00 UTC");
+            }
+            finally
+            {
+                foreach (string id in new[] { "today-before", "today-after", "today-future", "today-other-mode" }) DevToolsExtension.DeleteMatchEverywhere(id);
+                CleanupUser(TestPuuid, TestDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public void GetToday_ResultsAndPendingRr()
+        {
+            DateTime now = new(2026, 11, 23, 12, 0, 0, DateTimeKind.Utc);
+            try
+            {
+                SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
+                SeedTodayMatch("today-win", now, true, rr: 18);
+                SeedTodayMatch("today-loss", now, false, rr: 0);
+                SeedTodayMatch("today-unknown", now, null, rr: 99, newTier: 0);
+                var (service, _) = CreateService(timeProvider: new FixedTimeProvider(new DateTimeOffset(now)));
+                var result = service.GetToday(TestDiscordId, "FakePlayer", TestChannelId);
+                StringAssert.Contains(result.Data!.Value.Description, "Games played: 3");
+                StringAssert.Contains(result.Data.Value.Description, "+18 RR (1 unknown)");
+                StringAssert.Contains(result.Data.Value.Description, "50% (1-1)");
+            }
+            finally
+            {
+                foreach (string id in new[] { "today-win", "today-loss", "today-unknown" }) DevToolsExtension.DeleteMatchEverywhere(id);
+                CleanupUser(TestPuuid, TestDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public void GetToday_UndecidedAndLegacyResults()
+        {
+            DateTime now = new(2026, 11, 23, 12, 0, 0, DateTimeKind.Utc);
+            try
+            {
+                SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
+                SeedTodayMatch("today-undecided", now, null, rr: 99, newTier: 0);
+                var (service, _) = CreateService(timeProvider: new FixedTimeProvider(new DateTimeOffset(now)));
+                var result = service.GetToday(TestDiscordId, "FakePlayer", TestChannelId);
+                StringAssert.Contains(result.Data!.Value.Description, "RR unknown");
+                StringAssert.Contains(result.Data.Value.Description, "n/a (0-0)");
+                SeedTodayMatch("today-legacy", now, null, "Blue", 13, 8, true);
+                result = service.GetToday(TestDiscordId, "FakePlayer", TestChannelId);
+                StringAssert.Contains(result.Data!.Value.Description, "100% (1-0)");
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere("today-undecided");
+                DevToolsExtension.DeleteMatchEverywhere("today-legacy");
+                CleanupUser(TestPuuid, TestDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public void GetToday_NoGamesAndUnlinked()
+        {
+            try
+            {
+                SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
+                var (service, _) = CreateService();
+                var result = service.GetToday(TestDiscordId, "FakePlayer", TestChannelId);
+                Assert.IsTrue(result.Success);
+                StringAssert.Contains(result.Data!.Value.Description, "No competitive games");
+                result = service.GetToday(9999999999UL, "UnlinkedUser", TestChannelId);
+                Assert.IsFalse(result.Success);
+                Assert.AreEqual("Could not find Valorant User for Discord User UnlinkedUser", result.ErrorMessage);
+            }
+            finally { CleanupUser(TestPuuid, TestDiscordId); }
+        }
 
         #region Tests
 
