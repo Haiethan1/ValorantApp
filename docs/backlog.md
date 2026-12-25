@@ -1,40 +1,23 @@
 # Backlog: known issues & tech debt
 
-Found during the Nov 2026 repo audit. Feature requests live in GitHub issues (`gh issue list`).
+Feature requests live in GitHub issues (`gh issue list`).
 This file covers code-level debt. When an item gets an issue, link it and remove it here.
 
 ## Next up (planned)
-- [ ] **Validation, remaining pieces.** Done: skill `verify` + `tools/agent/verify.py` (build, tests, test-weakening guard,
-  synthetic replay, verdict block) and a Stop hook running the quick tier. Still open:
-  - Seeding a local dev DB (owner's test user + channel mapping) without touching prod.
-  - A safe way for agents to exercise slash commands end to end (embeds already render to files in test mode via
-    `JsonLinesNotifier`; slash commands don't).
-  - More HenrikDev JSON fixtures in `ValorantAppTests/MockJsonResponse/` for new modes and content.
+
+- [ ] **Validation, remaining pieces:**
+  - Seed a local dev DB with a test user and channel mapping without touching prod.
+  - Exercise slash commands end to end safely; the notifier renders embeds in test mode, but slash commands need a real user.
+  - Add HenrikDev JSON fixtures for new modes and content as needed.
 
 ## Bugs / broken
-- **Quarantined test:** `MatchTest_Premier_Success` (`ValorantAppTests/HenrikApiTests.cs`, marked `[Ignore]`)
-  expects `mode=Premier`, but `HenrikApi.Match` lower-cases the mode (`mode=premier`). The existing tests were
-  written ad hoc and are to be refactored under [plans/e2e-validation.md](plans/e2e-validation.md); decide
-  which side is right then, and remove the `[Ignore]`.
-- **Stale episode/act table** (`Valorant/Helpers/EpisodeActInfos.cs`): last entries `E25A2`/`E25A3`
-  have `Act = 1`, overlapping ranges, and placeholder 2030 end dates. Riot's 2025+ naming (V25 acts)
-  isn't modeled. A TODO in the file suggests fetching from the API instead.
-- **Stale game content:** new agents, maps, and modes since the last update aren't in the enums.
-  Unknown values fall back to `Unknown`. Use the `update-game-content` skill.
 
-## Half-finished features
-- **SQL Server:** turned off (#175) and the code deleted (#195). See [data-model.md](data-model.md).
-- Embed pagination for reports with >20 items (TODO in `BaseValorantProgram.cs`).
+- **Quarantined test:** `MatchTest_Premier_Success` in `ValorantAppTests/HenrikApiTests.cs` expects `mode=Premier`, but `HenrikApi.Match` lower-cases the mode. Resolve the expectation and remove the ignore.
+- **Game content maintenance:** keep the agent, map, mode and act mappings current as new content arrives; unknown values fall back to `Unknown`.
+- Rank tiers 0–2 (unranked) have no name mapping; see the ignored test in `GameContentGuardTests`.
 
 ## Tech debt
-- Secrets cleanup follow-up (#212): see "Next up".
-- Obsolete `MatchStats` columns (map/mode/rounds/length, moved to `Matches` in Mar 2024).
-- SQLite connection string declares `providerName="System.Data.SqlClient"` (cosmetic, unused).
-- CI runs build + tests (no deploy step). No Dockerfile, no automated backups (#194).
-- Test coverage is ~52% lines (see docs/testing.md "Not covered yet"). Slash command handlers are now covered against mocked `IInteractionContext` in `SlashCommandHandlerTests`. (API failures and routing are now covered by `ApiFailureE2ETests` and `RoutingE2ETests`.)
-- **Daily/act report can be silently dropped** (issue #142): `SendReport` (`BaseValorantProgram.cs` ~1077) paginates by 20 fields only. With worst-case animated emojis a page reaches ~6100+ chars, Discord.Net throws (limit 6000), and the `catch` logs it and drops that channel's report. Pinned by `[Ignore]`d test in `EmbedLimitTests`; fix by also splitting on total embed length, then un-ignore.
-- **Stale game content in real 2026 data:** map `Summit` and agent `Hush` resolve to `Unknown`. Pinned by `[Ignore]`d tests in `RecordedFixtureContractTests`; fix with the `update-game-content` skill, then remove the `[Ignore]`s.
-- **HenrikDev error envelope mismatch:** errors now come as `errors: [{code, message, status, details}]` (array, no top-level `status`), while `JsonObjectHenrik` expects a single object. Parsing fails safely (returns null), so the logged error message is lost. See `RecordedFixtureContractTests.AccountNotFound_*`.
-- Rank tiers 0-2 (unranked) have no name mapping (`ToDescriptionString` returns the number). Pinned by an `[Ignore]`d test in `GameContentGuardTests`.
-- Misc TODOs: `ITable.cs:37`, `MatchStatsExtension.cs:257,278,521`, `BaseValorantProgram.cs:291,378,804`,
-  `RankEmojisEnum.cs:68`, `HenrikApiTests.cs:293`.
+
+- Obsolete `MatchStats` columns for map, mode, rounds, length and start time remain in `ValorantApp/Database/Tables/MatchStats.cs`.
+- **Backups (#194):** still open for a tested restore, the off-box rclone copy, and the owner's export of the old SQL Server data; see [the backup README](../deploy/k8s/cronjobs/backup/README.md).
+- Misc TODOs: `ITable.cs`, `MatchStatsExtension.cs`, `BaseValorantProgram.cs`, `RankEmojisEnum.cs`.
