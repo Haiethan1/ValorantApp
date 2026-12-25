@@ -206,6 +206,20 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public void GetToday_WrongChannel_ReturnsError()
+        {
+            try
+            {
+                SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
+                var (service, _) = CreateService();
+                var result = service.GetToday(TestDiscordId, "FakePlayer", 8888888888UL);
+                Assert.IsFalse(result.Success);
+                Assert.AreEqual("Valorant user must be connected to this channel to use this command.", result.ErrorMessage);
+            }
+            finally { CleanupUser(TestPuuid, TestDiscordId); }
+        }
+
+        [TestMethod]
         public void GetToday_NoGamesAndUnlinked()
         {
             try
