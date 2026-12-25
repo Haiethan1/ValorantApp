@@ -36,17 +36,17 @@ dotnet run --project ValorantApp
 ```mermaid
 flowchart LR
     API[HenrikDev API] <--> Poller
-    subgraph NAS[Home NAS: k3d cluster]
+    subgraph NAS["Home NAS: k3d cluster"]
         subgraph Bot[Bot process]
             Poller[Bot poller]
             Dispatcher[Outbox dispatcher]
         end
-        Poller --> DB[(SQLite: matches and outbox)]
+        Poller --> DB[("SQLite: matches and outbox")]
         Daily[Daily-report CronJob] -->|queues reports| DB
         DB --> Dispatcher
         DB --> Backup[Backup CronJob]
         Backup -->|writes snapshots| Volume[(Backup volume)]
-        DB -->|reads bot data| Digest[Digest CronJob]
+        DB -->|reads DB and logs| Digest[Digest CronJob]
     end
     Discord[Discord] -->|slash commands| Bot
     Bot -->|replies| Discord

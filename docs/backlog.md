@@ -19,5 +19,5 @@ This file covers code-level debt. When an item gets an issue, link it and remove
 ## Tech debt
 
 - Obsolete `MatchStats` columns for map, mode, rounds, length and start time remain in `ValorantApp/Database/Tables/MatchStats.cs`.
-- **Backups (#194):** still open for a tested restore, the off-box rclone copy, and the owner's export of the old SQL Server data; see [the backup README](../deploy/k8s/cronjobs/backup/README.md).
-- Misc TODOs: `ITable.cs`, `MatchStatsExtension.cs`, `BaseValorantProgram.cs`, `RankEmojisEnum.cs`.
+- **Backups (#194):** a tested restore and the off-box rclone copy remain open; [the backup README](../deploy/k8s/cronjobs/backup/README.md) covers both procedures. The owner's export of the old SQL Server data is tracked in issue #194.
+- Misc TODOs: `ITable.cs`, `MatchStatsExtension.cs`, `BaseValorantProgram.cs`, `RankEmojisEnum.cs`, `StringExtensions.cs`, `HenrikApiTests.cs`.
