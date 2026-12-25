@@ -241,12 +241,6 @@ namespace ValorantApp
                 LogGatewayIntentWarnings = false
             };
 
-            //DiscordRestConfig discordRestConfig = new DiscordRestConfig()
-            //{
-            //    // Other config options can be presented here.
-            //    GatewayIntents = GatewayIntents.All
-            //};
-
             ServiceCollection services = new ServiceCollection();
             services.AddSingleton(new HenrikRateLimiter(TimeProvider.System, options.TestMode ? int.MaxValue : HenrikRateLimitPerMinute));
             services.AddHttpClient<IHenrikApi, HenrikApi>("HenrikApiClient", client =>
@@ -279,15 +273,11 @@ namespace ValorantApp
             }
             services.AddSingleton<BaseValorantProgram>();
             services.AddSingleton(new DiscordSocketClient(discordSocketConfig));
-            //services.AddSingleton(new DiscordRestClient(discordRestConfig));
             services.AddSingleton(x => new InteractionService(x.GetRequiredService<DiscordSocketClient>()));
-            //services.AddSingleton<InteractionHandler>();
             services.AddSingleton<ValorantApp>();
             services.AddSingleton<LinkCommandService>();
             services.AddSingleton<MmrCommandService>();
             services.AddSingleton<DiscordBotSlashCommands>();
-
-            //services.AddLogging()
 
             return services.BuildServiceProvider();
         }
@@ -373,7 +363,7 @@ namespace ValorantApp
 
         private void TouchCommandCounters()
         {
-            foreach (string command in new[] { "mmr", "addme", "addchannel", "deletechannel", "deleteuser", "heatmap" })
+            foreach (string command in new[] { "mmr", "addme", "addchannel", "deletechannel", "deleteuser" })
             {
                 _commandCount.Add(0, new KeyValuePair<string, object?>("command", command), new KeyValuePair<string, object?>("outcome", "ok"));
                 _commandCount.Add(0, new KeyValuePair<string, object?>("command", command), new KeyValuePair<string, object?>("outcome", "error"));
@@ -467,19 +457,6 @@ namespace ValorantApp
             // Let's do our global command
             List<SlashCommandBuilder> globalCommandList = SlashCommandCatalog.Build(AppConfig.Current.IsProduction);
 
-            //var commands = await _client.GetGlobalApplicationCommandsAsync();
-            //List<SlashCommandBuilder> newGlobalCommands = new();
-            //foreach (SlashCommandBuilder scb in globalCommandList)
-            //{
-            //    _logger.LogInformation($"Checking command {scb.Name}");
-            //    if (commands.Any(cmd => cmd.Name == scb.Name))
-            //    {
-            //        _logger.LogInformation($"Adding command {scb.Name}");
-            //        newGlobalCommands.Add(scb);
-            //    }
-            //}
-
-
             try
             {
                 // With global commands we don't need the guild.
@@ -497,7 +474,6 @@ namespace ValorantApp
                 // You can send this error somewhere or just print it to the console, for this example we're just going to print it.
                 _logger.LogError(exception, $"Registering global commands failed: {json}");
             }
-            //return Task.CompletedTask;
 
             await _program.UpdateDiscordBotConfig();
         }
@@ -561,19 +537,5 @@ namespace ValorantApp
                 }
             }
         }
-
-        //private async Task SelectMenuHandlerAsync(SocketMessageComponent arg)
-        //{
-        //    try
-        //    {
-        //        SocketInteractionContext interactionContext = new SocketInteractionContext(_client, arg);
-        //        await _interactions.inter(interactionContext, _servicesProvider);
-        //    }
-        //    catch (Exception ex)
-        //    {
-        //        await arg.RespondAsync($"Error when executing command {arg.Data}");
-        //        _logger.LogError($"{nameof(HandleInteractionAsync)} exception: {ex}");
-        //    }
-        //}
     }
 }

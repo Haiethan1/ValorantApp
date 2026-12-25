@@ -22,8 +22,6 @@ namespace ValorantApp.Valorant
 {
     public class BaseValorantProgram : IDisposable
     {
-        private static readonly object DbLock = new object();
-
         private readonly IHenrikApi _henrikApi;
         private readonly IDiscordNotifier _notifier;
         private readonly TimeProvider _timeProvider;

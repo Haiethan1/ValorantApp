@@ -12,7 +12,6 @@ on a Raspberry Pi and now in Docker on a home NAS.
 - `/help` lists available commands and their descriptions
 - `/mmr` for current rank
 - Multi-server support: any number of Discord servers and channels per player
-- (WIP) `/heatmap`: per-round kill positions
 
 ## Quick start (development)
 Requirements: .NET 10 SDK, a Discord bot token (separate **dev** bot recommended), a
@@ -47,7 +46,7 @@ More detail:
 
 ## Tech stack
 C# / .NET 10 · Discord.Net · Microsoft.Data.Sqlite · Serilog ·
-OpenTelemetry · MSTest + Moq · deployed as a `linux-x64` Docker image to a home NAS.
+MSTest + Moq · deployed as a `linux-x64` Docker image to a home NAS.
 
 ## Working on this repo with AI
 Agent instructions live in [AGENTS.md](AGENTS.md) (imported by `CLAUDE.md`). Repeatable workflows are
