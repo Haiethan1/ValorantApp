@@ -1025,10 +1025,7 @@ namespace ValorantApp.Valorant
                 _recapDelay.Record(Math.Max(0, delaySeconds));
             }
 
-            bool isSingleUser = baseValorantMatches.Count == 1;
-            Logger.LogInformation(isSingleUser
-                ? $"{nameof(SendScheduledMessage)}: Successfully sending user data for {baseValorantMatches[0].UserInfo.Val_username}#{baseValorantMatches[0].UserInfo.Val_tagname}"
-                : $"{nameof(SendScheduledMessage)}: Successfully sending users data for match id {built.Value.matchId}");
+            Logger.LogInformation($"{nameof(SendScheduledMessage)}: Successfully sending users data for match id {built.Value.matchId}");
         }
 
         private static void SetUpPlayerField(EmbedBuilder embed, MatchStats stats, Matches matches, ValorantUsers userInfo)
