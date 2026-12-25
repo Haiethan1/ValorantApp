@@ -15,18 +15,21 @@ namespace ValorantAppTests
         private const string Player = "last10-player";
         private const ulong DiscordId = 987654321UL;
 
-        private static void AddGame(int number, string player = Player, string mode = "Competitive", bool? won = true, int rr = 10, byte? newTier = 2, string character = "Jett")
+        private static void AddGame(int number, string player = Player, string mode = "Competitive", bool? won = true, int rr = 10, byte? newTier = 2, string character = "Jett", string team = "Blue", int? blueRounds = null, int? redRounds = null, bool? blueWin = null)
         {
             string id = $"last10-{player}-{number}";
             using var connection = new SqliteConnection(DbSettings.Sqlite);
             connection.Open();
-            using var command = new SqliteCommand("INSERT INTO Matches (match_id, game_start) VALUES (@id, @start)", connection);
+            using var command = new SqliteCommand("INSERT INTO Matches (match_id, game_start, blue_team_rounds_won, red_team_rounds_won, blue_team_win) VALUES (@id, @start, @blue, @red, @blueWin)", connection);
             command.Parameters.AddWithValue("@id", id);
             command.Parameters.AddWithValue("@start", number);
+            command.Parameters.AddWithValue("@blue", (object?)blueRounds ?? DBNull.Value);
+            command.Parameters.AddWithValue("@red", (object?)redRounds ?? DBNull.Value);
+            command.Parameters.AddWithValue("@blueWin", (object?)blueWin ?? DBNull.Value);
             command.ExecuteNonQuery();
             var stats = new MatchStats(id, player, "Bind", mode, 20, character, rr, 0, 0, 0, 0,
                 12, 0, 8, 0, 4, 50, 23.5, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                DateTime.UtcNow.AddDays(-number), false, 2, "Blue", newTier, won);
+                DateTime.UtcNow.AddDays(-number), false, 2, team, newTier, won);
             MatchStatsExtension.InsertRow(stats);
         }
 
@@ -66,6 +69,25 @@ namespace ValorantAppTests
             StringAssert.Contains(result.Description, "pending");
             StringAssert.Contains(result.Description, "12/8/4 | HS: 23.50%");
             StringAssert.Contains(result.Description, "Wins-Losses: 1-1 | Total RR: +7");
+        }
+
+        [TestMethod]
+        public void Service_ResolvesLegacyOutcomesForBothTeamsAndDraws()
+        {
+            AddGame(1, won: null, team: "Blue", blueRounds: 13, redRounds: 8, blueWin: true);
+            AddGame(2, won: null, team: "Blue", blueRounds: 8, redRounds: 13, blueWin: false);
+            AddGame(3, won: null, team: "Red", blueRounds: 8, redRounds: 13, blueWin: false);
+            AddGame(4, won: null, team: "Red", blueRounds: 13, redRounds: 8, blueWin: true);
+            AddGame(5, won: null, team: "Blue", blueRounds: 12, redRounds: 12, blueWin: false);
+
+            var result = new Last10CommandService().GetLast10(DiscordId);
+            var lines = result.Description.Split('\n');
+            StringAssert.StartsWith(lines[0], "— |");
+            StringAssert.StartsWith(lines[1], "L |");
+            StringAssert.StartsWith(lines[2], "W |");
+            StringAssert.StartsWith(lines[3], "L |");
+            StringAssert.StartsWith(lines[4], "W |");
+            StringAssert.Contains(result.Description, "Wins-Losses: 2-2");
         }
 
         [TestMethod]
