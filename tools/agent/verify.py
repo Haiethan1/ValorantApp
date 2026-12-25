@@ -179,6 +179,8 @@ def replay_post_changes(out_dir):
             changes.append(f"Changed post {len(changes) + 1}:\n\n"
                            f"  Before:\n\n" + "\n".join("      " + line for line in display(old).splitlines()) +
                            "\n\n  After:\n\n" + "\n".join("      " + line for line in display(new).splitlines()))
+    if len(changes) > 10:
+        changes[10:] = [f"{len(changes) - 10} more changed posts not shown; see diff.txt."]
     return changes
 
 
