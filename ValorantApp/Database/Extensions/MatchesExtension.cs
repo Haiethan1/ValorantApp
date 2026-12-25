@@ -1,4 +1,5 @@
 ﻿using Microsoft.Data.Sqlite;
+using System.Globalization;
 using ValorantApp.Database.Tables;
 using ValorantApp.GenericExtensions;
 using ValorantApp.HenrikJson;
@@ -167,7 +168,7 @@ namespace ValorantApp.Database.Extensions
             MatchPlayerJson[]? blueTeamPlayers = match.Players?.Blue;
             MatchPlayerJson[]? redTeamPlayers = match.Players?.Red;
 
-            DateTime.TryParse(metadata.Game_Start_Patched, out DateTime gameStartPatched);
+            DateTime.TryParse(metadata.Game_Start_Patched, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime gameStartPatched);
 
             byte blueTeamRoundsWon = 0;
             byte redTeamRoundsWon = 0;

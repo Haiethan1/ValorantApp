@@ -119,7 +119,7 @@ namespace ValorantAppTests
         {
             var runTime = new DateTimeOffset(2026, 11, 23, 11, 0, 0, TimeSpan.Zero);
             long initialLastSuccess = runTime.AddHours(-1).ToUnixTimeSeconds();
-            var clock = new FixedTimeProvider(runTime);
+            var clock = new FixedTimeProvider(runTime.AddMilliseconds(-100));
             var (match, stats, matchId) = CreateTestMatch(new DateTime(2026, 11, 23, 5, 0, 0, DateTimeKind.Utc), "daily-loop-no-report");
             BaseValorantProgram? program = null;
 
@@ -136,6 +136,7 @@ namespace ValorantAppTests
                 Assert.AreEqual(initialLastSuccess, ReadLastSuccess(program));
 
                 program.Start(pollInitialDelay: TimeSpan.FromHours(1));
+                clock.Set(runTime);
 
                 var deadline = DateTime.UtcNow.AddSeconds(5);
                 while (notifier.Statuses.Count < 1 && DateTime.UtcNow < deadline)

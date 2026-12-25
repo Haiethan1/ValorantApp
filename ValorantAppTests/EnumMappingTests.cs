@@ -87,7 +87,7 @@ namespace ValorantAppTests
 
         [DataTestMethod]
         [DataRow(Modes.Competitive, "Competitive")]
-        [DataRow(Modes.SwiftPlay, "SwiftPlay")]
+        [DataRow(Modes.SwiftPlay, "Swiftplay")]
         [DataRow(Modes.GauntletGlitched, "Gauntlet: Glitched")]
         [DataRow(Modes.Unknown, "")]
         public void StringFromMode_ReturnsExpected(Modes mode, string expected)

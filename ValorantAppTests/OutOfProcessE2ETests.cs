@@ -367,7 +367,7 @@ namespace ValorantAppTests
             var embed = embeds[0];
             Assert.AreEqual(TestChannelId, embed["channelId"]!.Value<ulong>());
             Assert.AreEqual($"<@{EthanDiscordId}>", embed["text"]!.Value<string>());
-            Assert.AreEqual("SwiftPlay - Ascent", embed["title"]!.Value<string>());
+            Assert.AreEqual("Swiftplay - Ascent", embed["title"]!.Value<string>());
             Assert.AreEqual($"https://tracker.gg/valorant/match/{matchId}", embed["url"]!.Value<string>());
 
             var fields = (JArray)embed["fields"]!;

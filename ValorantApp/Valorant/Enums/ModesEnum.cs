@@ -34,7 +34,7 @@ namespace ValorantApp.Valorant.Enums
         [Description("Spikerush")]
         Spikerush,
 
-        [Description("SwiftPlay")]
+        [Description("Swiftplay")]
         SwiftPlay,
 
         [Description("Premier")]
@@ -110,7 +110,7 @@ namespace ValorantApp.Valorant.Enums
                 case Modes.Spikerush:
                     return "Spikerush";
                 case Modes.SwiftPlay:
-                    return "SwiftPlay";
+                    return "Swiftplay";
                 case Modes.Premier:
                     return "Premier";
                 case Modes.GauntletGlitched:
