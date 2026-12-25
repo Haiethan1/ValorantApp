@@ -18,6 +18,11 @@ namespace ValorantApp.DiscordBot
                     .AddOption("username", ApplicationCommandOptionType.User, "The username of the user to get MMR for", isRequired: false)
                     .WithContextTypes(InteractionContextType.Guild),
                 new SlashCommandBuilder()
+                    .WithName("headshot")
+                    .WithDescription("Get your competitive headshot percentage")
+                    .AddOption("days", ApplicationCommandOptionType.Integer, "How many days back (default 30)", isRequired: false)
+                    .WithContextTypes(InteractionContextType.Guild),
+                new SlashCommandBuilder()
                     .WithName("addme")
                     .WithDescription("Add your Valorant account to the bot")
                     .AddOption("username", ApplicationCommandOptionType.String, "Your Valorant Riot ID", isRequired: true)

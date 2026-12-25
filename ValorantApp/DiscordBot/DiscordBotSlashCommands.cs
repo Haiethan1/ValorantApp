@@ -70,6 +70,14 @@ namespace ValorantApp.DiscordBot
             await RespondSuccessAsync(embed);
         }
 
+        [SlashCommand("headshot", "Get your competitive headshot percentage")]
+        public async Task SlashHeadshot(int days = 30)
+        {
+            await DeferAsync();
+            DateTime nowUtc = (_servicesProvider.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+            await RespondAsync(HeadshotCommand.Get(Context.User.Id, days, nowUtc));
+        }
+
         [SlashCommand("addme", "Add your Valorant account to the bot")]
         public async Task AddUser()
         {

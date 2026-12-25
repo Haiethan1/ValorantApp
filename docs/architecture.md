@@ -76,6 +76,7 @@ Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`.
 |---|---|
 | `/help` | List available commands and their descriptions |
 | `/mmr` | Current rank/MMR for a tracked player |
+| `/headshot [days]` | Caller’s competitive headshot percentage overall and per agent (default 30 days) |
 | `/addme` | Link a Riot ID to the caller's Discord account and start tracking |
 | `/addchannel` | Subscribe the current channel to a player's updates |
 | `/deletechannel` | Unsubscribe a channel (or delete the account) |
