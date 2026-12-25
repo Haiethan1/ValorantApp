@@ -34,10 +34,9 @@ namespace ValorantApp.DiscordBot
             try
             {
                 var channel = await _client.GetChannelAsync(channelId) as IGuildChannel;
-                var guild = channel == null ? null : _client.GetGuild(channel.GuildId);
-                if (guild == null || !((IGuild)guild).Available) return false;
+                var guild = channel == null ? null : await _client.Rest.GetGuildAsync(channel.GuildId);
                 return await HasLeftGuildAsync(guild, userId,
-                    async (guildId, id) => await _client.Rest.GetGuildUserAsync(guildId, id), _logger);
+                    async (_, id) => await guild!.GetUserAsync(id), _logger);
             }
             catch (Exception ex)
             {

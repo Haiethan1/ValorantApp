@@ -851,65 +851,6 @@
     "method": "QueueRecaps"
   },
   {
-    "id": "a0a91c6d",
-    "level": "ERR",
-    "prefix": "Daily report job: users could not be loaded from the database; refusing to record success.",
-    "template": "Daily report job: users could not be loaded from the database; refusing to record success.",
-    "literals": [
-      "Daily report job: users could not be loaded from the database; refusing to record success."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "RunDailyReportJobAsync"
-  },
-  {
-    "id": "c828dc3a",
-    "level": "INF",
-    "prefix": "Daily report job deferred until polling backfill completes.",
-    "template": "Daily report job deferred until polling backfill completes.",
-    "literals": [
-      "Daily report job deferred until polling backfill completes."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "RunDailyReportJobAsync"
-  },
-  {
-    "id": "a44c298a",
-    "level": "INF",
-    "prefix": "Daily report job: ",
-    "template": "Daily report job: {*} row(s) queued, {*} already queued, {*} channel(s) failed.",
-    "literals": [
-      "Daily report job: ",
-      " row(s) queued, ",
-      " already queued, ",
-      " channel(s) failed."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "RunDailyReportJobAsync"
-  },
-  {
-    "id": "80c2a00d",
-    "level": "WRN",
-    "prefix": "Daily report job: refusing to run before 11:00 UTC (now ",
-    "template": "Daily report job: refusing to run before 11:00 UTC (now {*}).",
-    "literals": [
-      "Daily report job: refusing to run before 11:00 UTC (now ",
-      ")."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "RunDailyReportJobAsync"
-  },
-  {
-    "id": "e1352cc7",
-    "level": "WRN",
-    "prefix": "Daily report job: the outbox is disabled, so no report is posted. Nothing to do.",
-    "template": "Daily report job: the outbox is disabled, so no report is posted. Nothing to do.",
-    "literals": [
-      "Daily report job: the outbox is disabled, so no report is posted. Nothing to do."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "RunDailyReportJobAsync"
-  },
-  {
     "id": "7d390a59",
     "level": "ERR",
     "prefix": "Error: ",
@@ -931,54 +872,6 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "RunDailyStatusTimer"
-  },
-  {
-    "id": "70810af9",
-    "level": "INF",
-    "prefix": "Starting ",
-    "template": "Starting {*}: {*} - {*} UTC",
-    "literals": [
-      "Starting ",
-      ": ",
-      " - ",
-      " UTC"
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendDailyReport"
-  },
-  {
-    "id": "783a1711",
-    "level": "INF",
-    "prefix": "Starting ",
-    "template": "Starting {*}: {*}",
-    "literals": [
-      "Starting ",
-      ": "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendEpisodeActInfoReport"
-  },
-  {
-    "id": "4c74b45a",
-    "level": "INF",
-    "prefix": "",
-    "template": "{*}: {*}#{*}\n                        StartingTier = {*}\n                        EndTier = {*}\n                        RR = {*}\n                        NumMatches = {*}\n                        NumMinutes = {*}\n                        Aces = {*}\n                        KDA = {*}\n                        MostSelectedAgent = {*}\n                        AverageHeadshots = {*}\n                        AverageBodyshots = {*}",
-    "literals": [
-      ": ",
-      "#",
-      "\n                        StartingTier = ",
-      "\n                        EndTier = ",
-      "\n                        RR = ",
-      "\n                        NumMatches = ",
-      "\n                        NumMinutes = ",
-      "\n                        Aces = ",
-      "\n                        KDA = ",
-      "\n                        MostSelectedAgent = ",
-      "\n                        AverageHeadshots = ",
-      "\n                        AverageBodyshots = "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendEpisodeActInfoReport"
   },
   {
     "id": "c6fc23a0",
@@ -1082,18 +975,6 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "SendOutboxTimer"
-  },
-  {
-    "id": "c2bb9570",
-    "level": "ERR",
-    "prefix": "Daily report error for channel ",
-    "template": "Daily report error for channel {*}: {*}",
-    "literals": [
-      "Daily report error for channel ",
-      ": "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendReport"
   },
   {
     "id": "ffc09d85",
@@ -1377,5 +1258,124 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantUser.cs",
     "method": "UpdateUser"
+  },
+  {
+    "id": "1cf9b5ac",
+    "level": "ERR",
+    "prefix": "Daily report job: users could not be loaded from the database; refusing to record success.",
+    "template": "Daily report job: users could not be loaded from the database; refusing to record success.",
+    "literals": [
+      "Daily report job: users could not be loaded from the database; refusing to record success."
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
+    "id": "f3246413",
+    "level": "INF",
+    "prefix": "Daily report job deferred until polling backfill completes.",
+    "template": "Daily report job deferred until polling backfill completes.",
+    "literals": [
+      "Daily report job deferred until polling backfill completes."
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
+    "id": "f6b676b7",
+    "level": "INF",
+    "prefix": "Daily report job: ",
+    "template": "Daily report job: {*} row(s) queued, {*} already queued, {*} channel(s) failed.",
+    "literals": [
+      "Daily report job: ",
+      " row(s) queued, ",
+      " already queued, ",
+      " channel(s) failed."
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
+    "id": "3ed49f4f",
+    "level": "WRN",
+    "prefix": "Daily report job: refusing to run before 11:00 UTC (now ",
+    "template": "Daily report job: refusing to run before 11:00 UTC (now {*}).",
+    "literals": [
+      "Daily report job: refusing to run before 11:00 UTC (now ",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
+    "id": "009368f9",
+    "level": "WRN",
+    "prefix": "Daily report job: the outbox is disabled, so no report is posted. Nothing to do.",
+    "template": "Daily report job: the outbox is disabled, so no report is posted. Nothing to do.",
+    "literals": [
+      "Daily report job: the outbox is disabled, so no report is posted. Nothing to do."
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
+    "id": "d3c6b42e",
+    "level": "INF",
+    "prefix": "Starting ",
+    "template": "Starting {*}: {*} - {*} UTC",
+    "literals": [
+      "Starting ",
+      ": ",
+      " - ",
+      " UTC"
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "SendDailyReport"
+  },
+  {
+    "id": "d84cb830",
+    "level": "INF",
+    "prefix": "Starting ",
+    "template": "Starting {*}: {*}",
+    "literals": [
+      "Starting ",
+      ": "
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "SendEpisodeActInfoReport"
+  },
+  {
+    "id": "5326ed8c",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: {*}#{*}\n                        StartingTier = {*}\n                        EndTier = {*}\n                        RR = {*}\n                        NumMatches = {*}\n                        NumMinutes = {*}\n                        Aces = {*}\n                        KDA = {*}\n                        MostSelectedAgent = {*}\n                        AverageHeadshots = {*}\n                        AverageBodyshots = {*}",
+    "literals": [
+      ": ",
+      "#",
+      "\n                        StartingTier = ",
+      "\n                        EndTier = ",
+      "\n                        RR = ",
+      "\n                        NumMatches = ",
+      "\n                        NumMinutes = ",
+      "\n                        Aces = ",
+      "\n                        KDA = ",
+      "\n                        MostSelectedAgent = ",
+      "\n                        AverageHeadshots = ",
+      "\n                        AverageBodyshots = "
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "SendEpisodeActInfoReport"
+  },
+  {
+    "id": "2e55cce9",
+    "level": "ERR",
+    "prefix": "Daily report error for channel ",
+    "template": "Daily report error for channel {*}: {*}",
+    "literals": [
+      "Daily report error for channel ",
+      ": "
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "SendReport"
   }
 ]
