@@ -1672,8 +1672,11 @@ namespace ValorantApp.Valorant
                 int startingTier = sortedSeasonMatchStats.FirstOrDefault(x => (x.MatchStats.Current_Tier ?? 0) != 0)?.MatchStats.Current_Tier ?? 0;
                 int endTier = sortedSeasonMatchStats.LastOrDefault(x => (x.MatchStats.New_Tier ?? 0) != 0)?.MatchStats?.New_Tier ?? 0;
                 int unknownRr = sortedSeasonMatchStats.Count(x => IsRrPending(x.MatchStats, x.Matches.Mode));
-                if (unknownRr > 0 && endTier == 0)
-                    endTier = sortedSeasonMatchStats.LastOrDefault(x => (x.MatchStats.Current_Tier ?? 0) != 0)?.MatchStats.Current_Tier ?? 0;
+                if (unknownRr > 0)
+                {
+                    var latestTier = sortedSeasonMatchStats.LastOrDefault(x => (x.MatchStats.New_Tier ?? 0) != 0 || (x.MatchStats.Current_Tier ?? 0) != 0)?.MatchStats;
+                    endTier = (latestTier?.New_Tier ?? 0) != 0 ? latestTier!.New_Tier!.Value : latestTier?.Current_Tier ?? 0;
+                }
                 int knownRr = sortedSeasonMatchStats.Count(x => ModesExtension.ModeFromString(x.Matches.Mode.Safe()) == Modes.Competitive && !IsRrPending(x.MatchStats, x.Matches.Mode));
                 int rrChange = sortedSeasonMatchStats.Where(x => !IsRrPending(x.MatchStats, x.Matches.Mode)).Sum(x => x.MatchStats.Rr_change);
                 string rrText = unknownRr > 0 && knownRr == 0 ? "RR unknown" : $"{(rrChange >= 0 ? "+" : string.Empty)}{rrChange} RR" + (unknownRr > 0 ? $" ({unknownRr} unknown)" : string.Empty);

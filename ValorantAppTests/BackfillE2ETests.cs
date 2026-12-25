@@ -213,6 +213,7 @@ namespace ValorantAppTests
                 SeedMatch(matches[0], Now.AddHours(-7), new MmrHistoryJson { Currenttier = 15, Mmr_change_to_last_game = 23 });
                 SeedMatch(matches[1], Now.AddHours(-6));
                 Sql("UPDATE MatchStats SET rr_change = 99 WHERE match_id = 'backfill-test-1'");
+                Sql("UPDATE MatchStats SET current_tier = 18 WHERE match_id = 'backfill-test-1'");
                 DailyReportStatusExtension.SetLastSuccess(Now.AddDays(-1).ToUnixTimeSeconds());
                 using (var first = new BaseValorantProgram(new RecordingNotifier(), Mock.Of<IHenrikApi>(), NullLogger<BaseValorantProgram>.Instance, new FixedTimeProvider(Now), true))
                 {
@@ -220,6 +221,7 @@ namespace ValorantAppTests
                     await first.RunPollTickAsync();
                     var report = OutboxExtension.GetAllRows().Single();
                     StringAssert.Contains(report.Payload_json, "+23 RR (1 unknown)");
+                    StringAssert.Contains(report.Payload_json, $"{MemeEmojisEnum.ArrowRight.Id()} {((RankEmojis)18).Id()}");
                     await first.RunPollTickAsync();
                     Assert.AreEqual(1, OutboxExtension.GetAllRows().Count);
                 }
