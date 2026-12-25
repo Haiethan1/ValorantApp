@@ -59,8 +59,9 @@ namespace ValorantApp.DiscordBot
             {
                 result = await valorantUser.GetMMR();
             }
-            catch (HttpRequestException)
+            catch (HttpRequestException e)
             {
+                _logger.LogWarning($"{nameof(GetMmr)} - MMR lookup failed: {e.GetType().Name}. See the API log (apilogs.txt) for details.");
                 return MmrCommandResult.Error("API connection failed. Please try again.");
             }
             if (result.Status != HenrikStatus.Ok || result.Data == null)

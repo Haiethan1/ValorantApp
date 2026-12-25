@@ -67,6 +67,12 @@ namespace ValorantApp.DiscordBot
                 }
                 valorantUser = lookup.Data!;
             }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+            {
+                // The HTTP logger already wrote the details to the API log (#107).
+                _logger.LogWarning($"{nameof(AddUser)} - account lookup failed: {e.GetType().Name}. See the API log (apilogs.txt) for details.");
+                return CommandResult.Error("API or connection failed. Please try again.");
+            }
             catch (Exception e)
             {
                 _logger.LogWarning(e, $"{nameof(AddUser)} - Exception: {e.Message}");

@@ -87,8 +87,10 @@ namespace ValorantApp
                 var parsed = ParseAndLogJson<JsonObjectHenrik<T>>(stream, endpoint, caller);
                 return parsed != null && parsed.Data is T data ? new(HenrikStatus.Ok, data) : new(HenrikStatus.ServerError, default);
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
+                Logger.ApiOnlyWarning($"{caller} timed out: {ex} - {endpoint}");
+                Logger.LogWarning($"API request failed ({ex.GetType().Name}). See the API log (apilogs.txt) for details.");
                 return new(HenrikStatus.Timeout, default);
             }
         }
@@ -132,7 +134,7 @@ namespace ValorantApp
 
             if (jsonObject == null)
             {
-                Logger.LogError($"JSON parse failed in {caller}: {errormsg} - {endpoint}");
+                Logger.ApiError($"JSON parse failed in {caller}: {errormsg} - {endpoint}");
             }
 
             return jsonObject;

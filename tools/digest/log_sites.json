@@ -48,6 +48,30 @@
     "method": "AddUser"
   },
   {
+    "id": "d37d0b52",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*} - account lookup failed: {*}. See the API log (apilogs.txt) for details.",
+    "literals": [
+      " - account lookup failed: ",
+      ". See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/DiscordBot/LinkCommandService.cs",
+    "method": "AddUser"
+  },
+  {
+    "id": "7c6aeedc",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*} - MMR lookup failed: {*}. See the API log (apilogs.txt) for details.",
+    "literals": [
+      " - MMR lookup failed: ",
+      ". See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/DiscordBot/MmrCommandService.cs",
+    "method": "GetMmr"
+  },
+  {
     "id": "b2c1c10f",
     "level": "ERR",
     "prefix": "Outbox row ",
@@ -203,6 +227,17 @@
     "method": "CheckChannelAndSendMessageAsync"
   },
   {
+    "id": "22b707bd",
+    "level": "WRN",
+    "prefix": "An API request failed. See the API log (apilogs.txt) for details.",
+    "template": "An API request failed. See the API log (apilogs.txt) for details.",
+    "literals": [
+      "An API request failed. See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/GenericExtensions/LoggerExtensions.cs",
+    "method": "LogApiFailurePointer"
+  },
+  {
     "id": "044e69c4",
     "level": "ERR",
     "prefix": "",
@@ -247,6 +282,30 @@
     ],
     "file": "ValorantApp/GenericUtils/MinimalHttpLogger.cs",
     "method": "SendAsync"
+  },
+  {
+    "id": "353f5d7d",
+    "level": "WRN",
+    "prefix": "API request failed (",
+    "template": "API request failed ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "API request failed (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/HenrikApi.cs",
+    "method": "GetAndParseAsync"
+  },
+  {
+    "id": "76ad7151",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*} timed out: {*} - {*}",
+    "literals": [
+      " timed out: ",
+      " - "
+    ],
+    "file": "ValorantApp/HenrikApi.cs",
+    "method": "GetAndParseAsync"
   },
   {
     "id": "8852859e",
@@ -594,6 +653,18 @@
     "method": "ExitForRestart"
   },
   {
+    "id": "a22fbfa0",
+    "level": "ERR",
+    "prefix": "Failed to get the last match (",
+    "template": "Failed to get the last match ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "Failed to get the last match (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "GetLastMatchOrNull"
+  },
+  {
     "id": "3451c962",
     "level": "ERR",
     "prefix": "Failed to get the last match for PUUID: ",
@@ -613,6 +684,17 @@
     "literals": [
       "Failed to get the last match for PUUID: ",
       ". "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "GetLastMatchOrNull"
+  },
+  {
+    "id": "3c824e43",
+    "level": "WRN",
+    "prefix": "Failed to get the last match: ",
+    "template": "Failed to get the last match: {*}",
+    "literals": [
+      "Failed to get the last match: "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "GetLastMatchOrNull"
@@ -998,6 +1080,54 @@
     "template": "No matches returned. PUUID: {*}",
     "literals": [
       "No matches returned. PUUID: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "23359443",
+    "level": "ERR",
+    "prefix": "API request failed in ",
+    "template": "API request failed in {*} ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "API request failed in ",
+      " (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "ce7a722a",
+    "level": "ERR",
+    "prefix": "API request failed when updating user (",
+    "template": "API request failed when updating user ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "API request failed when updating user (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "fe3e37c3",
+    "level": "ERR",
+    "prefix": "Error in ",
+    "template": "Error in {*}: {*}",
+    "literals": [
+      "Error in ",
+      ": "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "3d15979b",
+    "level": "ERR",
+    "prefix": "Error updating user: ",
+    "template": "Error updating user: {*}",
+    "literals": [
+      "Error updating user: "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateMatchQueueUsers"
