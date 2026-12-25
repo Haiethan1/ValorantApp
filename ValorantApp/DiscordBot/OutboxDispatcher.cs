@@ -144,7 +144,8 @@ namespace ValorantApp.DiscordBot
 
             try
             {
-                ulong? messageId = await _notifier.SendEmbedAsync(row.Target_channel_id, payload.Text, payload.ToEmbedBuilder());
+                ulong messageId = await _notifier.SendEmbedAsync(row.Target_channel_id, payload.Text, payload.ToEmbedBuilder())
+                    ?? throw new InvalidOperationException("Discord message was not sent.");
                 DateTimeOffset sentAt = _timeProvider.GetUtcNow();
                 OutboxExtension.MarkSent(row.Id, row.Attempts, sentAt.UtcDateTime, messageId);
                 RecordOutcome("sent");

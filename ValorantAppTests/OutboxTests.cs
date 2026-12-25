@@ -3,6 +3,8 @@ using Discord.Net;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
+using Discord.WebSocket;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
@@ -14,6 +16,7 @@ using System.Threading.Tasks;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
 using ValorantApp.DiscordBot;
+using ValorantApp.GenericExtensions;
 
 namespace ValorantAppTests
 {
@@ -481,7 +484,7 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public async Task DispatchDueAsync_StoresMessageIdOnSendAndNullWhenNotifierReturnsNull()
+        public async Task DispatchDueAsync_StoresMessageIdAndRetriesWhenNotifierReturnsNull()
         {
             var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
             DateTime now = clock.GetUtcNow().UtcDateTime;
@@ -489,8 +492,20 @@ namespace ValorantAppTests
             Assert.IsTrue(OutboxExtension.InsertRow(MakeRow("msg:with-id", 111UL, now)));
             Assert.IsTrue(OutboxExtension.InsertRow(MakeRow("msg:null-id", 222UL, now)));
 
-            var notifier = new ScriptedNotifier(_ => Task.CompletedTask, channelId => channelId == 111UL ? 9876543210123456789UL : null);
-            var dispatcher = new OutboxDispatcher(notifier, NullLogger.Instance, clock);
+            bool retrySucceeds = false;
+            var notifier = new ScriptedNotifier(_ => Task.CompletedTask, channelId => channelId == 111UL ? 9876543210123456789UL : retrySucceeds ? 123UL : null);
+            using Meter meter = new("TestNullMessageIdMeter");
+            Counter<long> counter = meter.CreateCounter<long>("outbox.sends");
+            var outcomes = new List<string>();
+            using var listener = new MeterListener();
+            listener.InstrumentPublished = (i, l) => { if (i.Meter == meter) l.EnableMeasurementEvents(i); };
+            listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+            {
+                foreach (var t in tags)
+                    if (t.Key == "outcome") outcomes.Add((string)t.Value!);
+            });
+            listener.Start();
+            var dispatcher = new OutboxDispatcher(notifier, NullLogger.Instance, clock, counter);
 
             Assert.AreEqual(2, await dispatcher.DispatchDueAsync());
 
@@ -498,8 +513,42 @@ namespace ValorantAppTests
             Outbox nullId = OutboxExtension.GetByDedupeKey("msg:null-id")!;
             Assert.AreEqual(Outbox.StatusSent, withId.Status);
             Assert.AreEqual(9876543210123456789UL, withId.Message_id);
-            Assert.AreEqual(Outbox.StatusSent, nullId.Status);
+            Assert.AreEqual(Outbox.StatusPending, nullId.Status);
+            Assert.AreEqual(1, nullId.Attempts);
+            Assert.IsFalse(string.IsNullOrEmpty(nullId.Last_error));
+            Assert.IsNull(nullId.Sent_at);
             Assert.IsNull(nullId.Message_id);
+            CollectionAssert.AreEquivalent(new[] { "sent", "retry" }, outcomes);
+
+            retrySucceeds = true;
+            clock.Advance(DateTime.Parse(nullId.Next_attempt_at).ToUniversalTime() - clock.GetUtcNow().UtcDateTime);
+            Assert.AreEqual(1, await dispatcher.DispatchDueAsync());
+            Outbox retried = OutboxExtension.GetByDedupeKey("msg:null-id")!;
+            Assert.AreEqual(Outbox.StatusSent, retried.Status);
+            Assert.AreEqual(123UL, retried.Message_id);
+            Assert.IsNotNull(retried.Sent_at);
+        }
+
+        [TestMethod]
+        public async Task SendToResolvedChannelAsync_SendsToNonSocketMessageChannel()
+        {
+            var sent = new Mock<IUserMessage>();
+            sent.SetupGet(m => m.Id).Returns(123UL);
+            var channel = new Mock<IMessageChannel>();
+            channel.Setup(c => c.SendMessageAsync("hello", false, It.Is<Embed>(e => e.Title == "Test"),
+                null, null, null, null, null, null, MessageFlags.None, null)).ReturnsAsync(sent.Object);
+            Assert.IsFalse(channel.Object is ISocketMessageChannel);
+
+            ulong? id = await DiscordExtensions.SendToResolvedChannelAsync(channel.Object, "hello", new EmbedBuilder().WithTitle("Test"));
+
+            Assert.AreEqual(123UL, id);
+            channel.VerifyAll();
+        }
+
+        [TestMethod]
+        public async Task SendToResolvedChannelAsync_NullChannelReturnsNull()
+        {
+            Assert.IsNull(await DiscordExtensions.SendToResolvedChannelAsync(null, "hello", new EmbedBuilder().WithTitle("Test")));
         }
 
         [TestMethod]

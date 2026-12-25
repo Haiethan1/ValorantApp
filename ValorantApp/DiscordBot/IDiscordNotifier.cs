@@ -11,7 +11,7 @@ namespace ValorantApp.DiscordBot
         /// <summary>Number of guilds (servers) the bot is in.</summary>
         int GuildCount { get; }
 
-        /// <summary>Posts an embed (and optional text) to a channel. Returns the sent message ID, or null if the channel isn't found.</summary>
+        /// <summary>Posts an embed (and optional text) to a channel. Returns the sent message ID, or null if not sent; the outbox retries it.</summary>
         Task<ulong?> SendEmbedAsync(ulong channelId, string? text, EmbedBuilder embed);
 
         /// <summary>Edits only the embed of an existing message. Returns false if the channel or message no longer exists.</summary>
