@@ -60,7 +60,7 @@
   double-run. The bot only updates its activity status (matches found and server count; no longer shows 'Events Processed').
   Daily reports and act summaries on an act's last day are queued by the k3d `daily-report` CronJob
   (#274, `ValorantApp.dll daily-report`), which writes `daily_report` outbox rows when the outbox is enabled; with the
-  outbox disabled no automatic daily report is sent. After startup or a polling gap, the bot backfills up to ten matches per player silently, then catches up missed daily reports within 3 days and act reports within 7 days. The CronJob defers while a polling gap remains.
+  outbox disabled no automatic daily report is sent. After startup or a polling gap, the bot backfills up to ten matches per player silently, then catches up missed daily reports within 3 days and act reports within 7 days. The CronJob defers while a polling gap remains and catches up eligible reports before today's report. Without the CronJob (Docker Compose), reports go out only as catch-up after a restart or polling gap, not daily.
   Heatmap event capture and the 90-day purge were removed with the SQL Server code (#195).
   The last completed report timestamp is persisted in `daily_report_status` by the CronJob and bot so it survives restarts
   and stays visible to the bot's metric; `/devdailyreport` does not count, and a fresh install shows the first start time (#319).

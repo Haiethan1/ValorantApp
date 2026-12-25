@@ -80,6 +80,7 @@ namespace ValorantAppTests
                 var reports = OutboxExtension.GetAllRows();
                 Assert.AreEqual(1, reports.Count);
                 StringAssert.Contains(reports[0].Payload_json, "RR unknown");
+                StringAssert.Contains(reports[0].Payload_json, $"{MemeEmojisEnum.ArrowRight.Id()} {((RankEmojis)15).Id()}");
                 StringAssert.Contains(reports[0].Payload_json, "Matches: 10");
                 await program.RunPollTickAsync();
                 Assert.AreEqual(1, OutboxExtension.GetAllRows().Count);
@@ -133,6 +134,38 @@ namespace ValorantAppTests
             match.Metadata.Game_Start_Patched = time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss");
             MatchesExtension.InsertRow(MatchesExtension.CreateFromJson(match)!);
             MatchStatsExtension.InsertRow(MatchStatsExtension.CreateFromJson(match, mmr, Player)!);
+        }
+
+        [TestMethod]
+        public async Task JobCatchesUpBeforeBotPollWithoutDuplicateReports()
+        {
+            var matches = Matches();
+            long? previous = DailyReportStatusExtension.GetLastSuccess();
+            try
+            {
+                OutboxExtension.DeleteAllRows();
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Example", "TEST", "na", Player, Discord, last_polled_at: Now.UtcDateTime.AddMinutes(-1)));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(Player, 12346));
+                SeedMatch(matches[0], Now.AddDays(-1).AddHours(-7));
+                SeedMatch(matches[1], Now.AddHours(-7));
+                DailyReportStatusExtension.SetLastSuccess(Now.AddDays(-2).ToUnixTimeSeconds());
+                using var program = new BaseValorantProgram(new RecordingNotifier(), Mock.Of<IHenrikApi>(), NullLogger<BaseValorantProgram>.Instance, new FixedTimeProvider(Now), true);
+                Assert.AreEqual(0, await program.RunDailyReportJobAsync());
+                program.Start(pollInitialDelay: TimeSpan.FromHours(1));
+                await program.RunPollTickAsync();
+                var reports = OutboxExtension.GetAllRows();
+                Assert.AreEqual(2, reports.Count);
+                Assert.AreEqual(1, reports.Count(x => x.Dedupe_key.Contains("2026-11-22:daily")));
+                Assert.AreEqual(1, reports.Count(x => x.Dedupe_key.Contains("2026-11-23:daily")));
+            }
+            finally
+            {
+                foreach (var match in matches.Take(2)) DevToolsExtension.DeleteMatchEverywhere(match.Metadata!.MatchId!);
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(Player, 12346));
+                ValorantUsersExtension.DeleteRow(Player, Discord);
+                OutboxExtension.DeleteAllRows();
+                RestoreStatus(previous);
+            }
         }
 
         [DataTestMethod]
