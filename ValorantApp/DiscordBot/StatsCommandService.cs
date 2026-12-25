@@ -16,6 +16,40 @@ namespace ValorantApp.DiscordBot
 
     public class StatsCommandService(BaseValorantProgram program, TimeProvider clock)
     {
+        public StatsCommandResult GetStack(IReadOnlyList<(ulong Id, string Name)> players, ulong channelId)
+        {
+            if (players.Select(p => p.Id).Distinct().Count() != players.Count)
+                return StatsCommandResult.Error("The same Discord user cannot be given twice.");
+
+            List<BaseValorantUser> users = [];
+            foreach (var player in players)
+            {
+                ValorantUsers? row = ValorantUsersExtension.GetRowDiscordId(player.Id);
+                BaseValorantUser? user = row == null ? null : program.GetValorantUser(row.Val_puuid);
+                if (user == null)
+                    return StatsCommandResult.Error($"Could not find Valorant User for Discord User {player.Name}");
+                if (!user.IsInChannel(channelId))
+                    return StatsCommandResult.Error($"Valorant user {player.Name} must be connected to this channel to use this command.");
+                users.Add(user);
+            }
+
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            var games = users.SelectMany(user => user.GetBaseValorantMatch(now.AddMonths(-2), now, true))
+                .Where(match => !string.IsNullOrEmpty(match.MatchStats.Team))
+                .GroupBy(match => (match.MatchStats.Match_id, Team: match.MatchStats.Team!.ToUpperInvariant()))
+                .Where(group => group.Select(match => match.MatchStats.Val_puuid).Distinct().Count() == 5)
+                .ToList();
+            if (games.Count == 0)
+                return StatsCommandResult.Error("No shared competitive games for these five players in the last two months.");
+
+            int wins = games.Count(group => group.Select(match => MatchStatsExtension.StreakResult(
+                match.MatchStats.Won, match.MatchStats.Team, match.Matches.Blue_Team_Rounds_Won,
+                match.Matches.Red_Team_Rounds_Won, match.Matches.Blue_Team_Win)).FirstOrDefault(result => result.HasValue) == true);
+            string names = string.Join(", ", users.Select(user => $"{user.UserInfo.Val_username}#{user.UserInfo.Val_tagname}"));
+            string rate = (100.0 * wins / games.Count).ToString("0.00", CultureInfo.InvariantCulture);
+            return StatsCommandResult.Ok(new StatsEmbedData("Five-stack competitive win rate", $"{names}\nGames: {games.Count} | Wins: {wins} | Win rate: {rate}%"));
+        }
+
         public StatsCommandResult GetStats(ulong discordUserId, string discordUsername, ulong channelId, string? act = null)
         {
             ValorantUsers? row = ValorantUsersExtension.GetRowDiscordId(discordUserId);
