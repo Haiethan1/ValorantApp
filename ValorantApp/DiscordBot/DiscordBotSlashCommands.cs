@@ -30,6 +30,15 @@ namespace ValorantApp.DiscordBot
 
         #region Slash Commands
 
+        [SlashCommand("help", "List the bot's commands")]
+        public async Task Help()
+        {
+            // Owner-only and admin-only commands are registered but not advertised.
+            var commands = SlashCommandCatalog.Build(AppConfig.Current.IsProduction)
+                .Where(command => command.Name is not ("heatmap" or "deleteuser"));
+            await RespondSuccessAsync(string.Join("\n", commands.Select(command => $"/{command.Name} — {command.Description}")));
+        }
+
         [SlashCommand("mmr", "Get user's Valorant MMR")]
         public async Task SlashGetMMROfDiscordUser()
         {
@@ -108,7 +117,7 @@ namespace ValorantApp.DiscordBot
         }
 
         /// <summary>
-        /// DEV ONLY. Registered in Program.ReadyAsync only outside Production (dev bot), and guarded again here.
+        /// DEV ONLY. Registered in SlashCommandCatalog only outside Production (dev bot), and guarded again here.
         /// Forgets your latest stored match (SQLite) so the poller re-fetches and re-posts it.
         /// </summary>
         [SlashCommand("devdeletematch", "DEV ONLY: forget your latest stored match so it is re-posted on the next poll")]

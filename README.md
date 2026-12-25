@@ -9,6 +9,7 @@ on a Raspberry Pi and now in Docker on a home NAS.
 - Automatic match polling (HenrikDev API) with recap embeds: K/D/A, headshot %, multikills, RR change,
   and roast-worthy stats
 - Rank promotion/demotion announcements and daily reports (11:00 UTC)
+- `/help` lists available commands and their descriptions
 - `/mmr` for current rank
 - Multi-server support: any number of Discord servers and channels per player
 - (WIP) `/heatmap`: per-round kill positions

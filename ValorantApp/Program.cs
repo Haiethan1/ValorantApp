@@ -451,55 +451,7 @@ namespace ValorantApp
             _logger.LogInformation($"{_client.CurrentUser.Username} is connected!");
 
             // Let's do our global command
-            List<SlashCommandBuilder> globalCommandList = new()
-            {
-                new SlashCommandBuilder()
-                    .WithName("mmr")
-                    .WithDescription("Get user's Valorant MMR")
-                    .AddOption("username", ApplicationCommandOptionType.User, "The username of the user to get MMR for", isRequired: false)
-                    .WithContextTypes(InteractionContextType.Guild),
-                new SlashCommandBuilder()
-                    .WithName("addme")
-                    .WithDescription("Add your Valorant account to the bot")
-                    .AddOption("username", ApplicationCommandOptionType.String, "Your Valorant Riot ID", isRequired: true)
-                    .AddOption("tagname", ApplicationCommandOptionType.String, "Your Valorant Riot tag", isRequired: true)
-                    .WithContextTypes(InteractionContextType.Guild),
-                new SlashCommandBuilder()
-                    .WithName("addchannel")
-                    .WithDescription("Add this channel to shamebot's send messages for you")
-                    .WithContextTypes(InteractionContextType.Guild),
-                new SlashCommandBuilder()
-                    .WithName("deletechannel")
-                    .WithDescription("Delete this channel for your account in shamebot, and your account if channels is empty.")
-                    .WithContextTypes(InteractionContextType.Guild),
-                new SlashCommandBuilder()
-                    .WithName("deleteuser")
-                    .WithDescription("Delete a discord user from shamebot (Admins only)")
-                    .AddOption("username", ApplicationCommandOptionType.User, "The username of the user to delete", isRequired: true)
-                    .WithDefaultMemberPermissions(GuildPermission.KickMembers)
-                    .WithContextTypes(InteractionContextType.Guild),
-                new SlashCommandBuilder()
-                    .WithName("heatmap")
-                    .WithDescription("Generate a heatmap of the selected game")
-                    .WithContextTypes(InteractionContextType.Guild),
-
-            };
-
-            // Dev-only commands: only registered outside Production (dev bot token). Because registration is a
-            // bulk overwrite, a prod start removes them from the prod bot.
-            if (!AppConfig.Current.IsProduction)
-            {
-                globalCommandList.Add(new SlashCommandBuilder()
-                    .WithName("devdeletematch")
-                    .WithDescription("DEV ONLY: forget your latest stored match so it is re-posted on the next poll")
-                    .WithContextTypes(InteractionContextType.Guild));
-                globalCommandList.Add(new SlashCommandBuilder()
-                    .WithName("devdailyreport")
-                    .WithDescription("DEV ONLY: run the daily report now")
-                    .AddOption("days", ApplicationCommandOptionType.Integer, "How many days back (default 1)", isRequired: false)
-                    .AddOption("act", ApplicationCommandOptionType.Boolean, "Run the act-end report for the current act (ignores days)", isRequired: false)
-                    .WithContextTypes(InteractionContextType.Guild));
-            }
+            List<SlashCommandBuilder> globalCommandList = SlashCommandCatalog.Build(AppConfig.Current.IsProduction);
 
             //var commands = await _client.GetGlobalApplicationCommandsAsync();
             //List<SlashCommandBuilder> newGlobalCommands = new();
