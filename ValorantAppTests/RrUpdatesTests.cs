@@ -146,6 +146,25 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public async Task ResolvedRrPreservesStreakLine()
+        {
+            try
+            {
+                SeedMatch();
+                var embed = new EmbedBuilder().WithTitle("Recap").AddField("Player", "🔥 Win streak: 3\nHeadshot: 10%, RR: ⏳ pending");
+                OutboxExtension.InsertRows([Row(Outbox.KindMatchRecap, RecapKey, OutboxEmbedPayload.FromEmbedBuilder(null, embed).ToJson(), Outbox.StatusSent, 123)]);
+                var users = new ConcurrentDictionary<string, BaseValorantUser>();
+                users[Player] = SeedUser(new MmrHandler());
+                var notifier = new RecordingNotifier();
+                var updates = new RrUpdates(notifier, NullLogger<BaseValorantProgram>.Instance, new FixedTimeProvider(Now), () => users,
+                    (m, s, u, a, b) => Task.CompletedTask);
+                Assert.IsTrue(await updates.ProcessRrUpdateAsync(Row(Outbox.KindRrUpdate, "rr", ""), Payload(), CancellationToken.None));
+                Assert.AreEqual("🔥 Win streak: 3\nHeadshot: 10%, RR: 18", notifier.Edits[0].Embed.Fields[0].Value);
+            }
+            finally { Clean(); }
+        }
+
+        [TestMethod]
         public async Task UntrackedPlayerBecomesUnavailableAfter32Minutes()
         {
             try
