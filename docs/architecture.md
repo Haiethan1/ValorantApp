@@ -25,8 +25,9 @@
 
 ## Runtime loops (`Valorant/BaseValorantProgram.cs`)
 
+The poll loop, its deadlines, health tracking and watchdog live in `Valorant/PollLoop.cs`; `BaseValorantProgram` supplies the tick body.
 Daily and act report scheduling and building live in `Valorant/DailyReports.cs`.
-Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`.
+Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`. Competitive recaps show each tracked player’s current win or loss streak when it reaches three; draws end the streak and other modes are ignored.
 
 - **Match poll loop.** Starts after 1 min, then waits 30 s after each tick finishes. A per-instance non-overlapping
   tick guard (`_tickGuard`) skips a tick with a warning if one is still running. Each tick enforces a 5-minute
@@ -51,7 +52,7 @@ Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`.
   timeout for at-least-once delivery; `rr_update` rows are claimed after other kinds and have a 40-attempt limit),
   sends via `IDiscordNotifier` (saving `message_id`), and retries transient failures with
   exponential backoff (marking `dead` after 8 attempts or on non-retryable Discord errors). For `rr_update` rows,
-  `BaseValorantProgram.ProcessRrUpdateAsync` re-fetches MMR (with a 15 s budget), saves `rr_change`/`new_tier`,
+  `RrUpdates.ProcessRrUpdateAsync` re-fetches MMR (with a 15 s budget), saves `rr_change`/`new_tier`,
   queues any missed `rank_change` notice without mutating shared user state, and updates recap payloads (and edits
   sent embeds via `EditEmbedAsync` once, showing `⏳ pending` then `unavailable` at 32 min, or the RR number when it
   arrives); retries back off to 32 min, then hourly up to 24 h. It also prunes
@@ -75,6 +76,7 @@ Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`.
 | Command | Purpose |
 |---|---|
 | `/help` | List available commands and their descriptions |
+| `/stats [act]` | Your competitive averages and map records for an act (current act by default) |
 | `/mmr` | Current rank/MMR for a tracked player |
 | `/addme` | Link a Riot ID to the caller's Discord account and start tracking |
 | `/addchannel` | Subscribe the current channel to a player's updates |

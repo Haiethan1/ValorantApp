@@ -221,7 +221,7 @@ namespace ValorantAppTests
             var linkService = new LinkCommandService(program, henrikApi, serviceProvider, NullLogger<LinkCommandService>.Instance);
             var mmrService = new MmrCommandService(program, NullLogger<MmrCommandService>.Instance);
             var socketClient = new DiscordSocketClient();
-            var module = new DiscordBotSlashCommands(socketClient, serviceProvider, NullLogger<global::ValorantApp.ValorantApp>.Instance, linkService, mmrService);
+            var module = new DiscordBotSlashCommands(socketClient, serviceProvider, NullLogger<global::ValorantApp.ValorantApp>.Instance, linkService, mmrService, new StatsCommandService(program, timeProvider ?? TimeProvider.System));
 
             var harness = new InteractionHarness
             {
@@ -330,6 +330,31 @@ namespace ValorantAppTests
         }
 
         #endregion
+
+        [TestMethod]
+        public async Task Stats_UsesActOptionAndFollowsUp()
+        {
+            const string matchId = "stats-handler-match";
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                var (match, stats, _) = CreateTestMatch(CallerPuuid, new DateTime(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc), matchId);
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+                var h = CreateHarness(options: [MockOption(" e26a6 ")]);
+                await h.Module.Stats();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual("Competitive stats — E26A6", h.LastEmbed.Title);
+                StringAssert.Contains(h.LastEmbed.Description, "Games: 1");
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanupUser(CallerPuuid, CallerDiscordId);
+            }
+        }
 
         #region /mmr
 
@@ -817,13 +842,14 @@ namespace ValorantAppTests
             services.AddSingleton<ILogger<BaseValorantProgram>>(NullLogger<BaseValorantProgram>.Instance);
             services.AddSingleton(new LinkCommandService(program, henrikApi, services.BuildServiceProvider(), NullLogger<LinkCommandService>.Instance));
             services.AddSingleton(new MmrCommandService(program, NullLogger<MmrCommandService>.Instance));
+            services.AddSingleton(new StatsCommandService(program, TimeProvider.System));
             var serviceProvider = services.BuildServiceProvider();
 
             var moduleInfo = await interactionService.AddModuleAsync<DiscordBotSlashCommands>(serviceProvider);
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "help", "mmr" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "help", "mmr", "stats" },
                 slashNames);
 
             CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());

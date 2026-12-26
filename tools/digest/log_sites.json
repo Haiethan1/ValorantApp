@@ -696,18 +696,6 @@
     "method": "BaseValorantProgram"
   },
   {
-    "id": "bb07c538",
-    "level": "ERR",
-    "prefix": "Poll watchdog: no poll tick finished in ",
-    "template": "Poll watchdog: no poll tick finished in {*} minutes. Exiting.",
-    "literals": [
-      "Poll watchdog: no poll tick finished in ",
-      " minutes. Exiting."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "ExitForRestart"
-  },
-  {
     "id": "a22fbfa0",
     "level": "ERR",
     "prefix": "Failed to get the last match (",
@@ -764,32 +752,6 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "GetValorantUser"
-  },
-  {
-    "id": "f52b551e",
-    "level": "INF",
-    "prefix": "rr_update MMR fetch failed for match ",
-    "template": "rr_update MMR fetch failed for match {*} ({*}).",
-    "literals": [
-      "rr_update MMR fetch failed for match ",
-      " (",
-      ")."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "ProcessRrUpdateAsync"
-  },
-  {
-    "id": "d1db938a",
-    "level": "INF",
-    "prefix": "rr_update embed edit deferred for outbox row ",
-    "template": "rr_update embed edit deferred for outbox row {*} ({*}).",
-    "literals": [
-      "rr_update embed edit deferred for outbox row ",
-      " (",
-      ")."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "ProcessRrUpdateAsync"
   },
   {
     "id": "950a8a7e",
@@ -900,6 +862,17 @@
     "method": "SendNewMatches"
   },
   {
+    "id": "a3cce6df",
+    "level": "WRN",
+    "prefix": "Streak lookup failed ({ErrorType}).",
+    "template": "Streak lookup failed ({ErrorType}).",
+    "literals": [
+      "Streak lookup failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendNewMatches"
+  },
+  {
     "id": "b28e4117",
     "level": "WRN",
     "prefix": "",
@@ -948,18 +921,6 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "SendScheduledMessage"
-  },
-  {
-    "id": "e2c50d7a",
-    "level": "ERR",
-    "prefix": "Error: ",
-    "template": "Error: {*} - {*}",
-    "literals": [
-      "Error: ",
-      " - "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendScheduledMessageTimer"
   },
   {
     "id": "5a844abb",
@@ -1326,6 +1287,30 @@
     "method": "SendReport"
   },
   {
+    "id": "1b1650e0",
+    "level": "ERR",
+    "prefix": "Poll watchdog: no poll tick finished in ",
+    "template": "Poll watchdog: no poll tick finished in {*} minutes. Exiting.",
+    "literals": [
+      "Poll watchdog: no poll tick finished in ",
+      " minutes. Exiting."
+    ],
+    "file": "ValorantApp/Valorant/PollLoop.cs",
+    "method": "ExitForRestart"
+  },
+  {
+    "id": "6c362cac",
+    "level": "ERR",
+    "prefix": "Error: ",
+    "template": "Error: {*} - {*}",
+    "literals": [
+      "Error: ",
+      " - "
+    ],
+    "file": "ValorantApp/Valorant/PollLoop.cs",
+    "method": "SendScheduledMessageTimer"
+  },
+  {
     "id": "316ccf5a",
     "level": "WRN",
     "prefix": "SendScheduledMessage: Match list is null or empty, stopping send.",
@@ -1355,5 +1340,31 @@
     ],
     "file": "ValorantApp/Valorant/RecapEmbeds.cs",
     "method": "SetUpMatchInfo"
+  },
+  {
+    "id": "5fe2191c",
+    "level": "INF",
+    "prefix": "rr_update MMR fetch failed for match ",
+    "template": "rr_update MMR fetch failed for match {*} ({*}).",
+    "literals": [
+      "rr_update MMR fetch failed for match ",
+      " (",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/RrUpdates.cs",
+    "method": "ProcessRrUpdateAsync"
+  },
+  {
+    "id": "af9719f7",
+    "level": "INF",
+    "prefix": "rr_update embed edit deferred for outbox row ",
+    "template": "rr_update embed edit deferred for outbox row {*} ({*}).",
+    "literals": [
+      "rr_update embed edit deferred for outbox row ",
+      " (",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/RrUpdates.cs",
+    "method": "ProcessRrUpdateAsync"
   }
 ]
