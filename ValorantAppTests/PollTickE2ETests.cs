@@ -497,6 +497,77 @@ namespace ValorantAppTests
             }
         }
 
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task PollTick_TwoCompetitiveMatchesForPlayer_StreakIncludesEarlierMatch(bool outboxEnabled)
+        {
+            const string friendPuuid = "aaaaaaaa-0000-4000-8000-000000000550";
+            const ulong friendDiscordId = 444555666UL;
+            const string historyId = "bbbbbbbb-0000-4000-8000-000000000651";
+            const string olderId = "bbbbbbbb-0000-4000-8000-000000000652";
+            const string newerId = "bbbbbbbb-0000-4000-8000-000000000653";
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            string path = File.Exists(Path.Combine("../../../MockJsonResponse", "Matches_11_4_2023.json"))
+                ? Path.Combine("../../../MockJsonResponse", "Matches_11_4_2023.json")
+                : Path.Combine(AppContext.BaseDirectory, "../../../MockJsonResponse", "Matches_11_4_2023.json");
+            string Fixture(string id, DateTime time, bool includeFriend)
+            {
+                var root = JObject.Parse(File.ReadAllText(path));
+                var match = root["data"]![0]!;
+                match["metadata"]!["matchid"] = id;
+                match["metadata"]!["game_start"] = new DateTimeOffset(time).ToUnixTimeSeconds();
+                match["metadata"]!["game_start_patched"] = time.ToString("dddd, MMMM d, yyyy h:mm tt", CultureInfo.InvariantCulture);
+                foreach (var player in match["players"]!["all_players"]!)
+                {
+                    player["currenttier"] = 0;
+                    if (!includeFriend && player["puuid"]!.ToString() == friendPuuid)
+                        player["puuid"] = "cccccccc-0000-4000-8000-000000000650";
+                }
+                return root.ToString(Newtonsoft.Json.Formatting.None);
+            }
+
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            string olderJson = Fixture(olderId, now.AddHours(-2), true);
+            string newerJson = Fixture(newerId, now.AddHours(-1), false);
+            long historyStart = clock.GetUtcNow().AddHours(-3).ToUnixTimeSeconds();
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                SeedUser(friendPuuid, "Player02", "TAG02", "na", friendDiscordId, TestChannelId);
+                MatchesExtension.InsertRow(new Matches(historyId, "Lotus", "Competitive", "", 1000, historyStart, DateTime.UnixEpoch, 21, 13, 8, 0, 0, true, ""));
+                MatchStatsExtension.InsertRow(new MatchStats(historyId, EthanPuuid, "Lotus", "Competitive", 21, "Skye", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1000, DateTime.UnixEpoch, false, 1, "Blue", 0, true));
+                var (program, notifier, handler) = CreateProgram(olderJson, clock, outboxEnabled: outboxEnabled);
+                using (program)
+                {
+                    handler.MatchesByPuuid[EthanPuuid] = newerJson;
+                    await program.RunPollTickAsync();
+                    Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains(EthanPuuid) && u.Contains("v3/by-puuid/matches")));
+                    Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains(friendPuuid) && u.Contains("v3/by-puuid/matches")));
+                    Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(olderId, EthanPuuid));
+                    Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(newerId, EthanPuuid));
+                    Assert.AreEqual(outboxEnabled ? 2 : 0, OutboxExtension.GetAllRows().Count(r => r.Kind == Outbox.KindMatchRecap));
+                    if (outboxEnabled) await program.RunOutboxDispatchAsync();
+                    Assert.AreEqual(2, notifier.Sent.Count);
+                    var older = notifier.Sent.Single(m => m.Embed.Url.EndsWith(olderId));
+                    var newer = notifier.Sent.Single(m => m.Embed.Url.EndsWith(newerId));
+                    string olderPlayer = older.Embed.Fields.Single(f => f.Name.Contains("Player01")).Value;
+                    string newerPlayer = newer.Embed.Fields.Single(f => f.Name.Contains("Player01")).Value;
+                    Assert.IsFalse(olderPlayer.Contains("streak:"));
+                    StringAssert.Contains(newerPlayer, "Win streak: 3");
+                }
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(historyId);
+                DevToolsExtension.DeleteMatchEverywhere(olderId);
+                DevToolsExtension.DeleteMatchEverywhere(newerId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+                CleanUser(friendPuuid, friendDiscordId, TestChannelId);
+            }
+        }
+
         [TestMethod]
         public async Task PollTick_RecordsLastMatchDbSizeAndRecapDelayMetrics()
         {
