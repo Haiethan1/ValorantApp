@@ -77,6 +77,7 @@ Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`. Co
 |---|---|
 | `/help` | List available commands and their descriptions |
 | `/stats [act]` | Your competitive averages and map records for an act (current act by default) |
+| `/stack player1 player2 player3 player4 player5` | Competitive win rate together over the last two months |
 | `/mmr` | Current rank/MMR for a tracked player |
 | `/addme` | Link a Riot ID to the caller's Discord account and start tracking |
 | `/addchannel` | Subscribe the current channel to a player's updates |
