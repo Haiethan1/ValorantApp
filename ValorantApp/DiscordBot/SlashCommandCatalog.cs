@@ -23,6 +23,15 @@ namespace ValorantApp.DiscordBot
                     .AddOption("act", ApplicationCommandOptionType.String, "Act, for example E26A6 (default: current act)", isRequired: false)
                     .WithContextTypes(InteractionContextType.Guild),
                 new SlashCommandBuilder()
+                    .WithName("stack")
+                    .WithDescription("Competitive win rate of a five-stack over the last two months")
+                    .AddOption("player1", ApplicationCommandOptionType.User, "Player 1", isRequired: true)
+                    .AddOption("player2", ApplicationCommandOptionType.User, "Player 2", isRequired: true)
+                    .AddOption("player3", ApplicationCommandOptionType.User, "Player 3", isRequired: true)
+                    .AddOption("player4", ApplicationCommandOptionType.User, "Player 4", isRequired: true)
+                    .AddOption("player5", ApplicationCommandOptionType.User, "Player 5", isRequired: true)
+                    .WithContextTypes(InteractionContextType.Guild),
+                new SlashCommandBuilder()
                     .WithName("addme")
                     .WithDescription("Add your Valorant account to the bot")
                     .AddOption("username", ApplicationCommandOptionType.String, "Your Valorant Riot ID", isRequired: true)
