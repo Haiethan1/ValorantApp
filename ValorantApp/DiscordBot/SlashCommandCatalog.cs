@@ -23,6 +23,11 @@ namespace ValorantApp.DiscordBot
                     .AddOption("act", ApplicationCommandOptionType.String, "Act, for example E26A6 (default: current act)", isRequired: false)
                     .WithContextTypes(InteractionContextType.Guild),
                 new SlashCommandBuilder()
+                    .WithName("headshot")
+                    .WithDescription("Get your competitive headshot percentage")
+                    .AddOption("days", ApplicationCommandOptionType.Integer, "How many days back (default 30)", isRequired: false)
+                    .WithContextTypes(InteractionContextType.Guild),
+                new SlashCommandBuilder()
                     .WithName("stack")
                     .WithDescription("Competitive win rate of a five-stack over the last two months")
                     .AddOption("player1", ApplicationCommandOptionType.User, "Player 1", isRequired: true)
