@@ -175,7 +175,7 @@ heuristic, so it can't see a weakened fixture or a widened tolerance in a helper
 - **Fixtures are old.** The poller drops matches older than 3 days, so rewrite a fixture's start time before serving
   it (or fix the clock). Prefer the non-competitive Swiftplay fixture (`Matches_10_31_2023.json`) for poll-tick tests:
   competitive matches also need an mmr-history response (see `CompetitiveE2ETests`). The
-  daily report only counts **competitive** matches, so its tests use the competitive fixture seeded straight into SQLite.
+  daily report counts all game modes; its tests seed match fixtures straight into SQLite.
 - **Time:** inject a `FixedTimeProvider` instead of relying on the real date.
 - **E2E recipe** (copy `PollTickE2ETests`): seed via DAOs, build the program with `RecordingNotifier` and a
   `new HenrikApi(httpClient, logger)` whose `HttpClient` sits over a stub handler (route by path; unknown endpoints return
