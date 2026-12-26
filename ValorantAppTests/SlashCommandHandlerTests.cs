@@ -332,6 +332,27 @@ namespace ValorantAppTests
         #endregion
 
         [TestMethod]
+        public async Task Stack_PassesAllFiveOptionsToService()
+        {
+            string[] puuids = Enumerable.Range(0, 5).Select(i => $"stack-handler-{i}").ToArray();
+            ulong[] ids = Enumerable.Range(0, 5).Select(i => CallerDiscordId + (ulong)i + 100).ToArray();
+            try
+            {
+                for (int i = 0; i < 4; i++) SeedUser(puuids[i], $"Player{i}", "TAG", ids[i], TestChannelId);
+                var options = ids.Select((id, i) => MockOption(MockUser(id, $"Discord{i}"))).ToArray();
+                var h = CreateHarness(options: options);
+                await h.Module.Stack();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                StringAssert.Contains(h.LastEmbed!.Description, "Discord4");
+            }
+            finally
+            {
+                for (int i = 0; i < 4; i++) CleanupUser(puuids[i], ids[i]);
+            }
+        }
+
+        [TestMethod]
         public async Task Stats_UsesActOptionAndFollowsUp()
         {
             const string matchId = "stats-handler-match";
@@ -849,7 +870,7 @@ namespace ValorantAppTests
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "help", "mmr", "stats" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "help", "mmr", "stack", "stats" },
                 slashNames);
 
             CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());

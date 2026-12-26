@@ -36,6 +36,60 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public void Stack_CountsOnlySharedCompetitiveTeamGamesAndReportsErrors()
+        {
+            var players = Enumerable.Range(0, 5).Select(i => (Id: User + (ulong)i + 100, Name: $"Discord{i}")).ToArray();
+            string[] puuids = Enumerable.Range(0, 5).Select(i => $"stack-test-{i}").ToArray();
+            string[] ids = ["stack-win", "stack-loss", "stack-split", "stack-four", "stack-mode", "stack-old", "stack-null", "stack-draw"];
+            DateTime now = new(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
+            try
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    ValorantUsersExtension.InsertRow(new ValorantUsers($"Riot{i}", "TAG", "na", puuids[i], players[i].Id));
+                    ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(puuids[i], Channel));
+                }
+                for (int game = 0; game < ids.Length; game++)
+                {
+                    DateTime date = game == 5 ? now.AddMonths(-2).AddDays(-1) : now.AddDays(-1);
+                    string mode = game == 4 ? "Swiftplay" : "Competitive";
+                    byte blue = game == 0 ? (byte)13 : (byte)0, red = game == 0 ? (byte)5 : (byte)0;
+                    MatchesExtension.InsertRow(new Matches(ids[game], "Ascent", mode, mode, 1200, new DateTimeOffset(date).ToUnixTimeSeconds(), date, 24, blue, red, 0, 0, game == 0, "season"));
+                    for (int i = 0; i < (game == 3 ? 4 : 5); i++)
+                    {
+                        string team = game == 6 && i == 4 ? "" : game == 2 && i == 4 ? "red" : i % 2 == 0 ? "Blue" : "blue";
+                        bool? won = i == 4 && game == 1 ? false : null;
+                        MatchStatsExtension.InsertRow(new MatchStats(ids[game], puuids[i], "Ascent", mode, 0, "Jett", 0, 0, 0, 0, 0, 10, 0, 5, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1200, date, false, 0, team, 0, won));
+                    }
+                }
+                var service = Create(new DateTimeOffset(now));
+                var result = service.GetStack(players, Channel);
+                Assert.IsTrue(result.Success);
+                StringAssert.Contains(result.Data!.Value.Description, "Games: 3 | Wins: 1 | Win rate: 33.33%");
+                foreach (int i in Enumerable.Range(0, 5)) StringAssert.Contains(result.Data.Value.Description, $"Riot{i}#TAG");
+                var duplicate = players.ToArray();
+                duplicate[4] = duplicate[0];
+                StringAssert.Contains(service.GetStack(duplicate, Channel).ErrorMessage!, "twice");
+                var missing = players.ToArray();
+                missing[4] = (User + 999, "Missing");
+                StringAssert.Contains(service.GetStack(missing, Channel).ErrorMessage!, "Missing");
+                StringAssert.Contains(service.GetStack(players, Channel + 1).ErrorMessage!, "Discord0");
+                StringAssert.Contains(service.GetStack(players, Channel + 1).ErrorMessage!, "connected to this channel");
+                StringAssert.Contains(Create(new DateTimeOffset(now.AddYears(1))).GetStack(players, Channel).ErrorMessage!, "No shared competitive games");
+            }
+            finally
+            {
+                foreach (string id in ids) DevToolsExtension.DeleteMatchEverywhere(id);
+                for (int i = 0; i < 5; i++)
+                {
+                    foreach (ulong channel in ValorantChannelMappingsExtension.GetRowDiscordId(puuids[i]).ToList())
+                        ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(puuids[i], channel));
+                    ValorantUsersExtension.DeleteRow(puuids[i], players[i].Id);
+                }
+            }
+        }
+
+        [TestMethod]
         public void Stats_UsesStoredCompetitiveActMatchesAndLegacyWins()
         {
             try

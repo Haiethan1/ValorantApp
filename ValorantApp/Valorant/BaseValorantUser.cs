@@ -135,9 +135,9 @@ namespace ValorantApp.Valorant
             return MatchStatsExtension.GetCompMatchStats(Puuid, startDateUTC, endDateUTC);
         }
 
-        private IEnumerable<MatchStats> GetMatchStatsExceptForDeathMatch(DateTime startDateUTC, DateTime endDateUTC)
+        private IEnumerable<MatchStats> GetAllMatchStats(DateTime startDateUTC, DateTime endDateUTC)
         {
-            return MatchStatsExtension.GetMatchStatsExceptForDeathMatch(Puuid, startDateUTC, endDateUTC);
+            return MatchStatsExtension.GetAllMatchStats(Puuid, startDateUTC, endDateUTC);
         }
 
         private static IEnumerable<Matches> GetMatches(IEnumerable<string> matchIds)
@@ -152,7 +152,7 @@ namespace ValorantApp.Valorant
 
         public IEnumerable<BaseValorantMatch> GetBaseValorantMatch(DateTime startDateUTC, DateTime endDateUTC, bool competitiveOnly)
         {
-            IEnumerable<MatchStats> matchStats = competitiveOnly ? GetCompMatchStats(startDateUTC, endDateUTC) : GetMatchStatsExceptForDeathMatch(startDateUTC, endDateUTC);
+            IEnumerable<MatchStats> matchStats = competitiveOnly ? GetCompMatchStats(startDateUTC, endDateUTC) : GetAllMatchStats(startDateUTC, endDateUTC);
             IEnumerable<Matches> matches = GetMatches(matchStats.Select(x => x.Match_id));
 
             return matchStats.Join(matches, stats => stats.Match_id, match => match.Match_Id, (stats, match) => new BaseValorantMatch(stats, match, UserInfo, Logger));
