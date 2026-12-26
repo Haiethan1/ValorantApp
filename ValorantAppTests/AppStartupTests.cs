@@ -298,6 +298,7 @@ namespace ValorantAppTests
             Assert.IsNotNull(provider.GetRequiredService<LinkCommandService>());
             Assert.IsNotNull(provider.GetRequiredService<MmrCommandService>());
             Assert.IsNotNull(provider.GetRequiredService<Last10CommandService>());
+            Assert.IsNotNull(provider.GetRequiredService<StatsCommandService>());
         }
 
         [TestMethod]

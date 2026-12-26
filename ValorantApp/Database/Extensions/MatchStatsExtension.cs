@@ -314,7 +314,7 @@ namespace ValorantApp.Database.Extensions
             return result.Value ? count : -count;
         }
 
-        private static bool? StreakResult(bool? won, string? team, byte? blue, byte? red, bool? blueWin)
+        internal static bool? StreakResult(bool? won, string? team, byte? blue, byte? red, bool? blueWin)
         {
             if (won.HasValue) return won;
             // Missing team data is stored as 0-0 rounds by MatchesExtension.CreateFromJson.
@@ -401,7 +401,7 @@ namespace ValorantApp.Database.Extensions
             return matches;
         }
 
-        public static IEnumerable<MatchStats> GetMatchStatsExceptForDeathMatch(string puuid, DateTime startDateUTC, DateTime endDateUTC)
+        public static IEnumerable<MatchStats> GetAllMatchStats(string puuid, DateTime startDateUTC, DateTime endDateUTC)
         {
             List<MatchStats> matches = [];
 
@@ -413,7 +413,6 @@ namespace ValorantApp.Database.Extensions
                 FROM MatchStats ms
                 JOIN Matches m ON ms.match_id = m.match_id
                 WHERE ms.val_puuid = @val_puuid
-                AND ms.mode != @mode COLLATE NOCASE
                 AND m.game_start_patched_utc >= @start_date
                 AND m.game_start_patched_utc <= @end_date
                 ORDER BY m.game_start_patched_utc DESC;
@@ -421,7 +420,6 @@ namespace ValorantApp.Database.Extensions
 
             using SqliteCommand command = new(sql, connection);
             command.Parameters.AddWithValue("@val_puuid", puuid);
-            command.Parameters.AddWithValue("@mode", Modes.Deathmatch.ToDescriptionString());
             command.Parameters.AddWithValue("@start_date", startDateUTC);
             command.Parameters.AddWithValue("@end_date", endDateUTC);
 

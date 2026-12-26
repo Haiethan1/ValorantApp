@@ -16,11 +16,13 @@ namespace ValorantApp.DiscordBot
         private ILogger<ValorantApp> _logger;
         private readonly LinkCommandService _linkCommands;
         private readonly MmrCommandService _mmrCommands;
+        private readonly StatsCommandService _statsCommands;
         private readonly Last10CommandService _last10Commands;
-        public DiscordBotSlashCommands(DiscordSocketClient client, IServiceProvider servicesProvider, ILogger<ValorantApp> logger, LinkCommandService linkCommands, MmrCommandService mmrCommands, Last10CommandService last10Commands)
+        public DiscordBotSlashCommands(DiscordSocketClient client, IServiceProvider servicesProvider, ILogger<ValorantApp> logger, LinkCommandService linkCommands, MmrCommandService mmrCommands, StatsCommandService statsCommands, Last10CommandService last10Commands)
         {
             _linkCommands = linkCommands;
             _mmrCommands = mmrCommands;
+            _statsCommands = statsCommands;
             _last10Commands = last10Commands;
             _client = client;
             _servicesProvider = servicesProvider;
@@ -83,6 +85,45 @@ namespace ValorantApp.DiscordBot
                 );
 
             await RespondSuccessAsync(embed);
+        }
+
+        [SlashCommand("stats", "Get your competitive stats for an act")]
+        public async Task Stats()
+        {
+            await DeferAsync();
+            string? act = ((ISlashCommandInteraction)Context.Interaction).Data.Options.FirstOrDefault()?.Value as string;
+            StatsCommandResult result = _statsCommands.GetStats(Context.User.Id, Context.User.Username, Context.Channel.Id, act);
+            if (!result.Success)
+            {
+                await RespondErrorAsync(result.ErrorMessage!);
+                return;
+            }
+            StatsEmbedData data = result.Data!.Value;
+            await RespondSuccessAsync(new EmbedBuilder().WithTitle(data.Title).WithDescription(data.Description));
+        }
+
+        [SlashCommand("headshot", "Get your competitive headshot percentage")]
+        public async Task SlashHeadshot(int days = 30)
+        {
+            await DeferAsync();
+            DateTime nowUtc = (_servicesProvider.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+            await RespondAsync(HeadshotCommand.Get(Context.User.Id, days, nowUtc));
+        }
+
+        [SlashCommand("stack", "Competitive win rate of a five-stack over the last two months")]
+        public async Task Stack()
+        {
+            await DeferAsync();
+            var options = ((ISlashCommandInteraction)Context.Interaction).Data.Options;
+            var players = options.Select(option => (IUser)option.Value).Select(user => (user.Id, user.Username)).ToList();
+            StatsCommandResult result = _statsCommands.GetStack(players, Context.Channel.Id);
+            if (!result.Success)
+            {
+                await RespondErrorAsync(result.ErrorMessage!);
+                return;
+            }
+            StatsEmbedData data = result.Data!.Value;
+            await RespondSuccessAsync(new EmbedBuilder().WithTitle(data.Title).WithDescription(data.Description));
         }
 
         [SlashCommand("addme", "Add your Valorant account to the bot")]
