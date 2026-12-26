@@ -16,10 +16,12 @@ namespace ValorantApp.DiscordBot
         private ILogger<ValorantApp> _logger;
         private readonly LinkCommandService _linkCommands;
         private readonly MmrCommandService _mmrCommands;
-        public DiscordBotSlashCommands(DiscordSocketClient client, IServiceProvider servicesProvider, ILogger<ValorantApp> logger, LinkCommandService linkCommands, MmrCommandService mmrCommands)
+        private readonly StatsCommandService _statsCommands;
+        public DiscordBotSlashCommands(DiscordSocketClient client, IServiceProvider servicesProvider, ILogger<ValorantApp> logger, LinkCommandService linkCommands, MmrCommandService mmrCommands, StatsCommandService statsCommands)
         {
             _linkCommands = linkCommands;
             _mmrCommands = mmrCommands;
+            _statsCommands = statsCommands;
             _client = client;
             _servicesProvider = servicesProvider;
             _logger = logger;
@@ -68,6 +70,21 @@ namespace ValorantApp.DiscordBot
                 );
 
             await RespondSuccessAsync(embed);
+        }
+
+        [SlashCommand("stats", "Get your competitive stats for an act")]
+        public async Task Stats()
+        {
+            await DeferAsync();
+            string? act = ((ISlashCommandInteraction)Context.Interaction).Data.Options.FirstOrDefault()?.Value as string;
+            StatsCommandResult result = _statsCommands.GetStats(Context.User.Id, Context.User.Username, Context.Channel.Id, act);
+            if (!result.Success)
+            {
+                await RespondErrorAsync(result.ErrorMessage!);
+                return;
+            }
+            StatsEmbedData data = result.Data!.Value;
+            await RespondSuccessAsync(new EmbedBuilder().WithTitle(data.Title).WithDescription(data.Description));
         }
 
         [SlashCommand("headshot", "Get your competitive headshot percentage")]

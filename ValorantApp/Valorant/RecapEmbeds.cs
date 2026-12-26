@@ -31,7 +31,7 @@ namespace ValorantApp.Valorant
             return unavailable ? "unavailable" : "⏳ pending";
         }
 
-        internal (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? BuildMatchRecapEmbed(List<BaseValorantMatch> baseValorantMatches)
+        internal (string userUpdated, EmbedBuilder embed, string matchId, long? matchEndUnix)? BuildMatchRecapEmbed(List<BaseValorantMatch> baseValorantMatches, IReadOnlyDictionary<string, int>? streaks = null)
         {
             if (baseValorantMatches == null || baseValorantMatches.Count == 0)
             {
@@ -59,7 +59,7 @@ namespace ValorantApp.Valorant
 
                 match.LogMatch();
 
-                SetUpPlayerField(embed, match.MatchStats, match.Matches, match.UserInfo);
+                SetUpPlayerField(embed, match.MatchStats, match.Matches, match.UserInfo, streaks != null && streaks.TryGetValue(match.UserInfo.Val_puuid, out int streak) ? streak : 0);
             }
 
             SetUpMatchInfo(embed, setupMatchStats, setupMatches);
@@ -67,15 +67,17 @@ namespace ValorantApp.Valorant
             return (userUpdated, embed, setupMatches.Match_Id, matchEndUnix);
         }
 
-        private static void SetUpPlayerField(EmbedBuilder embed, MatchStats stats, Matches matches, ValorantUsers userInfo)
+        private static void SetUpPlayerField(EmbedBuilder embed, MatchStats stats, Matches matches, ValorantUsers userInfo, int streak)
         {
             double legshots = 100.0 - (stats.Headshots + stats.Bodyshots);
+            string streakLine = ModesExtension.ModeFromString(matches.Mode.Safe()) == Modes.Competitive && Math.Abs(streak) >= 3
+                ? $"{(streak > 0 ? "🔥 Win" : "🥶 Loss")} streak: {Math.Abs(streak)}\n" : "";
             EmbedFieldBuilder embedField = new()
             {
                 Name = $"{AgentsExtension.AgentFromString(stats.Character).Id()} {userInfo.Val_username} | {((RankEmojis)(stats.Current_Tier ?? 0)).Id()}" +
                 $"{(stats.MVP ? $" {MemeEmojisEnum.Sparkles.Id()}" : "")}" +
                 $"{(legshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && legshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : "")}",
-                Value = $"Combat Score: {stats.Score / matches.Rounds_Played}, K/D/A: {stats.Kills}/{stats.Deaths}/{stats.Assists}\nHeadshot: {stats.Headshots:0.00}%, RR: {RrText(stats, matches.Mode, unavailable: false)}"
+                Value = $"Combat Score: {stats.Score / matches.Rounds_Played}, K/D/A: {stats.Kills}/{stats.Deaths}/{stats.Assists}\n{streakLine}Headshot: {stats.Headshots:0.00}%, RR: {RrText(stats, matches.Mode, unavailable: false)}"
             };
             embed.AddField(embedField);
         }
