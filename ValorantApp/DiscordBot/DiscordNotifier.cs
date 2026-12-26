@@ -29,6 +29,37 @@ namespace ValorantApp.DiscordBot
             return _client.CheckChannelAndEditEmbedAsync(channelId, messageId, embed, _logger);
         }
 
+        public async Task<bool> HasLeftGuildAsync(ulong channelId, ulong userId)
+        {
+            try
+            {
+                var channel = await _client.GetChannelAsync(channelId) as IGuildChannel;
+                var guild = channel == null ? null : await _client.Rest.GetGuildAsync(channel.GuildId);
+                return await HasLeftGuildAsync(guild, userId,
+                    async (_, id) => await guild!.GetUserAsync(id), _logger);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Guild membership lookup failed.");
+                return false;
+            }
+        }
+
+        internal static async Task<bool> HasLeftGuildAsync(IGuild? guild, ulong userId,
+            Func<ulong, ulong, Task<IGuildUser?>> lookup, ILogger logger)
+        {
+            if (guild == null) return false;
+            try
+            {
+                return await lookup(guild.Id, userId) == null;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Guild membership lookup failed.");
+                return false;
+            }
+        }
+
         public Task SetStatusAsync(string text)
         {
             return _client.SetGameAsync(text, type: ActivityType.CustomStatus);

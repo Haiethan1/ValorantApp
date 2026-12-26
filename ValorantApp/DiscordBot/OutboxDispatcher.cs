@@ -142,6 +142,14 @@ namespace ValorantApp.DiscordBot
                 return;
             }
 
+            payload = await payload.FilterDepartedAsync(row.Target_channel_id, _notifier);
+            if (payload == null)
+            {
+                OutboxExtension.MarkSent(row.Id, row.Attempts, NowUtc);
+                RecordOutcome("skipped");
+                return;
+            }
+
             try
             {
                 ulong messageId = await _notifier.SendEmbedAsync(row.Target_channel_id, payload.Text, payload.ToEmbedBuilder())

@@ -177,7 +177,9 @@ namespace ValorantApp.Valorant
                 {
                     try
                     {
-                        await _notifier.EditEmbedAsync(recapRow.Target_channel_id, messageId, embedPayload.ToEmbedBuilder());
+                        OutboxEmbedPayload? filtered = await embedPayload.FilterDepartedAsync(recapRow.Target_channel_id, _notifier);
+                        if (filtered != null)
+                            await _notifier.EditEmbedAsync(recapRow.Target_channel_id, messageId, filtered.ToEmbedBuilder());
                         OutboxExtension.UpdatePayload(recapRow.Id, updatedJson);
                     }
                     catch (Exception ex) when (OutboxDispatcher.IsNonRetryable(ex))

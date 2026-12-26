@@ -14,6 +14,28 @@
     "method": "DevDeleteLastMatch"
   },
   {
+    "id": "133acc66",
+    "level": "WRN",
+    "prefix": "Guild membership lookup failed.",
+    "template": "Guild membership lookup failed.",
+    "literals": [
+      "Guild membership lookup failed."
+    ],
+    "file": "ValorantApp/DiscordBot/DiscordNotifier.cs",
+    "method": "HasLeftGuildAsync"
+  },
+  {
+    "id": "81a4ded1",
+    "level": "WRN",
+    "prefix": "Guild membership lookup failed.",
+    "template": "Guild membership lookup failed.",
+    "literals": [
+      "Guild membership lookup failed."
+    ],
+    "file": "ValorantApp/DiscordBot/DiscordNotifier.cs",
+    "method": "HasLeftGuildAsync"
+  },
+  {
     "id": "8f2a3455",
     "level": "ERR",
     "prefix": "",

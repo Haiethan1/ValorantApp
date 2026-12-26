@@ -17,6 +17,8 @@ namespace ValorantApp.DiscordBot
         /// <summary>Edits only the embed of an existing message. Returns false if the channel or message no longer exists.</summary>
         Task<bool> EditEmbedAsync(ulong channelId, ulong messageId, EmbedBuilder embed);
 
+        Task<bool> HasLeftGuildAsync(ulong channelId, ulong userId) => Task.FromResult(false);
+
         /// <summary>Sets the bot's custom status text.</summary>
         Task SetStatusAsync(string text);
     }

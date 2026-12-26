@@ -322,22 +322,31 @@ namespace ValorantApp.Valorant
             {
                 try
                 {
-                    List<EmbedFieldBuilder> fieldByChannels = embedFieldBuildersPuuid
+                    var fieldByChannels = embedFieldBuildersPuuid
                     .Where(x => users.TryGetValue(x.Key, out BaseValorantUser? user) && user.IsInChannel(channelId))
                     .OrderByDescending(x => x.Value.Item1)
-                    .Select(x => x.Value.Item2)
                     .ToList();
 
-                    List<EmbedBuilder> pages = BuildReportPages(title, description, fieldByChannels);
+                    List<EmbedBuilder> pages = BuildReportPages(title, description, fieldByChannels.Select(x => x.Value.Item2));
+                    int fieldIndex = 0;
+                    List<OutboxEmbedPayload> payloads = new();
+                    foreach (EmbedBuilder page in pages)
+                    {
+                        OutboxEmbedPayload reportPayload = OutboxEmbedPayload.FromEmbedBuilder(null, page);
+                        foreach (OutboxEmbedField field in reportPayload.Fields)
+                            field.DiscordUserId = users[fieldByChannels[fieldIndex++].Key].UserInfo.Disc_id;
+                        payloads.Add(reportPayload);
+                    }
                     if (_outboxEnabled)
                     {
-                        EnqueueReportPages(pages, channelId, reportKey);
+                        EnqueueReportPages(payloads, channelId, reportKey);
                         continue;
                     }
 
-                    foreach (EmbedBuilder page in pages)
+                    foreach (OutboxEmbedPayload page in payloads)
                     {
-                        await _notifier.SendEmbedAsync(channelId, null, page);
+                        OutboxEmbedPayload? filtered = await page.FilterDepartedAsync(channelId, _notifier);
+                        if (filtered != null) await _notifier.SendEmbedAsync(channelId, filtered.Text, filtered.ToEmbedBuilder());
                     }
                 }
                 catch (Exception ex)
@@ -352,13 +361,13 @@ namespace ValorantApp.Valorant
         // dedupe_key is per report day, type, channel and page, so a doubled run cannot double-post.
         // shortcut: a page in retry backoff can post after later pages, and a same-day rerun that grew a page posts just that page;
         // key and order the pages together if reports ever run long (over 20 players in a channel).
-        private void EnqueueReportPages(List<EmbedBuilder> pages, ulong channelId, string reportKey)
+        private void EnqueueReportPages(List<OutboxEmbedPayload> pages, ulong channelId, string reportKey)
         {
             string nowIso = OutboxExtension.FormatUtc(NowUtc);
             int inserted = OutboxExtension.InsertRows(pages.Select((page, i) => new Outbox(
                 kind: Outbox.KindDailyReport,
                 target_channel_id: channelId,
-                payload_json: OutboxEmbedPayload.FromEmbedBuilder(null, page).ToJson(),
+                payload_json: page.ToJson(),
                 dedupe_key: $"{Outbox.KindDailyReport}:{reportKey}:{channelId}:p{i + 1}",
                 status: Outbox.StatusPending,
                 attempts: 0,

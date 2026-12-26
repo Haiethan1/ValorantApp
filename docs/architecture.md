@@ -50,7 +50,7 @@ Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`. Co
 - **Outbox dispatcher loop (`DiscordBot/OutboxDispatcher.cs`).** Uses `PeriodicTimer`. When `Outbox:Enabled` is `true`, polls
   the `outbox` table every 5 s, claims due `pending` rows (or reclaims `sending` rows past the 5-minute lease
   timeout for at-least-once delivery; `rr_update` rows are claimed after other kinds and have a 40-attempt limit),
-  sends via `IDiscordNotifier` (saving `message_id`), and retries transient failures with
+  checks guild membership at send time and omits confirmed departed players; if none remain it marks the row sent without a message. Unknown membership preserves delivery. It sends via `IDiscordNotifier` (saving `message_id`), and retries transient failures with
   exponential backoff (marking `dead` after 8 attempts or on non-retryable Discord errors). For `rr_update` rows,
   `RrUpdates.ProcessRrUpdateAsync` re-fetches MMR (with a 15 s budget), saves `rr_change`/`new_tier`,
   queues any missed `rank_change` notice without mutating shared user state, and updates recap payloads (and edits
