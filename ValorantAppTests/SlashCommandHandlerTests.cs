@@ -221,7 +221,7 @@ namespace ValorantAppTests
             var linkService = new LinkCommandService(program, henrikApi, serviceProvider, NullLogger<LinkCommandService>.Instance);
             var mmrService = new MmrCommandService(program, NullLogger<MmrCommandService>.Instance);
             var socketClient = new DiscordSocketClient();
-            var module = new DiscordBotSlashCommands(socketClient, serviceProvider, NullLogger<global::ValorantApp.ValorantApp>.Instance, linkService, mmrService);
+            var module = new DiscordBotSlashCommands(socketClient, serviceProvider, NullLogger<global::ValorantApp.ValorantApp>.Instance, linkService, mmrService, new StatsCommandService(program, timeProvider ?? TimeProvider.System), new Last10CommandService());
 
             var harness = new InteractionHarness
             {
@@ -348,7 +348,75 @@ namespace ValorantAppTests
             finally { CleanupUser(CallerPuuid, CallerDiscordId); }
         }
 
+        [TestMethod]
+        public async Task Stack_PassesAllFiveOptionsToService()
+        {
+            string[] puuids = Enumerable.Range(0, 5).Select(i => $"stack-handler-{i}").ToArray();
+            ulong[] ids = Enumerable.Range(0, 5).Select(i => CallerDiscordId + (ulong)i + 100).ToArray();
+            try
+            {
+                for (int i = 0; i < 4; i++) SeedUser(puuids[i], $"Player{i}", "TAG", ids[i], TestChannelId);
+                var options = ids.Select((id, i) => MockOption(MockUser(id, $"Discord{i}"))).ToArray();
+                var h = CreateHarness(options: options);
+                await h.Module.Stack();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                StringAssert.Contains(h.LastEmbed!.Description, "Discord4");
+            }
+            finally
+            {
+                for (int i = 0; i < 4; i++) CleanupUser(puuids[i], ids[i]);
+            }
+        }
+
+        [TestMethod]
+        public async Task Stats_UsesActOptionAndFollowsUp()
+        {
+            const string matchId = "stats-handler-match";
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                var (match, stats, _) = CreateTestMatch(CallerPuuid, new DateTime(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc), matchId);
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+                var h = CreateHarness(options: [MockOption(" e26a6 ")]);
+                await h.Module.Stats();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual("Competitive stats — E26A6", h.LastEmbed.Title);
+                StringAssert.Contains(h.LastEmbed.Description, "Games: 1");
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanupUser(CallerPuuid, CallerDiscordId);
+            }
+        }
+
         #region /mmr
+
+        [TestMethod]
+        public async Task Last10_DefersAndShowsCallerGames()
+        {
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                var h = CreateHarness(callerId: CallerDiscordId);
+                await h.Module.Last10();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual("Last 0 competitive games", h.LastEmbed.Title);
+                StringAssert.Contains(h.LastEmbed.Description, "No competitive games");
+                Assert.AreEqual(0, h.LastEmbed.Fields.Length);
+            }
+            finally
+            {
+                CleanupUser(CallerPuuid, CallerDiscordId);
+            }
+        }
 
         [TestMethod]
         public async Task Mmr_DefaultsToCaller_BuildsExpectedEmbedAndUsesFollowup()
@@ -713,6 +781,29 @@ namespace ValorantAppTests
 
         #endregion
 
+        [TestMethod]
+        public async Task Headshot_UsesDaysAndDeferredFollowup()
+        {
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId);
+                var h = CreateHarness();
+                await h.Module.SlashHeadshot(7);
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                StringAssert.Contains(h.LastEmbed!.Description, "7 day");
+            }
+            finally { CleanupUser(CallerPuuid, CallerDiscordId); }
+        }
+
+        [TestMethod]
+        public void Headshot_DefaultsToThirtyDays()
+        {
+            var parameter = typeof(DiscordBotSlashCommands).GetMethod(nameof(DiscordBotSlashCommands.SlashHeadshot))!.GetParameters()[0];
+            Assert.AreEqual(30, parameter.DefaultValue);
+        }
+
         #region /devdailyreport
 
         [TestMethod]
@@ -834,13 +925,15 @@ namespace ValorantAppTests
             services.AddSingleton<ILogger<BaseValorantProgram>>(NullLogger<BaseValorantProgram>.Instance);
             services.AddSingleton(new LinkCommandService(program, henrikApi, services.BuildServiceProvider(), NullLogger<LinkCommandService>.Instance));
             services.AddSingleton(new MmrCommandService(program, NullLogger<MmrCommandService>.Instance));
+            services.AddSingleton<Last10CommandService>();
+            services.AddSingleton(new StatsCommandService(program, TimeProvider.System));
             var serviceProvider = services.BuildServiceProvider();
 
             var moduleInfo = await interactionService.AddModuleAsync<DiscordBotSlashCommands>(serviceProvider);
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "help", "mmr", "today" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "headshot", "help", "last10", "mmr", "stack", "stats", "today" },
                 slashNames);
 
             CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());

@@ -13,6 +13,10 @@ namespace ValorantApp.DiscordBot
                     .WithDescription("List the bot's commands")
                     .WithContextTypes(InteractionContextType.Guild),
                 new SlashCommandBuilder()
+                    .WithName("last10")
+                    .WithDescription("Show your recent competitive games")
+                    .WithContextTypes(InteractionContextType.Guild),
+                new SlashCommandBuilder()
                     .WithName("mmr")
                     .WithDescription("Get user's Valorant MMR")
                     .AddOption("username", ApplicationCommandOptionType.User, "The username of the user to get MMR for", isRequired: false)
@@ -20,6 +24,25 @@ namespace ValorantApp.DiscordBot
                 new SlashCommandBuilder()
                     .WithName("today")
                     .WithDescription("Get your competitive stats since 11:00 UTC")
+                    .WithContextTypes(InteractionContextType.Guild),
+                new SlashCommandBuilder()
+                    .WithName("stats")
+                    .WithDescription("Get your competitive stats for an act")
+                    .AddOption("act", ApplicationCommandOptionType.String, "Act, for example E26A6 (default: current act)", isRequired: false)
+                    .WithContextTypes(InteractionContextType.Guild),
+                new SlashCommandBuilder()
+                    .WithName("headshot")
+                    .WithDescription("Get your competitive headshot percentage")
+                    .AddOption("days", ApplicationCommandOptionType.Integer, "How many days back (default 30)", isRequired: false)
+                    .WithContextTypes(InteractionContextType.Guild),
+                new SlashCommandBuilder()
+                    .WithName("stack")
+                    .WithDescription("Competitive win rate of a five-stack over the last two months")
+                    .AddOption("player1", ApplicationCommandOptionType.User, "Player 1", isRequired: true)
+                    .AddOption("player2", ApplicationCommandOptionType.User, "Player 2", isRequired: true)
+                    .AddOption("player3", ApplicationCommandOptionType.User, "Player 3", isRequired: true)
+                    .AddOption("player4", ApplicationCommandOptionType.User, "Player 4", isRequired: true)
+                    .AddOption("player5", ApplicationCommandOptionType.User, "Player 5", isRequired: true)
                     .WithContextTypes(InteractionContextType.Guild),
                 new SlashCommandBuilder()
                     .WithName("addme")
