@@ -742,6 +742,29 @@ namespace ValorantAppTests
 
         #endregion
 
+        [TestMethod]
+        public async Task Headshot_UsesDaysAndDeferredFollowup()
+        {
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId);
+                var h = CreateHarness();
+                await h.Module.SlashHeadshot(7);
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                StringAssert.Contains(h.LastEmbed!.Description, "7 day");
+            }
+            finally { CleanupUser(CallerPuuid, CallerDiscordId); }
+        }
+
+        [TestMethod]
+        public void Headshot_DefaultsToThirtyDays()
+        {
+            var parameter = typeof(DiscordBotSlashCommands).GetMethod(nameof(DiscordBotSlashCommands.SlashHeadshot))!.GetParameters()[0];
+            Assert.AreEqual(30, parameter.DefaultValue);
+        }
+
         #region /devdailyreport
 
         [TestMethod]
@@ -870,7 +893,7 @@ namespace ValorantAppTests
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "help", "mmr", "stack", "stats" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "headshot", "help", "mmr", "stack", "stats" },
                 slashNames);
 
             CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());

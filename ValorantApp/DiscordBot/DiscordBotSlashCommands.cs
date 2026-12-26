@@ -87,6 +87,14 @@ namespace ValorantApp.DiscordBot
             await RespondSuccessAsync(new EmbedBuilder().WithTitle(data.Title).WithDescription(data.Description));
         }
 
+        [SlashCommand("headshot", "Get your competitive headshot percentage")]
+        public async Task SlashHeadshot(int days = 30)
+        {
+            await DeferAsync();
+            DateTime nowUtc = (_servicesProvider.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+            await RespondAsync(HeadshotCommand.Get(Context.User.Id, days, nowUtc));
+        }
+
         [SlashCommand("stack", "Competitive win rate of a five-stack over the last two months")]
         public async Task Stack()
         {
