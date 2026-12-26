@@ -48,6 +48,29 @@ namespace ValorantApp.DiscordBot
             return payload;
         }
 
+        public async Task<OutboxEmbedPayload?> FilterDepartedAsync(ulong channelId, IDiscordNotifier notifier)
+        {
+            var ids = Fields.Where(f => f.DiscordUserId.HasValue).Select(f => f.DiscordUserId!.Value).Distinct().ToList();
+            HashSet<ulong> departed = new();
+            foreach (ulong id in ids)
+            {
+                try
+                {
+                    if (await notifier.HasLeftGuildAsync(channelId, id)) departed.Add(id);
+                }
+                catch (Exception)
+                {
+                    // An incomplete lookup must never stop delivery.
+                }
+            }
+            if (departed.Count == 0) return this;
+            if (ids.All(departed.Contains)) return null;
+            OutboxEmbedPayload copy = FromJson(ToJson())!;
+            copy.Fields.RemoveAll(f => f.DiscordUserId is ulong id && departed.Contains(id));
+            foreach (ulong id in departed) copy.Text = copy.Text?.Replace($"<@{id}>", "");
+            return copy;
+        }
+
         public string ToJson() => JsonConvert.SerializeObject(this, Formatting.None);
 
         public static OutboxEmbedPayload? FromJson(string json) => JsonConvert.DeserializeObject<OutboxEmbedPayload>(json);
@@ -76,5 +99,7 @@ namespace ValorantApp.DiscordBot
         public string Name { get; set; } = string.Empty;
         public string Value { get; set; } = string.Empty;
         public bool Inline { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public ulong? DiscordUserId { get; set; }
     }
 }

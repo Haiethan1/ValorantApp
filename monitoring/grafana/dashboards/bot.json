@@ -453,7 +453,7 @@
       "id": 18,
       "type": "timeseries",
       "title": "Outbox sends per hour by outcome",
-      "description": "Outbox send attempts per hour by outcome (sent, retry, dead). These metrics only exist when the outbox is enabled.",
+      "description": "Outbox send attempts per hour by outcome (sent, retry, dead, skipped). These metrics only exist when the outbox is enabled.",
       "gridPos": { "x": 0, "y": 52, "w": 24, "h": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [

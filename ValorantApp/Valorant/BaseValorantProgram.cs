@@ -334,6 +334,7 @@ namespace ValorantApp.Valorant
                 _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "sent"));
                 _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "retry"));
                 _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "dead"));
+                _outboxSends.Add(0, new KeyValuePair<string, object?>("outcome", "skipped"));
             }
 
             _touchExternalCounters?.Invoke();
@@ -1030,6 +1031,8 @@ namespace ValorantApp.Valorant
             string playersHash = ComputePlayersHash(baseValorantMatches.Select(m => m.UserInfo.Val_puuid));
             string nowIso = OutboxExtension.FormatUtc(NowUtc);
             OutboxEmbedPayload payload = OutboxEmbedPayload.FromEmbedBuilder(built.Value.userUpdated, built.Value.embed);
+            for (int i = 0; i < baseValorantMatches.Count; i++)
+                payload.Fields[i].DiscordUserId = baseValorantMatches[i].UserInfo.Disc_id;
             payload.MatchEndUnix = built.Value.matchEndUnix;
             return new Outbox(
                 kind: Outbox.KindMatchRecap,
@@ -1056,7 +1059,12 @@ namespace ValorantApp.Valorant
                 return;
             }
 
-            await _notifier.SendEmbedAsync(channelId, built.Value.userUpdated, built.Value.embed);
+            OutboxEmbedPayload payload = OutboxEmbedPayload.FromEmbedBuilder(built.Value.userUpdated, built.Value.embed);
+            for (int i = 0; i < baseValorantMatches.Count; i++)
+                payload.Fields[i].DiscordUserId = baseValorantMatches[i].UserInfo.Disc_id;
+            OutboxEmbedPayload? filtered = await payload.FilterDepartedAsync(channelId, _notifier);
+            if (filtered == null) return;
+            await _notifier.SendEmbedAsync(channelId, filtered.Text, filtered.ToEmbedBuilder());
             if (built.Value.matchEndUnix is long matchEndUnix)
             {
                 double delaySeconds = (_timeProvider.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(matchEndUnix)).TotalSeconds;
@@ -1119,11 +1127,13 @@ namespace ValorantApp.Valorant
             IEnumerable<BaseValorantMatch> seasonMatchStats = currentAct == null ? Enumerable.Empty<BaseValorantMatch>() : valorantUser.GetBaseValorantMatchBySeason(currentAct);
             (string userUpdated, EmbedBuilder embed) = _recapEmbeds.BuildRankChangeEmbed(valorantUser.UserInfo, previousTier, currentTier, seasonMatchStats);
 
+            OutboxEmbedPayload rankPayload = OutboxEmbedPayload.FromEmbedBuilder(userUpdated, embed);
+            rankPayload.Fields[0].DiscordUserId = valorantUser.UserInfo.Disc_id;
             IReadOnlySet<ulong> channelIds = valorantUser.ChannelIds;
             if (_outboxEnabled)
             {
                 string nowIso = OutboxExtension.FormatUtc(NowUtc);
-                string payloadJson = OutboxEmbedPayload.FromEmbedBuilder(userUpdated, embed).ToJson();
+                string payloadJson = rankPayload.ToJson();
                 List<Outbox> rankRows = channelIds.Select(channelId => new Outbox(
                     kind: Outbox.KindRankChange,
                     target_channel_id: channelId,
@@ -1144,7 +1154,8 @@ namespace ValorantApp.Valorant
             {
                 foreach (ulong channelId in channelIds)
                 {
-                    await _notifier.SendEmbedAsync(channelId, userUpdated, embed);
+                    OutboxEmbedPayload? filtered = await rankPayload.FilterDepartedAsync(channelId, _notifier);
+                    if (filtered != null) await _notifier.SendEmbedAsync(channelId, filtered.Text, filtered.ToEmbedBuilder());
                 }
             }
         }
