@@ -340,6 +340,33 @@ namespace ValorantApp.Database.Extensions
             return ids;
         }
 
+        public static List<MatchStats> GetLast10Competitive(string puuid)
+        {
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+            using SqliteCommand command = new(@"SELECT ms.*, m.blue_team_rounds_won, m.red_team_rounds_won, m.blue_team_win FROM MatchStats ms
+                JOIN Matches m ON ms.match_id = m.match_id
+                WHERE ms.val_puuid = @puuid AND ms.mode = @mode COLLATE NOCASE
+                ORDER BY m.game_start DESC LIMIT 10", connection);
+            command.Parameters.AddWithValue("@puuid", puuid);
+            command.Parameters.AddWithValue("@mode", Modes.Competitive.ToDescriptionString());
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<MatchStats> matches = [];
+            while (reader.Read())
+            {
+                MatchStats stats = MatchStats.CreateFromRow(reader);
+                int blue = reader.GetOrdinal("blue_team_rounds_won");
+                int red = reader.GetOrdinal("red_team_rounds_won");
+                int blueWin = reader.GetOrdinal("blue_team_win");
+                stats.Won = StreakResult(stats.Won, stats.Team,
+                    reader.IsDBNull(blue) ? null : reader.GetByte(blue),
+                    reader.IsDBNull(red) ? null : reader.GetByte(red),
+                    reader.IsDBNull(blueWin) ? null : reader.GetBoolean(blueWin));
+                matches.Add(stats);
+            }
+            return matches;
+        }
+
         public static IEnumerable<MatchStats> GetCompMatchStats(string puuid, DateTime startDateUTC, DateTime endDateUTC)
         {
             List<MatchStats> matches = [];

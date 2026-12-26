@@ -17,11 +17,13 @@ namespace ValorantApp.DiscordBot
         private readonly LinkCommandService _linkCommands;
         private readonly MmrCommandService _mmrCommands;
         private readonly StatsCommandService _statsCommands;
-        public DiscordBotSlashCommands(DiscordSocketClient client, IServiceProvider servicesProvider, ILogger<ValorantApp> logger, LinkCommandService linkCommands, MmrCommandService mmrCommands, StatsCommandService statsCommands)
+        private readonly Last10CommandService _last10Commands;
+        public DiscordBotSlashCommands(DiscordSocketClient client, IServiceProvider servicesProvider, ILogger<ValorantApp> logger, LinkCommandService linkCommands, MmrCommandService mmrCommands, StatsCommandService statsCommands, Last10CommandService last10Commands)
         {
             _linkCommands = linkCommands;
             _mmrCommands = mmrCommands;
             _statsCommands = statsCommands;
+            _last10Commands = last10Commands;
             _client = client;
             _servicesProvider = servicesProvider;
             _logger = logger;
@@ -36,6 +38,19 @@ namespace ValorantApp.DiscordBot
             var commands = SlashCommandCatalog.Build(AppConfig.Current.IsProduction)
                 .Where(command => command.Name is not "deleteuser");
             await RespondSuccessAsync(string.Join("\n", commands.Select(command => $"/{command.Name} — {command.Description}")));
+        }
+
+        [SlashCommand("last10", "Show your recent competitive games")]
+        public async Task Last10()
+        {
+            await DeferAsync();
+            var result = _last10Commands.GetLast10(Context.User.Id);
+            if (result.ErrorMessage != null)
+            {
+                await RespondErrorAsync(result.ErrorMessage);
+                return;
+            }
+            await RespondSuccessAsync(new EmbedBuilder().WithTitle(result.Title).WithDescription(result.Description));
         }
 
         [SlashCommand("mmr", "Get user's Valorant MMR")]
@@ -70,6 +85,20 @@ namespace ValorantApp.DiscordBot
                 );
 
             await RespondSuccessAsync(embed);
+        }
+
+        [SlashCommand("today", "Get your competitive stats since 11:00 UTC")]
+        public async Task Today()
+        {
+            await DeferAsync();
+            MmrCommandResult result = _mmrCommands.GetToday(Context.User.Id, Context.User.Username, Context.Channel.Id);
+            if (!result.Success)
+            {
+                await RespondErrorAsync(result.ErrorMessage!);
+                return;
+            }
+            MmrEmbedData data = result.Data!.Value;
+            await RespondSuccessAsync(new EmbedBuilder().WithAuthor(data.AuthorName).WithTitle(data.Title).WithDescription(data.Description));
         }
 
         [SlashCommand("stats", "Get your competitive stats for an act")]
