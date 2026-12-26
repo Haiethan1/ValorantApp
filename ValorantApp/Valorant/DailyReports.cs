@@ -206,6 +206,8 @@ namespace ValorantApp.Valorant
                     .Where(x => ModesExtension.ModeFromString(x.Matches.Mode.Safe()) == Modes.Competitive).ToList();
                 List<BaseValorantMatch> nonDeathmatches = sortedSeasonMatchStats
                     .Where(x => ModesExtension.ModeFromString(x.Matches.Mode.Safe()) != Modes.Deathmatch).ToList();
+                List<BaseValorantMatch> matchesWithShots = nonDeathmatches
+                    .Where(x => x.MatchStats.Headshots != 0 || x.MatchStats.Bodyshots != 0).ToList();
 
                 // Field properties
                 int startingTier = competitiveMatches.FirstOrDefault(x => (x.MatchStats.Current_Tier ?? 0) != 0)?.MatchStats.Current_Tier ?? 0;
@@ -230,11 +232,11 @@ namespace ValorantApp.Valorant
                         .OrderByDescending(group => group.Count()) // Order groups by count in descending order
                         .FirstOrDefault()?.Key ?? string.Empty;
                 string kda = $"{kills}/{deaths}/{assists}";
-                double averageHeadshots = nonDeathmatches.Count > 0 ? nonDeathmatches.Average(x => x.MatchStats.Headshots) : 0;
-                double averageBodyshots = nonDeathmatches.Count > 0 ? nonDeathmatches.Average(x => x.MatchStats.Bodyshots) : 0;
+                double averageHeadshots = matchesWithShots.Count > 0 ? matchesWithShots.Average(x => x.MatchStats.Headshots) : 0;
+                double averageBodyshots = matchesWithShots.Count > 0 ? matchesWithShots.Average(x => x.MatchStats.Bodyshots) : 0;
                 double averageLegshots = 100.0 - (averageHeadshots + averageBodyshots);
                 string touchGrass = numMinutes / (endDateUTC - startDateUTC).TotalMinutes * 100 > ValorantConstants.TOUCH_GRASS_THRESHOLD_PERCENT ? $" {MemeEmojisEnum.TouchGrass.Id()}" : string.Empty;
-                string toeShooter = nonDeathmatches.Count > 0 && averageLegshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && averageLegshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : string.Empty;
+                string toeShooter = matchesWithShots.Count > 0 && averageLegshots >= ValorantConstants.LEGSHOT_THRESHOLD_PERCENT && averageLegshots != 100.0 ? $" {MemeEmojisEnum.ToeShooter.Id()}" : string.Empty;
 
                 Logger.LogInformation($@"{nameof(SetupReport)}: {user.UserInfo.Val_username}#{user.UserInfo.Val_tagname}
                         StartingTier = {startingTier}
@@ -254,7 +256,7 @@ namespace ValorantApp.Valorant
                     (competitiveMatches.Count > 0 ? $" {((RankEmojis)startingTier).Id()} {MemeEmojisEnum.ArrowRight.Id()} {((RankEmojis)endTier).Id()} {rrText}" : string.Empty),
                     Value = $"Matches: {numMatches} | Minutes: {numMinutes} | Aces: {aces}" +
                     $"\nK/D/A: {kda} | Most Played: {AgentsExtension.AgentFromString(mostSelectedAgent).Id()}" +
-                    (nonDeathmatches.Count > 0 ? $"\nHeadshot: {averageHeadshots:0.##}% | Bodyshot: {averageBodyshots:0.##}%" : "\nHeadshot: n/a | Bodyshot: n/a")
+                    (matchesWithShots.Count > 0 ? $"\nHeadshot: {averageHeadshots:0.##}% | Bodyshot: {averageBodyshots:0.##}%" : "\nHeadshot: n/a | Bodyshot: n/a")
                 };
 
                 embedFieldBuildersPuuid.Add(puuid, (rrChange, field));
