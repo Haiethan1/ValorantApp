@@ -41,7 +41,7 @@ namespace ValorantApp.Database.Tables
         public byte? Current_Tier { get; private set; }
         public string? Team { get; private set; }
         public byte? New_Tier { get; private set; }
-        public bool? Won { get; private set; }
+        public bool? Won { get; internal set; }
 
         public MatchStats(
             string matchId,

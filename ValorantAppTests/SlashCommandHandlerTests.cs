@@ -221,7 +221,7 @@ namespace ValorantAppTests
             var linkService = new LinkCommandService(program, henrikApi, serviceProvider, NullLogger<LinkCommandService>.Instance);
             var mmrService = new MmrCommandService(program, NullLogger<MmrCommandService>.Instance);
             var socketClient = new DiscordSocketClient();
-            var module = new DiscordBotSlashCommands(socketClient, serviceProvider, NullLogger<global::ValorantApp.ValorantApp>.Instance, linkService, mmrService, new StatsCommandService(program, timeProvider ?? TimeProvider.System));
+            var module = new DiscordBotSlashCommands(socketClient, serviceProvider, NullLogger<global::ValorantApp.ValorantApp>.Instance, linkService, mmrService, new StatsCommandService(program, timeProvider ?? TimeProvider.System), new Last10CommandService());
 
             var harness = new InteractionHarness
             {
@@ -378,6 +378,28 @@ namespace ValorantAppTests
         }
 
         #region /mmr
+
+        [TestMethod]
+        public async Task Last10_DefersAndShowsCallerGames()
+        {
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                var h = CreateHarness(callerId: CallerDiscordId);
+                await h.Module.Last10();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual("Last 0 competitive games", h.LastEmbed.Title);
+                StringAssert.Contains(h.LastEmbed.Description, "No competitive games");
+                Assert.AreEqual(0, h.LastEmbed.Fields.Length);
+            }
+            finally
+            {
+                CleanupUser(CallerPuuid, CallerDiscordId);
+            }
+        }
 
         [TestMethod]
         public async Task Mmr_DefaultsToCaller_BuildsExpectedEmbedAndUsesFollowup()
@@ -886,6 +908,7 @@ namespace ValorantAppTests
             services.AddSingleton<ILogger<BaseValorantProgram>>(NullLogger<BaseValorantProgram>.Instance);
             services.AddSingleton(new LinkCommandService(program, henrikApi, services.BuildServiceProvider(), NullLogger<LinkCommandService>.Instance));
             services.AddSingleton(new MmrCommandService(program, NullLogger<MmrCommandService>.Instance));
+            services.AddSingleton<Last10CommandService>();
             services.AddSingleton(new StatsCommandService(program, TimeProvider.System));
             var serviceProvider = services.BuildServiceProvider();
 
@@ -893,7 +916,7 @@ namespace ValorantAppTests
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "headshot", "help", "mmr", "stack", "stats" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "headshot", "help", "last10", "mmr", "stack", "stats" },
                 slashNames);
 
             CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());
