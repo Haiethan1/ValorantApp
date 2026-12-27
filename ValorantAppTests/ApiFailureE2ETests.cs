@@ -46,6 +46,20 @@ namespace ValorantAppTests
     [DoNotParallelize]
     public class ApiFailureE2ETests
     {
+        private sealed class CapturingLogger : ILogger<BaseValorantProgram>
+        {
+            public List<(string Message, Exception? Exception, bool Api)> Entries { get; } = new();
+            private bool _api;
+            public IDisposable BeginScope<TState>(TState state) where TState : notnull
+            {
+                bool previous = _api;
+                _api = state is IEnumerable<KeyValuePair<string, object>> properties && properties.Any(p => p.Key == "ApiLog" && p.Value is true);
+                return new Scope(() => _api = previous);
+            }
+            public bool IsEnabled(LogLevel level) => true;
+            public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Entries.Add((formatter(state, exception), exception, _api));
+            private sealed class Scope(Action dispose) : IDisposable { public void Dispose() => dispose(); }
+        }
         private const string EthanPuuid = "aaaaaaaa-0000-4000-8000-000000000501";
         private const ulong TestChannelId = 987654321UL;
         private const ulong EthanDiscordId = 111222333UL;
@@ -260,6 +274,34 @@ namespace ValorantAppTests
         #endregion
 
         #region Tests
+
+        [DataTestMethod]
+        [DataRow(FailureMode.HttpRequestException, "HttpRequestException", "Connection refused.")]
+        [DataRow(FailureMode.TaskCanceled, "TaskCanceledException", "The request timed out.")]
+        public async Task PollTick_OutboxDisabled_MmrNetworkError_DetailsOnlyInApiLog(FailureMode failure, string type, string detail)
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            var (matchesJson, matchId, _) = LoadRewrittenCompMatchFixture(new DateTime(2026, 11, 23, 11, 30, 0, DateTimeKind.Utc));
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                var handler = new ApiFailureHttpMessageHandler { HealthyMatchesJson = matchesJson, MmrHistoryFailure = failure };
+                using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var logger = new CapturingLogger();
+                using var program = new BaseValorantProgram(new RecordingNotifier(), new ValorantApp.HenrikApi(client, logger), logger, clock, false);
+                await program.RunPollTickAsync();
+                Assert.IsTrue(handler.RequestedUrls.Any(url => url.Contains("mmr-history")));
+                Assert.IsTrue(logger.Entries.Any(e => e.Api && e.Message.Contains(detail) && e.Message.Contains(type)));
+                Assert.IsTrue(logger.Entries.Any(e => !e.Api && e.Message.Contains("API log")));
+                Assert.IsTrue(logger.Entries.Any(e => !e.Api && e.Message.Contains(type)));
+                Assert.IsFalse(logger.Entries.Any(e => !e.Api && (e.Message.Contains(detail) || e.Exception != null)));
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+            }
+        }
 
         [DataTestMethod]
         [DataRow(FailureMode.Http404, DisplayName = "Matches endpoint HTTP 404: no post, recovered on next tick")]

@@ -1,4 +1,5 @@
 ﻿using Microsoft.Data.Sqlite;
+using System.Globalization;
 using ValorantApp.Database.Tables;
 using ValorantApp.GenericExtensions;
 using ValorantApp.HenrikJson;
@@ -46,34 +47,59 @@ namespace ValorantApp.Database.Extensions
                     current_tier TINYINT,
                     team TEXT,
                     new_tier TINYINT,
+                    won INTEGER,
                     PRIMARY KEY (match_id, val_puuid)
                 );";
 
             return createTableQuery;
         }
 
+        public static void EnsureColumns(SqliteConnection connection)
+        {
+            HashSet<string> existing = new(StringComparer.OrdinalIgnoreCase);
+            using (SqliteCommand pragma = new("PRAGMA table_info(MatchStats);", connection))
+            using (SqliteDataReader reader = pragma.ExecuteReader())
+            {
+                int nameOrdinal = reader.GetOrdinal("name");
+                while (reader.Read())
+                {
+                    existing.Add(reader.GetString(nameOrdinal));
+                }
+            }
+
+            if (!existing.Contains("won"))
+            {
+                using SqliteCommand alter = new("ALTER TABLE MatchStats ADD COLUMN won INTEGER;", connection);
+                alter.ExecuteNonQuery();
+            }
+        }
+
         public static void InsertRow(MatchStats matchStats)
         {
             using SqliteConnection connection = new(connectionString);
             connection.Open();
+            InsertRow(connection, null, matchStats);
+        }
 
+        internal static void InsertRow(SqliteConnection connection, SqliteTransaction? transaction, MatchStats matchStats)
+        {
             string InsertRowQuery =
                 @"INSERT OR IGNORE INTO MatchStats (
                     match_id, val_puuid, map, mode, rounds, character,
                     rr_change, double_kills, triple_kills, quad_kills, aces, kills, knife_kills, 
                     deaths, knife_deaths, assists, bodyshots, headshots, score, damage,
                     c_casts, q_casts, e_casts, x_casts, damage_to_allies, damage_from_allies, game_length, game_start_patched, 
-                    mvp, current_tier, team, new_tier
+                    mvp, current_tier, team, new_tier, won
                 ) 
                 VALUES (
                     @Match_id, @Val_puuid, @Map, @Mode, @Rounds, @Character, 
                     @Rr_change, @Double_kills, @Triple_kills, @Quad_kills, @Aces, @Kills, @Knife_kills,
                     @Deaths, @Knife_deaths, @Assists, @Bodyshots, @Headshots, @Score, @Damage, 
                     @C_casts, @Q_casts, @E_casts, @X_casts, @Damage_to_allies, @Damage_from_allies, @Game_length, @Game_start_patched, 
-                    @MVP, @Current_tier, @Team, @New_tier
+                    @MVP, @Current_tier, @Team, @New_tier, @Won
                 )";
 
-            using SqliteCommand command = new SqliteCommand(InsertRowQuery, connection);
+            using SqliteCommand command = new SqliteCommand(InsertRowQuery, connection, transaction);
             command.Parameters.AddWithValue("@Match_id", matchStats.Match_id);
             command.Parameters.AddWithValue("@Val_puuid", matchStats.Val_puuid);
             command.Parameters.AddWithValue("@Map", matchStats.Map);
@@ -106,9 +132,9 @@ namespace ValorantApp.Database.Extensions
             command.Parameters.AddWithValue("@Current_tier", matchStats.Current_Tier);
             command.Parameters.AddWithValue("@Team", matchStats.Team);
             command.Parameters.AddWithValue("@New_tier", matchStats.New_Tier);
+            command.Parameters.AddWithValue("@Won", (object?)matchStats.Won ?? DBNull.Value);
 
             command.ExecuteNonQuery();
-            connection.Close();
         }
 
         public static void UpdateRow(MatchStats matchStats)
@@ -150,7 +176,8 @@ namespace ValorantApp.Database.Extensions
                         mvp = @MVP,
                         current_tier = @Current_tier,
                         team = @Team,
-                        new_tier = @New_tier
+                        new_tier = @New_tier,
+                        won = @Won
                     WHERE match_id = @Match_id";
 
                 using (SqliteCommand command = new(UpdateRowQuery, connection))
@@ -187,6 +214,7 @@ namespace ValorantApp.Database.Extensions
                     command.Parameters.AddWithValue("@Current_tier", matchStats.Current_Tier);
                     command.Parameters.AddWithValue("@Team", matchStats.Team);
                     command.Parameters.AddWithValue("@New_tier", matchStats.New_Tier);
+                    command.Parameters.AddWithValue("@Won", (object?)matchStats.Won ?? DBNull.Value);
 
                     command.ExecuteNonQuery();
                 }
@@ -239,7 +267,7 @@ namespace ValorantApp.Database.Extensions
             using SqliteConnection connection = new(connectionString);
             connection.Open();
             // TODO make sql queries not lock db
-            string sql = "SELECT * FROM MatchStats WHERE val_puuid = @val_puuid and mode = @mode COLLATE NOCASE ORDER BY game_start_patched DESC LIMIT 1";
+            string sql = "SELECT * FROM MatchStats WHERE val_puuid = @val_puuid and mode = @mode COLLATE NOCASE AND (new_tier IS NULL OR new_tier != 0 OR COALESCE(current_tier, 0) = 0) ORDER BY game_start_patched DESC LIMIT 1";
 
             using SqliteCommand command = new(sql, connection);
             command.Parameters.AddWithValue("@val_puuid", puuid);
@@ -253,6 +281,90 @@ namespace ValorantApp.Database.Extensions
             }
 
             return MatchStats.CreateFromRow(reader);
+        }
+
+        // Positive counts are wins; negative counts are losses.
+        public static int GetCompetitiveStreak(MatchStats stats, Matches match)
+        {
+            if (ModesExtension.ModeFromString(match.Mode.Safe()) != Modes.Competitive || match.Game_Start is not long start)
+                return 0;
+            bool? result = StreakResult(stats.Won, stats.Team, match.Blue_Team_Rounds_Won, match.Red_Team_Rounds_Won, match.Blue_Team_Win);
+            if (!result.HasValue) return 0;
+
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+            using SqliteCommand command = new(@"SELECT ms.won, ms.team, m.blue_team_rounds_won, m.red_team_rounds_won, m.blue_team_win
+                FROM MatchStats ms JOIN Matches m ON m.match_id = ms.match_id
+                WHERE ms.val_puuid = @puuid AND ms.mode = @mode COLLATE NOCASE AND m.game_start < @start
+                ORDER BY m.game_start DESC", connection);
+            command.Parameters.AddWithValue("@puuid", stats.Val_puuid);
+            command.Parameters.AddWithValue("@mode", Modes.Competitive.ToDescriptionString());
+            command.Parameters.AddWithValue("@start", start);
+            using SqliteDataReader reader = command.ExecuteReader();
+            int count = 1;
+            while (reader.Read())
+            {
+                bool? previous = StreakResult(reader.IsDBNull(0) ? null : reader.GetBoolean(0),
+                    reader.IsDBNull(1) ? null : reader.GetString(1),
+                    reader.IsDBNull(2) ? null : reader.GetByte(2), reader.IsDBNull(3) ? null : reader.GetByte(3),
+                    reader.IsDBNull(4) ? null : reader.GetBoolean(4));
+                if (previous != result) break;
+                count++;
+            }
+            return result.Value ? count : -count;
+        }
+
+        internal static bool? StreakResult(bool? won, string? team, byte? blue, byte? red, bool? blueWin)
+        {
+            if (won.HasValue) return won;
+            // Missing team data is stored as 0-0 rounds by MatchesExtension.CreateFromJson.
+            if (!blue.HasValue || !red.HasValue || blue == red || !blueWin.HasValue) return null;
+            if (string.Equals(team, "blue", StringComparison.OrdinalIgnoreCase)) return blueWin;
+            if (string.Equals(team, "red", StringComparison.OrdinalIgnoreCase)) return !blueWin.Value;
+            return null;
+        }
+
+        public static List<string> GetNewerCompMatchIds(string puuid, long gameStart)
+        {
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+            using SqliteCommand command = new(@"SELECT ms.match_id FROM MatchStats ms
+                JOIN Matches m ON ms.match_id = m.match_id
+                WHERE ms.val_puuid = @puuid AND ms.mode = @mode COLLATE NOCASE AND m.game_start > @game_start", connection);
+            command.Parameters.AddWithValue("@puuid", puuid);
+            command.Parameters.AddWithValue("@mode", Modes.Competitive.ToDescriptionString());
+            command.Parameters.AddWithValue("@game_start", gameStart);
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<string> ids = [];
+            while (reader.Read()) ids.Add(reader.GetString(0));
+            return ids;
+        }
+
+        public static List<MatchStats> GetLast10Competitive(string puuid)
+        {
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+            using SqliteCommand command = new(@"SELECT ms.*, m.blue_team_rounds_won, m.red_team_rounds_won, m.blue_team_win FROM MatchStats ms
+                JOIN Matches m ON ms.match_id = m.match_id
+                WHERE ms.val_puuid = @puuid AND ms.mode = @mode COLLATE NOCASE
+                ORDER BY m.game_start DESC LIMIT 10", connection);
+            command.Parameters.AddWithValue("@puuid", puuid);
+            command.Parameters.AddWithValue("@mode", Modes.Competitive.ToDescriptionString());
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<MatchStats> matches = [];
+            while (reader.Read())
+            {
+                MatchStats stats = MatchStats.CreateFromRow(reader);
+                int blue = reader.GetOrdinal("blue_team_rounds_won");
+                int red = reader.GetOrdinal("red_team_rounds_won");
+                int blueWin = reader.GetOrdinal("blue_team_win");
+                stats.Won = StreakResult(stats.Won, stats.Team,
+                    reader.IsDBNull(blue) ? null : reader.GetByte(blue),
+                    reader.IsDBNull(red) ? null : reader.GetByte(red),
+                    reader.IsDBNull(blueWin) ? null : reader.GetBoolean(blueWin));
+                matches.Add(stats);
+            }
+            return matches;
         }
 
         public static IEnumerable<MatchStats> GetCompMatchStats(string puuid, DateTime startDateUTC, DateTime endDateUTC)
@@ -289,7 +401,7 @@ namespace ValorantApp.Database.Extensions
             return matches;
         }
 
-        public static IEnumerable<MatchStats> GetMatchStatsExceptForDeathMatch(string puuid, DateTime startDateUTC, DateTime endDateUTC)
+        public static IEnumerable<MatchStats> GetAllMatchStats(string puuid, DateTime startDateUTC, DateTime endDateUTC)
         {
             List<MatchStats> matches = [];
 
@@ -301,7 +413,6 @@ namespace ValorantApp.Database.Extensions
                 FROM MatchStats ms
                 JOIN Matches m ON ms.match_id = m.match_id
                 WHERE ms.val_puuid = @val_puuid
-                AND ms.mode != @mode COLLATE NOCASE
                 AND m.game_start_patched_utc >= @start_date
                 AND m.game_start_patched_utc <= @end_date
                 ORDER BY m.game_start_patched_utc DESC;
@@ -309,7 +420,6 @@ namespace ValorantApp.Database.Extensions
 
             using SqliteCommand command = new(sql, connection);
             command.Parameters.AddWithValue("@val_puuid", puuid);
-            command.Parameters.AddWithValue("@mode", Modes.Deathmatch.ToDescriptionString());
             command.Parameters.AddWithValue("@start_date", startDateUTC);
             command.Parameters.AddWithValue("@end_date", endDateUTC);
 
@@ -444,11 +554,9 @@ namespace ValorantApp.Database.Extensions
             PlayerAbilityCastsJson? abilities = player.Ability_Casts;
 
             DateTime? gameStartPatched = null;
-            if (!string.IsNullOrEmpty(metadata.Game_Start_Patched) && DateTime.TryParse(metadata.Game_Start_Patched, out DateTime parsedStartPatched))
+            if (!string.IsNullOrEmpty(metadata.Game_Start_Patched) && DateTime.TryParse(metadata.Game_Start_Patched, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime parsedStartPatched))
             {
-                TimeZoneInfo sourceTimeZone = TimeZoneInfo.Utc; // Source timezone (UTC)
-                TimeZoneInfo targetTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time"); // Target timezone
-                gameStartPatched = TimeZoneInfo.ConvertTime(parsedStartPatched, sourceTimeZone, targetTimeZone); ;
+                gameStartPatched = parsedStartPatched;
             }
 
             PlayerStatsJson? stats = player.Stats;
@@ -533,11 +641,25 @@ namespace ValorantApp.Database.Extensions
                 //}
             }
 
+            bool? won = null;
+            if (ModesExtension.ModeFromString(metadata.Mode.Safe()) != Modes.Deathmatch)
+            {
+                bool blue = string.Equals(player.Team, "blue", StringComparison.OrdinalIgnoreCase);
+                bool red = string.Equals(player.Team, "red", StringComparison.OrdinalIgnoreCase);
+                if (blue || red)
+                {
+                    MatchTeamJson? ownTeam = blue ? match.Teams?.Blue : match.Teams?.Red;
+                    MatchTeamJson? opposingTeam = blue ? match.Teams?.Red : match.Teams?.Blue;
+                    if (ownTeam?.Has_Won == true) won = true;
+                    else if (opposingTeam?.Has_Won == true) won = false;
+                }
+            }
+
             return new MatchStats(
                 metadata.MatchId, puuid, metadata.Map.Safe(), metadata.Mode.Safe(), (byte)metadata.Rounds_Played, player.Character.Safe(), mmr?.Mmr_change_to_last_game ?? 0, doubleKills, tripleKills, quadKills, aces
                 , (byte)(stats?.Kills ?? 0), knifeKills, (byte)(stats?.Deaths ?? 0), knifeDeaths, (byte)(stats?.Assists ?? 0), bodyshot, headshot, (short)score
                 , (short)player.Damage_Made, (byte)(abilities?.C_Cast ?? 0), (byte)(abilities?.Q_Cast ?? 0), (byte)(abilities?.E_Cast ?? 0), (byte)(abilities?.X_Cast ?? 0), damageToAllies, damageFromAllies, gameLength
-                , gameStartPatched, mvp, (byte?)player.CurrentTier, player.Team, (byte)(mmr?.Currenttier ?? 0)
+                , gameStartPatched, mvp, (byte?)player.CurrentTier, player.Team, (byte)(mmr?.Currenttier ?? 0), won
                 );
         }
     }

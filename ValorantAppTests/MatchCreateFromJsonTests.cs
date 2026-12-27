@@ -39,7 +39,6 @@ namespace ValorantAppTests
             Assert.AreEqual("competitive", matches.Mode_Id);
             Assert.AreEqual(1871u, matches.Game_Length);
             Assert.AreEqual(1699144485L, matches.Game_Start);
-            // NOTE: possible bug: MatchesExtension.CreateFromJson parses Game_Start_Patched without converting to UTC
             Assert.AreEqual(new DateTime(2023, 11, 5, 0, 34, 0), matches.Game_Start_Patched_UTC);
             Assert.AreEqual(21, matches.Rounds_Played);
             Assert.AreEqual((byte)13, matches.Blue_Team_Rounds_Won);
@@ -79,8 +78,10 @@ namespace ValorantAppTests
             Assert.AreEqual((short)0, stats.Damage_To_Allies);
             Assert.AreEqual((short)0, stats.Damage_From_Allies);
             Assert.AreEqual(1871u, stats.Game_Length);
-            // NOTE: possible bug: MatchStatsExtension.CreateFromJson converts parsed UTC timestamp to Eastern Standard Time
-            Assert.AreEqual(new DateTime(2023, 11, 4, 20, 34, 0), stats.Game_Start_Patched);
+            Assert.AreEqual(new DateTime(2023, 11, 5, 0, 34, 0), stats.Game_Start_Patched);
+            Assert.AreEqual(DateTimeKind.Utc, matches.Game_Start_Patched_UTC!.Value.Kind);
+            Assert.AreEqual(DateTimeKind.Utc, stats.Game_Start_Patched!.Value.Kind);
+            Assert.AreEqual(matches.Game_Start_Patched_UTC, stats.Game_Start_Patched);
             Assert.IsFalse(stats.MVP);
             Assert.AreEqual((byte)22, stats.Current_Tier);
             Assert.AreEqual("Blue", stats.Team);
@@ -139,7 +140,10 @@ namespace ValorantAppTests
             Assert.AreEqual((short)0, stats.Damage_To_Allies);
             Assert.AreEqual((short)0, stats.Damage_From_Allies);
             Assert.AreEqual(676u, stats.Game_Length);
-            Assert.AreEqual(new DateTime(2023, 11, 1, 11, 25, 0), stats.Game_Start_Patched);
+            Assert.AreEqual(new DateTime(2023, 11, 1, 15, 25, 0), stats.Game_Start_Patched);
+            Assert.AreEqual(DateTimeKind.Utc, matches.Game_Start_Patched_UTC!.Value.Kind);
+            Assert.AreEqual(DateTimeKind.Utc, stats.Game_Start_Patched!.Value.Kind);
+            Assert.AreEqual(matches.Game_Start_Patched_UTC, stats.Game_Start_Patched);
             Assert.IsFalse(stats.MVP);
             Assert.AreEqual((byte)0, stats.Current_Tier);
             Assert.AreEqual("Red", stats.Team);
@@ -199,7 +203,10 @@ namespace ValorantAppTests
             Assert.AreEqual((short)0, stats.Damage_To_Allies);
             Assert.AreEqual((short)0, stats.Damage_From_Allies);
             Assert.AreEqual(517u, stats.Game_Length);
-            Assert.AreEqual(new DateTime(2024, 1, 10, 22, 11, 0), stats.Game_Start_Patched);
+            Assert.AreEqual(new DateTime(2024, 1, 11, 3, 11, 0), stats.Game_Start_Patched);
+            Assert.AreEqual(DateTimeKind.Utc, matches.Game_Start_Patched_UTC!.Value.Kind);
+            Assert.AreEqual(DateTimeKind.Utc, stats.Game_Start_Patched!.Value.Kind);
+            Assert.AreEqual(matches.Game_Start_Patched_UTC, stats.Game_Start_Patched);
             Assert.IsFalse(stats.MVP);
             Assert.AreEqual((byte)0, stats.Current_Tier);
             Assert.AreEqual(Player03Puuid, stats.Team);
@@ -216,6 +223,24 @@ namespace ValorantAppTests
             Assert.IsNull(MatchStatsExtension.CreateFromJson(null, null, EthanPuuid));
             Assert.IsNull(MatchStatsExtension.CreateFromJson(new MatchJson(), null, EthanPuuid));
             Assert.IsNull(MatchStatsExtension.CreateFromJson(new MatchJson { Players = new MatchPlayersJson() }, null, EthanPuuid));
+        }
+
+        [DataTestMethod]
+        [DataRow(null)]
+        [DataRow("")]
+        [DataRow("invalid timestamp")]
+        public void CreateFromJson_InvalidTimestamp_PreservesDefaults(string? timestamp)
+        {
+            var matchJson = LoadMatch("Matches_11_4_2023.json");
+            matchJson.Metadata!.Game_Start_Patched = timestamp;
+
+            var matches = MatchesExtension.CreateFromJson(matchJson);
+            var stats = MatchStatsExtension.CreateFromJson(matchJson, null, EthanPuuid);
+
+            Assert.IsNotNull(matches);
+            Assert.IsNotNull(stats);
+            Assert.AreEqual(default(DateTime), matches.Game_Start_Patched_UTC);
+            Assert.IsNull(stats.Game_Start_Patched);
         }
 
         [TestMethod]

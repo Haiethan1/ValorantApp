@@ -101,7 +101,7 @@ kubectl -n shamebot get pods   # wait for the bot pod to terminate
 cd <nas-app-dir>   # set VALORANTAPP_TAG=<known-good SHA> in .env: the local :latest may be old
 docker compose pull && docker compose up -d
 ```
-Note that re-running `kubectl apply -k` resets `replicas` back to `1`. To return to the Pi: [plans/nas-move.md](plans/nas-move.md).
+Note that re-running `kubectl apply -k` resets `replicas` back to `1`. There is no automatic daily report on Docker Compose (no `daily-report` CronJob runs there). To return to the Pi: [plans/nas-move.md](plans/nas-move.md).
 
 ## Monitoring (NAS)
 **Status:** In-cluster monitoring (`deploy/k8s/monitoring/`) is **not installed yet**. The old Docker Compose Prometheus and Grafana stack in `monitoring/` (deployed to `<nas-monitoring-dir>`) can no longer scrape `valorantapp:9464` over `valorantapp_default` now that the bot runs in k3d, so its `BotDown` alert is a false alarm while the bot runs in k3d. The steps below are for this Compose stack (used during a rollback); for k3d see [Monitoring (k3d cluster)](#monitoring-k3d-cluster).

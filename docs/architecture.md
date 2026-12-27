@@ -5,7 +5,7 @@
             ┌───────────────── NAS, Docker (prod) ──────────────────┐
  Discord ◄──┤ ValorantApp (.NET 10, linux-x64)                       │
  gateway    │   ├─ Discord.Net client + slash commands              │
-            │   ├─ BaseValorantProgram: 30s poll timer, daily timer │──► HenrikDev API
+            │   ├─ BaseValorantProgram: 30s poll, status timers     │──► HenrikDev API
             │   ├─ SQLite myDatabase.db                             │    api.henrikdev.xyz/valorant/
             │   └─ logs.txt / apilogs.txt (Serilog, rolling 10 MB)  │
             └───────────────────────────────────────────────────────┘
@@ -14,8 +14,8 @@
 ## Startup (`ValorantApp/Program.cs`)
 1. `ITable.CreateTables` runs `CREATE TABLE IF NOT EXISTS` against **SQLite only**. A missing
    `myDatabase.db` is created empty.
-2. Serilog: two rolling file sinks in the working directory. `logs.txt` gets general logs.
-   `apilogs.txt` gets entries tagged with the `ApiLog` property. 10 MB per file; 5 retained for `logs.txt`, 10 for `apilogs.txt`.
+2. Serilog: two rolling file sinks in the working directory. `apilogs.txt` gets entries tagged with the `ApiLog` property only; other entries go to `logs.txt` and the console. API failures also write a warning pointing to the API log.
+   Files are 10 MB each; 5 retained for `logs.txt`, 10 for `apilogs.txt`.
 3. DI container: named `HttpClient` for HenrikDev (base `https://api.henrikdev.xyz/valorant/`,
    `Authorization: <Henrik:ApiKey>`, minimal HTTP logger), singletons for `BaseValorantProgram`,
    `DiscordSocketClient` (all gateway intents), `InteractionService`, `DiscordBotSlashCommands`.
@@ -24,27 +24,35 @@
    commands are bulk-overwritten globally.
 
 ## Runtime loops (`Valorant/BaseValorantProgram.cs`)
+
+The poll loop, its deadlines, health tracking and watchdog live in `Valorant/PollLoop.cs`; `BaseValorantProgram` supplies the tick body.
+Daily and act report scheduling and building live in `Valorant/DailyReports.cs`.
+Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`. Competitive recaps show each tracked player’s current win or loss streak when it reaches three; draws end the streak and other modes are ignored.
+
 - **Match poll loop.** Starts after 1 min, then waits 30 s after each tick finishes. A per-instance non-overlapping
   tick guard (`_tickGuard`) skips a tick with a warning if one is still running. Each tick enforces a 5-minute
   deadline on HenrikDev calls (linked to the shutdown token); if the deadline trips it logs one error, counts
-  unfinished players as failed, posts any already-stored matches, and still advances the cursor so a hanging batch
-  cannot starve others. Selects up to 15 active users (`is_active = 1`)
+  unfinished players as failed, posts the matches found so far, and still advances the cursor for the whole batch,
+  putting players after the one in progress first and that one last, so a hanging call cannot starve others.
+  Selects up to 15 active users (`is_active = 1`)
   from `ValorantUsers` ordered by `next_poll_at` (`NULL`s first, then oldest `next_poll_at`, then `rowid`),
   updates `last_polled_at` and `next_poll_at` (strictly increasing per user, in poll order, so the order is FIFO
   across restarts) after polling, fetches each user's latest match from HenrikDev, skips already-stored matches,
-  writes `Matches`/`MatchStats` to SQLite, then either posts a recap embed (and rank promotions/demotions)
-  directly (`Outbox:Enabled = false`) or, by default, enqueues `match_recap` / `rank_change` rows (and, when a
-  ranked competitive player's MMR is not yet available, an `rr_update` row) into the
-  SQLite `outbox` table (`Outbox:Enabled`, default `true` since #300; set `VALORANTAPP_Outbox__Enabled=false` to post directly).
+  then either writes `Matches`/`MatchStats` to SQLite and posts a recap embed (and rank promotions/demotions)
+  directly (`Outbox:Enabled = false`) or, by default, writes them in one transaction with the match's `match_recap`
+  rows (and, when a ranked competitive player's MMR is not yet available, an `rr_update` row) into the
+  SQLite `outbox` table, then enqueues `rank_change` rows (`Outbox:Enabled`, default `true` since #300; set
+  `VALORANTAPP_Outbox__Enabled=false` to post directly). One failing recap row is left out; if anything else in
+  that transaction fails, nothing is stored and the match is tried again on a later tick (#346).
   `ReloadFromDB` rebuilds the user map under a short private lock and swaps the `volatile` reference atomically
   without waiting for a running tick (keeping the old map on DB error); each user's `ChannelIds` is a
   set that is replaced, never changed in place, under a per-user lock that also covers the DB write.
 - **Outbox dispatcher loop (`DiscordBot/OutboxDispatcher.cs`).** Uses `PeriodicTimer`. When `Outbox:Enabled` is `true`, polls
   the `outbox` table every 5 s, claims due `pending` rows (or reclaims `sending` rows past the 5-minute lease
   timeout for at-least-once delivery; `rr_update` rows are claimed after other kinds and have a 40-attempt limit),
-  sends via `IDiscordNotifier` (saving `message_id`), and retries transient failures with
+  checks guild membership at send time and omits confirmed departed players; if none remain it marks the row sent without a message. Unknown membership preserves delivery. It sends via `IDiscordNotifier` (saving `message_id`), and retries transient failures with
   exponential backoff (marking `dead` after 8 attempts or on non-retryable Discord errors). For `rr_update` rows,
-  `BaseValorantProgram.ProcessRrUpdateAsync` re-fetches MMR (with a 15 s budget), saves `rr_change`/`new_tier`,
+  `RrUpdates.ProcessRrUpdateAsync` re-fetches MMR (with a 15 s budget), saves `rr_change`/`new_tier`,
   queues any missed `rank_change` notice without mutating shared user state, and updates recap payloads (and edits
   sent embeds via `EditEmbedAsync` once, showing `⏳ pending` then `unavailable` at 32 min, or the RR number when it
   arrives); retries back off to 32 min, then hourly up to 24 h. It also prunes
@@ -54,21 +62,30 @@
 - **Daily loop.** Loops with `Task.Delay` against an explicit next-run UTC target instead of a fixed 24 h
   `PeriodicTimer`, running once `NowUtc >= next` and then advancing `next` to the first 11:00 UTC strictly after
   both `now` and the previous target (`GenericUtils/TimerUtils.cs`) so early wakes or starts at 11:00 cannot
-  double-run. In k3d the `daily-report` CronJob (#274, `ValorantApp.dll daily-report`) queues the same rows at that time and the dedupe keys keep one copy. Posts daily reports, plus the act summary on an act's last day (queued as `daily_report` outbox rows when the outbox is enabled) and
-  updates the bot's activity status (matches found and server count; no longer shows 'Events Processed').
+  double-run. The bot only updates its activity status (matches found and server count; no longer shows 'Events Processed').
+  Daily reports and act summaries on an act's last day are queued by the k3d `daily-report` CronJob
+  (#274, `ValorantApp.dll daily-report`), which writes `daily_report` outbox rows when the outbox is enabled; with the
+  outbox disabled no automatic daily report is sent. After startup or a polling gap, the bot backfills up to ten matches per player silently, then catches up missed daily reports within 3 days and act reports within 7 days. The CronJob defers while a polling gap remains and catches up eligible reports before today's report. Without the CronJob (Docker Compose), reports go out only as catch-up after a restart or polling gap, not daily.
   Heatmap event capture and the 90-day purge were removed with the SQL Server code (#195).
+  The last completed report timestamp is persisted in `daily_report_status` by the CronJob and bot so it survives restarts
+  and stays visible to the bot's metric; `/devdailyreport` does not count, and a fresh install shows the first start time (#319).
 - Each loop awaits its work, so it never overlaps itself.
 - **Shutdown.** On SIGTERM/SIGINT, `StopAsync` cancels pending HenrikDev calls, while matches already stored still get their recap. The bot waits up to 8 s for running work (Docker kills at 10 s) and logs a warning if it had to give up.
 
 ## Slash commands (`DiscordBot/DiscordBotSlashCommands.cs`, registered in `Program.cs`)
 | Command | Purpose |
 |---|---|
+| `/help` | List available commands and their descriptions |
+| `/stats [act]` | Your competitive averages and map records for an act (current act by default) |
+| `/stack player1 player2 player3 player4 player5` | Competitive win rate together over the last two months |
 | `/mmr` | Current rank/MMR for a tracked player |
+| `/today` | Your competitive stats since 11:00 UTC |
+| `/last10` | Your last 10 competitive games and totals |
+| `/headshot [days]` | Caller’s competitive headshot percentage overall and per agent (default 30 days) |
 | `/addme` | Link a Riot ID to the caller's Discord account and start tracking |
 | `/addchannel` | Subscribe the current channel to a player's updates |
 | `/deletechannel` | Unsubscribe a channel (or delete the account) |
 | `/deleteuser` | Admin (KickMembers): unlink a user |
-| `/heatmap` | **Unfinished.** Owner-only. Select menus `match_selection` → `round_selection` → `kill_event_selection`, returns a placeholder image |
 
 ## HenrikDev API (`HenrikApi.cs`)
 `HenrikApi` is a stateless typed client (`IHenrikApi`), registered in `Program.BuildServices` with decompression,
@@ -76,8 +93,10 @@ a 100s timeout and pooled connection lifetime. Every call takes a `CancellationT
 
 Endpoints: `v1/account/{name}/{tag}`, `v2/by-puuid/mmr/{region}/{puuid}`,
 `v1/by-puuid/mmr-history/{region}/{puuid}`, `v3/by-puuid/matches/{region}/{puuid}?mode=&map=&size=`.
-Rate limiting is passive. The client reads `x-ratelimit-*` headers and logs a warning at 60% used and
-an error at 80%. It doesn't throttle. The 15-users-per-30s batch size is what keeps usage in budget.
+A shared `HenrikRateLimiter` (80 req/min sliding 60s window, `int.MaxValue` in test mode) and
+`HenrikRateLimitHandler` sit outside `RequestEndOnlyLogger` on `HenrikApiClient`, pausing on 429 or
+`x-ratelimit-remaining: 0` and retrying 429/5xx up to 2 times within a 30s per-call wait budget.
+`HenrikApi` returns a typed status and payload: success, not found, rate limited, server error (including invalid or missing data), or timeout. Caller cancellation and network exceptions still propagate. It also reads `x-ratelimit-*` headers and logs a warning at 60% used and an error at 80%.
 
 ## Game content
 Agents, maps, modes, ranks, and emojis are hardcoded enums with string, image-URL, and Discord-emoji

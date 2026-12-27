@@ -28,8 +28,7 @@ real-Discord smoke test (below), and `[Ignore]`d tests that pin known bugs or st
 `.github/workflows/ci.yml` runs restore, build (Release) and test on Linux for every PR and for pushes to `main` and
 `develop`. It uses no secrets and must stay that way: the suite is hermetic by design. If CI is red, reproduce locally
 with the same three commands (`dotnet restore`, `dotnet build -c Release`, `dotnet test -c Release`). Linux-only
-failures are most likely path case, or time zone ids (the code uses the Windows id `"Eastern Standard Time"`,
-which needs ICU/tzdata on Linux).
+failures are most likely path case.
 
 ## Coverage
 Generate code coverage locally using the Coverlet collector:
@@ -176,7 +175,7 @@ heuristic, so it can't see a weakened fixture or a widened tolerance in a helper
 - **Fixtures are old.** The poller drops matches older than 3 days, so rewrite a fixture's start time before serving
   it (or fix the clock). Prefer the non-competitive Swiftplay fixture (`Matches_10_31_2023.json`) for poll-tick tests:
   competitive matches also need an mmr-history response (see `CompetitiveE2ETests`). The
-  daily report only counts **competitive** matches, so its tests use the competitive fixture seeded straight into SQLite.
+  daily report counts all game modes; its tests seed match fixtures straight into SQLite.
 - **Time:** inject a `FixedTimeProvider` instead of relying on the real date.
 - **E2E recipe** (copy `PollTickE2ETests`): seed via DAOs, build the program with `RecordingNotifier` and a
   `new HenrikApi(httpClient, logger)` whose `HttpClient` sits over a stub handler (route by path; unknown endpoints return
@@ -196,7 +195,6 @@ attach a debugger if pausing at breakpoints). Never run with `VALORANTAPP_ENV=Pr
    poller re-posts it on the next tick if it is still your latest match and under 3 days old.
 
 ## Not covered yet
-- `/heatmap` and the other heatmap commands' owner path (unfinished, owner-only, still inside `DiscordBotSlashCommands`); non-owner refusal is covered by `SlashCommandHandlerTests`.
 - Live Discord slash-command execution end-to-end: bots can't trigger slash commands, so handler wiring (option parsing, embed building, gating, defer/follow-up) is tested against mocked `IInteractionContext` in `SlashCommandHandlerTests` and service logic in `LinkCommandServiceTests`/`MmrCommandServiceTests`.
 - Two tracked players in the same match in the replay: `fake_henrik.py` gives each user their own match, so combined
   recaps are only covered in-process (`RoutingE2ETests`, `EmbedSnapshotTests`).

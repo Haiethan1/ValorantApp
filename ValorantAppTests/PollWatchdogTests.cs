@@ -73,8 +73,8 @@ namespace ValorantAppTests
         {
             // The watchdog must always act first; the probe is the backstop (#257).
             var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
-            var watchdog = (TimeSpan)typeof(BaseValorantProgram).GetField("DefaultStallLimit", flags)!.GetValue(null)!;
-            var probe = (TimeSpan)typeof(BaseValorantProgram).GetField("HealthStallLimit", flags)!.GetValue(null)!;
+            var watchdog = (TimeSpan)typeof(PollLoop).GetField("DefaultStallLimit", flags)!.GetValue(null)!;
+            var probe = (TimeSpan)typeof(PollLoop).GetField("HealthStallLimit", flags)!.GetValue(null)!;
             Assert.IsTrue(probe > watchdog);
         }
 

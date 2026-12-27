@@ -18,6 +18,7 @@ namespace ValorantApp.Database.Extensions
                 createTableQuery.AppendLine(MatchesExtension.CreateTable());
                 createTableQuery.AppendLine(ValorantChannelMappingsExtension.CreateTable());
                 createTableQuery.AppendLine(OutboxExtension.CreateTable());
+                createTableQuery.AppendLine(DailyReportStatusExtension.CreateTable());
 
 
                 using SqliteCommand createTableCommand = new SqliteCommand(createTableQuery.ToString(), connection);
@@ -25,6 +26,7 @@ namespace ValorantApp.Database.Extensions
 
                 ValorantUsersExtension.EnsureColumns(connection);
                 OutboxExtension.EnsureColumns(connection);
+                MatchStatsExtension.EnsureColumns(connection);
             }
             catch (Exception ex)
             {

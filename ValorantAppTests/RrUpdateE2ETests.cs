@@ -917,6 +917,212 @@ namespace ValorantAppTests
             }
         }
 
+        [TestMethod]
+        public Task RrUpdateWriteFails_NothingStored_ThenStoredOnceOnLaterTick() =>
+            AssertFailedWriteIsRetried($"BEFORE INSERT ON outbox WHEN NEW.kind = '{Outbox.KindRrUpdate}'");
+
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task OlderFailedMatchRetriedAfterNewerMatch_DoesNotRestoreOldTier(bool pending)
+        {
+            const string older = "late-older-393";
+            const string newer = "late-newer-393";
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            string olderJson = LoadCompMatch(now.AddMinutes(-90), matchId: older, player1Tier: 21, player2Tier: 21);
+            string newerJson = LoadCompMatch(now.AddMinutes(-20), matchId: newer, player1Tier: 22)
+                .Replace(Player2Puuid, "aaaaaaaa-0000-4000-8000-0000000005f2");
+            bool retry = false;
+            bool resolved = false;
+            SeedUser(Player1Puuid, "Player01", Player1Discord, Channel1);
+            SeedUser(Player2Puuid, "Player42", Player2Discord, Channel1);
+            var handler = new RouterHttpHandler((req, _) =>
+            {
+                string url = req.RequestUri?.ToString() ?? string.Empty;
+                bool first = url.Contains(Player1Puuid, StringComparison.OrdinalIgnoreCase);
+                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                    return Task.FromResult(JsonOk(first ? newerJson : olderJson));
+                if (first && !retry) return Task.FromResult(JsonOk(LoadMmrHistory(newer, 23, 19)));
+                if (pending && !resolved) return Task.FromResult(NotFound());
+                return Task.FromResult(JsonOk(LoadMmrHistory(older, 22, 18)));
+            });
+            var notifier = new RecordingNotifier();
+            using var program = CreateProgram(handler, notifier, clock);
+            ExecuteSql($"CREATE TRIGGER tr_test_late BEFORE INSERT ON MatchStats WHEN NEW.match_id = '{older}' BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;");
+            try
+            {
+                await program.RunPollTickAsync();
+                Assert.IsFalse(MatchesExtension.MatchIdExists(older));
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(newer, Player1Puuid));
+                Assert.AreEqual(23, program.GetValorantUser(Player1Puuid)!.CurrentTier);
+                ExecuteSql("DROP TRIGGER tr_test_late;");
+                retry = true;
+                clock.Advance(TimeSpan.FromMinutes(5));
+                await program.RunPollTickAsync();
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(older, Player1Puuid));
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(older, Player2Puuid));
+                Assert.AreEqual(23, program.GetValorantUser(Player1Puuid)!.CurrentTier);
+                if (pending)
+                {
+                    await program.RunOutboxDispatchAsync();
+                    resolved = true;
+                    clock.Advance(OutboxDispatcher.RrUpdateFirstDelay);
+                    await program.RunOutboxDispatchAsync();
+                    Assert.IsTrue(notifier.Edits.Any(e => e.Embed.Fields.Any(f => f.Value.EndsWith("RR: 18"))));
+                }
+                Assert.AreEqual((byte)22, MatchStatsExtension.GetRow(older, Player1Puuid)!.New_Tier);
+                var rankRows = OutboxExtension.GetAllRows().Where(r => r.Kind == Outbox.KindRankChange).ToList();
+                Assert.IsFalse(rankRows.Any(r => r.Dedupe_key.Contains(older) && r.Dedupe_key.Contains(Player1Puuid)));
+                Assert.IsTrue(rankRows.Any(r => r.Dedupe_key.Contains(older) && r.Dedupe_key.Contains(Player2Puuid)));
+            }
+            finally
+            {
+                ExecuteSql("DROP TRIGGER IF EXISTS tr_test_late;");
+                CleanAll(older);
+                CleanAll(newer);
+            }
+        }
+
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task TwoNewMatchesInOneTick_BothRankNoticesSurvivePendingRr(bool pending)
+        {
+            const string older = "ordered-older-393";
+            const string newer = "ordered-newer-393";
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            string olderJson = LoadCompMatch(now.AddMinutes(-90), matchId: older, player1Tier: 21, player2Tier: 21);
+            string newerJson = LoadCompMatch(now.AddMinutes(-20), matchId: newer, player1Tier: 22)
+                .Replace(Player2Puuid, "aaaaaaaa-0000-4000-8000-0000000005f2");
+            bool resolved = !pending;
+            SeedUser(Player1Puuid, "Player01", Player1Discord, Channel1);
+            SeedUser(Player2Puuid, "Player42", Player2Discord, Channel1);
+            var handler = new RouterHttpHandler((req, _) =>
+            {
+                string url = req.RequestUri?.ToString() ?? string.Empty;
+                bool first = url.Contains(Player1Puuid, StringComparison.OrdinalIgnoreCase);
+                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                    return Task.FromResult(JsonOk(first ? newerJson : olderJson));
+                var history = JObject.Parse(LoadMmrHistory(newer, 23, 19));
+                if (resolved) ((JArray)history["data"]!).Add(JObject.Parse(LoadMmrHistory(older, 22, 18))["data"]![0]!.DeepClone());
+                return Task.FromResult(JsonOk(history.ToString(Newtonsoft.Json.Formatting.None)));
+            });
+            using var program = CreateProgram(handler, new RecordingNotifier(), clock);
+            try
+            {
+                await program.RunPollTickAsync();
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(older, Player1Puuid));
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(newer, Player1Puuid));
+                if (pending)
+                {
+                    await program.RunOutboxDispatchAsync();
+                    resolved = true;
+                    clock.Advance(OutboxDispatcher.RrUpdateFirstDelay);
+                    await program.RunOutboxDispatchAsync();
+                }
+                var rankRows = OutboxExtension.GetAllRows().Where(r => r.Kind == Outbox.KindRankChange).ToList();
+                Assert.IsTrue(rankRows.Any(r => r.Dedupe_key.Contains(older) && r.Dedupe_key.Contains(Player1Puuid)));
+                Assert.IsTrue(rankRows.Any(r => r.Dedupe_key.Contains(newer) && r.Dedupe_key.Contains(Player1Puuid)));
+            }
+            finally
+            {
+                CleanAll(older);
+                CleanAll(newer);
+            }
+        }
+
+        [TestMethod]
+        public Task SecondStatsWriteFails_NothingStored_ThenStoredOnceOnLaterTick() =>
+            AssertFailedWriteIsRetried($"BEFORE INSERT ON MatchStats WHEN EXISTS (SELECT 1 FROM MatchStats WHERE match_id = '{DefaultMatchId}')");
+
+        [TestMethod]
+        public Task StatsWriteFailsWithMmrReady_NoRankNotice_ThenQueuedOnLaterTick() =>
+            AssertFailedWriteIsRetried($"BEFORE INSERT ON MatchStats", mmrReady: true);
+
+        [TestMethod]
+        public async Task OutboxOff_StatsWriteFailsOnce_RetriedInTheSameTick()
+        {
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+            string matchJson = LoadCompMatch(clock.GetUtcNow().UtcDateTime.AddMinutes(-20), player1Tier: 21, player2Tier: 21);
+            string mmrJson = LoadMmrHistory(DefaultMatchId, newTier: 22, rrChange: 18);
+
+            SeedUser(Player1Puuid, "Player01", Player1Discord, Channel1);
+            SeedUser(Player2Puuid, "Player42", Player2Discord, Channel1);
+            var handler = new RouterHttpHandler((req, _) =>
+            {
+                string url = req.RequestUri?.ToString() ?? string.Empty;
+                return Task.FromResult(JsonOk(url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? matchJson : mmrJson));
+            });
+            using var program = CreateProgram(handler, new RecordingNotifier(), clock, outboxEnabled: false);
+
+            ExecuteSql("CREATE TABLE test_fail_once (n INTEGER); INSERT INTO test_fail_once VALUES (1);");
+            ExecuteSql("CREATE TRIGGER tr_test_fail_once BEFORE INSERT ON MatchStats WHEN (SELECT n FROM test_fail_once) = 1 " +
+                "BEGIN UPDATE test_fail_once SET n = 0; SELECT RAISE(FAIL, 'simulated write failure'); END;");
+            try
+            {
+                await program.RunPollTickAsync();
+
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(DefaultMatchId, Player1Puuid));
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(DefaultMatchId, Player2Puuid));
+            }
+            finally
+            {
+                ExecuteSql("DROP TRIGGER IF EXISTS tr_test_fail_once; DROP TABLE IF EXISTS test_fail_once;");
+                CleanAll();
+            }
+        }
+
+        /// <summary>Two tracked players in one ranked match, with one write of the first tick failing.</summary>
+        private static async Task AssertFailedWriteIsRetried(string failingWrite, bool mmrReady = false)
+        {
+            var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+            string matchJson = LoadCompMatch(clock.GetUtcNow().UtcDateTime.AddMinutes(-20), player1Tier: 21, player2Tier: 21);
+            string mmrJson = LoadMmrHistory(DefaultMatchId, newTier: 22, rrChange: 18);
+
+            SeedUser(Player1Puuid, "Player01", Player1Discord, Channel1);
+            SeedUser(Player2Puuid, "Player42", Player2Discord, Channel1);
+            var handler = new RouterHttpHandler((req, _) =>
+            {
+                string url = req.RequestUri?.ToString() ?? string.Empty;
+                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
+                return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
+            });
+            using var program = CreateProgram(handler, new RecordingNotifier(), clock);
+
+            ExecuteSql($"CREATE TRIGGER tr_test_fail_save {failingWrite} BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;");
+            try
+            {
+                await program.RunPollTickAsync();
+
+                Assert.IsFalse(MatchesExtension.MatchIdExists(DefaultMatchId));
+                Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(DefaultMatchId, Player1Puuid));
+                Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(DefaultMatchId, Player2Puuid));
+                Assert.AreEqual(0, OutboxExtension.GetAllRows().Count);
+                // Both players were polled and both found the match; it is processed once.
+                Assert.AreEqual(2, handler.MmrCallCount());
+
+                ExecuteSql("DROP TRIGGER tr_test_fail_save;");
+                clock.Advance(TimeSpan.FromMinutes(5));
+                await program.RunPollTickAsync();
+
+                Assert.IsTrue(MatchesExtension.MatchIdExists(DefaultMatchId));
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(DefaultMatchId, Player1Puuid));
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(DefaultMatchId, Player2Puuid));
+                List<Outbox> rows = OutboxExtension.GetAllRows();
+                Assert.AreEqual(1, rows.Count(r => r.Kind == Outbox.KindMatchRecap));
+                Assert.AreEqual(mmrReady ? 0 : 1, rows.Count(r => r.Kind == Outbox.KindRrUpdate));
+                Assert.AreEqual(mmrReady ? 2 : 0, rows.Count(r => r.Kind == Outbox.KindRankChange));
+                Assert.AreEqual(4, handler.MmrCallCount());
+            }
+            finally
+            {
+                ExecuteSql("DROP TRIGGER IF EXISTS tr_test_fail_save;");
+                CleanAll();
+            }
+        }
+
         private sealed class ListLogger : ILogger<BaseValorantProgram>
         {
             public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();

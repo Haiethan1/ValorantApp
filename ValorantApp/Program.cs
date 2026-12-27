@@ -16,6 +16,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using ValorantApp.Database.Extensions;
 using ValorantApp.DiscordBot;
+using ValorantApp.GenericUtils;
 using ValorantApp.Valorant;
 
 namespace ValorantApp
@@ -32,6 +33,10 @@ namespace ValorantApp
 
         static void Main(string[] args)
         {
+            LogUnhandledExceptions();
+            bool dailyReportJob = args is ["daily-report"];
+            ConfigureLogging(toFiles: !dailyReportJob);
+
             AppOptions options = AppOptions.FromEnvironment();
 
             if (options.TestMode)
@@ -39,11 +44,6 @@ namespace ValorantApp
                 // Fail closed: never the configured database.
                 DbSettings.Sqlite = $"Data Source={options.SqlitePath}";
             }
-
-            bool dailyReportJob = args is ["daily-report"];
-            ConfigureLogging(toFiles: !dailyReportJob);
-            // Before anything else can fail, so a crash during startup is logged too.
-            LogUnhandledExceptions(new SerilogLoggerFactory().CreateLogger<ValorantApp>());
 
             // Fail fast on missing secrets, before the database is touched. Logs key names only.
             AppConfig.Load(options);
@@ -93,6 +93,11 @@ namespace ValorantApp
             if (!DatabaseExists(DbSettings.Sqlite))
             {
                 throw new InvalidOperationException("The SQLite database does not exist. Refusing to run the daily report job.");
+            }
+
+            if (!ITable.CreateTables(DbSettings.Sqlite))
+            {
+                throw new InvalidOperationException("Could not open or create the SQLite database tables. Refusing to run the daily report job; see the earlier error for the cause.");
             }
 
             using ServiceProvider serviceProvider = BuildServices(options);
@@ -167,10 +172,25 @@ namespace ValorantApp
             }
         }
 
-        private static void LogUnhandledExceptions(ILogger<ValorantApp> logger)
+        private static void LogUnhandledExceptions()
         {
-            AppDomain.CurrentDomain.UnhandledException += (_, e) => logger.LogCritical(e.ExceptionObject as Exception, "Unhandled exception, the process is exiting.");
-            TaskScheduler.UnobservedTaskException += (_, e) => logger.LogError(e.Exception, "Unobserved task exception.");
+            // Created per event: this is registered before ConfigureLogging, and a logger keeps the config it was made with.
+            static ILogger<ValorantApp> Logger() => new SerilogLoggerFactory().CreateLogger<ValorantApp>();
+
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            {
+                ILogger<ValorantApp> logger = Logger();
+                logger.LogCritical(e.ExceptionObject as Exception, "Unhandled exception, the process is exiting.");
+                Console.Error.WriteLine("Unhandled exception. " + e.ExceptionObject);
+                Log.CloseAndFlush();
+                // As PID 1 (no init) the runtime's abort() is ignored and the process spins instead of exiting (#394).
+                Environment.Exit(1);
+            };
+            TaskScheduler.UnobservedTaskException += (_, e) =>
+            {
+                ILogger<ValorantApp> logger = Logger();
+                logger.LogError(e.Exception, "Unobserved task exception.");
+            };
         }
 
         private static void ConfigureLogging(bool toFiles)
@@ -205,6 +225,8 @@ namespace ValorantApp
             Log.Logger = config.CreateLogger();
         }
 
+        internal const int HenrikRateLimitPerMinute = 80;
+
         /// <summary>
         /// Builds the service container. Creating it has no side effects on Discord (the client is constructed but
         /// never connected until <see cref="RunBotAsync"/>), so tests can call it too.
@@ -219,13 +241,8 @@ namespace ValorantApp
                 LogGatewayIntentWarnings = false
             };
 
-            //DiscordRestConfig discordRestConfig = new DiscordRestConfig()
-            //{
-            //    // Other config options can be presented here.
-            //    GatewayIntents = GatewayIntents.All
-            //};
-
             ServiceCollection services = new ServiceCollection();
+            services.AddSingleton(new HenrikRateLimiter(TimeProvider.System, options.TestMode ? int.MaxValue : HenrikRateLimitPerMinute));
             services.AddHttpClient<IHenrikApi, HenrikApi>("HenrikApiClient", client =>
             {
                 client.BaseAddress = new Uri(options.HenrikBaseUrl);
@@ -241,7 +258,8 @@ namespace ValorantApp
             {
                 AutomaticDecompression = DecompressionMethods.All,
                 PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-            });
+            })
+            .AddHttpMessageHandler(sp => new HenrikRateLimitHandler(sp.GetRequiredService<HenrikRateLimiter>()));
             services.AddLogging(loggingBuilder => loggingBuilder.AddSerilog(dispose: true));
             services.UseMinimalHttpLogger();
             services.AddSingleton<TimeProvider>(options.TestMode && options.FixedNow.HasValue ? new FixedTimeProvider(options.FixedNow.Value) : TimeProvider.System);
@@ -255,15 +273,13 @@ namespace ValorantApp
             }
             services.AddSingleton<BaseValorantProgram>();
             services.AddSingleton(new DiscordSocketClient(discordSocketConfig));
-            //services.AddSingleton(new DiscordRestClient(discordRestConfig));
             services.AddSingleton(x => new InteractionService(x.GetRequiredService<DiscordSocketClient>()));
-            //services.AddSingleton<InteractionHandler>();
             services.AddSingleton<ValorantApp>();
             services.AddSingleton<LinkCommandService>();
             services.AddSingleton<MmrCommandService>();
+            services.AddSingleton<Last10CommandService>();
+            services.AddSingleton<StatsCommandService>();
             services.AddSingleton<DiscordBotSlashCommands>();
-
-            //services.AddLogging()
 
             return services.BuildServiceProvider();
         }
@@ -349,7 +365,7 @@ namespace ValorantApp
 
         private void TouchCommandCounters()
         {
-            foreach (string command in new[] { "mmr", "addme", "addchannel", "deletechannel", "deleteuser", "heatmap" })
+            foreach (string command in new[] { "mmr", "stats", "stack", "addme", "addchannel", "deletechannel", "deleteuser" })
             {
                 _commandCount.Add(0, new KeyValuePair<string, object?>("command", command), new KeyValuePair<string, object?>("outcome", "ok"));
                 _commandCount.Add(0, new KeyValuePair<string, object?>("command", command), new KeyValuePair<string, object?>("outcome", "error"));
@@ -441,68 +457,7 @@ namespace ValorantApp
             _logger.LogInformation($"{_client.CurrentUser.Username} is connected!");
 
             // Let's do our global command
-            List<SlashCommandBuilder> globalCommandList = new()
-            {
-                new SlashCommandBuilder()
-                    .WithName("mmr")
-                    .WithDescription("Get user's Valorant MMR")
-                    .AddOption("username", ApplicationCommandOptionType.User, "The username of the user to get MMR for", isRequired: false)
-                    .WithContextTypes(InteractionContextType.Guild),
-                new SlashCommandBuilder()
-                    .WithName("addme")
-                    .WithDescription("Add your Valorant account to the bot")
-                    .AddOption("username", ApplicationCommandOptionType.String, "Your Valorant Riot ID", isRequired: true)
-                    .AddOption("tagname", ApplicationCommandOptionType.String, "Your Valorant Riot tag", isRequired: true)
-                    .WithContextTypes(InteractionContextType.Guild),
-                new SlashCommandBuilder()
-                    .WithName("addchannel")
-                    .WithDescription("Add this channel to shamebot's send messages for you")
-                    .WithContextTypes(InteractionContextType.Guild),
-                new SlashCommandBuilder()
-                    .WithName("deletechannel")
-                    .WithDescription("Delete this channel for your account in shamebot, and your account if channels is empty.")
-                    .WithContextTypes(InteractionContextType.Guild),
-                new SlashCommandBuilder()
-                    .WithName("deleteuser")
-                    .WithDescription("Delete a discord user from shamebot (Admins only)")
-                    .AddOption("username", ApplicationCommandOptionType.User, "The username of the user to delete", isRequired: true)
-                    .WithDefaultMemberPermissions(GuildPermission.KickMembers)
-                    .WithContextTypes(InteractionContextType.Guild),
-                new SlashCommandBuilder()
-                    .WithName("heatmap")
-                    .WithDescription("Generate a heatmap of the selected game")
-                    .WithContextTypes(InteractionContextType.Guild),
-
-            };
-
-            // Dev-only commands: only registered outside Production (dev bot token). Because registration is a
-            // bulk overwrite, a prod start removes them from the prod bot.
-            if (!AppConfig.Current.IsProduction)
-            {
-                globalCommandList.Add(new SlashCommandBuilder()
-                    .WithName("devdeletematch")
-                    .WithDescription("DEV ONLY: forget your latest stored match so it is re-posted on the next poll")
-                    .WithContextTypes(InteractionContextType.Guild));
-                globalCommandList.Add(new SlashCommandBuilder()
-                    .WithName("devdailyreport")
-                    .WithDescription("DEV ONLY: run the daily report now")
-                    .AddOption("days", ApplicationCommandOptionType.Integer, "How many days back (default 1)", isRequired: false)
-                    .AddOption("act", ApplicationCommandOptionType.Boolean, "Run the act-end report for the current act (ignores days)", isRequired: false)
-                    .WithContextTypes(InteractionContextType.Guild));
-            }
-
-            //var commands = await _client.GetGlobalApplicationCommandsAsync();
-            //List<SlashCommandBuilder> newGlobalCommands = new();
-            //foreach (SlashCommandBuilder scb in globalCommandList)
-            //{
-            //    _logger.LogInformation($"Checking command {scb.Name}");
-            //    if (commands.Any(cmd => cmd.Name == scb.Name))
-            //    {
-            //        _logger.LogInformation($"Adding command {scb.Name}");
-            //        newGlobalCommands.Add(scb);
-            //    }
-            //}
-
+            List<SlashCommandBuilder> globalCommandList = SlashCommandCatalog.Build(AppConfig.Current.IsProduction);
 
             try
             {
@@ -521,7 +476,6 @@ namespace ValorantApp
                 // You can send this error somewhere or just print it to the console, for this example we're just going to print it.
                 _logger.LogError(exception, $"Registering global commands failed: {json}");
             }
-            //return Task.CompletedTask;
 
             await _program.UpdateDiscordBotConfig();
         }
@@ -585,19 +539,5 @@ namespace ValorantApp
                 }
             }
         }
-
-        //private async Task SelectMenuHandlerAsync(SocketMessageComponent arg)
-        //{
-        //    try
-        //    {
-        //        SocketInteractionContext interactionContext = new SocketInteractionContext(_client, arg);
-        //        await _interactions.inter(interactionContext, _servicesProvider);
-        //    }
-        //    catch (Exception ex)
-        //    {
-        //        await arg.RespondAsync($"Error when executing command {arg.Data}");
-        //        _logger.LogError($"{nameof(HandleInteractionAsync)} exception: {ex}");
-        //    }
-        //}
     }
 }

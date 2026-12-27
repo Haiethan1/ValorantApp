@@ -20,7 +20,9 @@ Usage:
 """
 import argparse
 import collections
+import difflib
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -156,6 +158,32 @@ def replay(base):
     return code, verdict, out_dir
 
 
+def replay_post_changes(out_dir):
+    """Show each changed recording, keeping each side short enough for a report."""
+    posts = []
+    for side in ("base", "head"):
+        with open(os.path.join(out_dir, side, "posts.jsonl"), encoding="utf-8") as f:
+            posts.append([json.dumps(json.loads(line), sort_keys=True, indent=2, ensure_ascii=False)
+                          for line in f if line.strip()])
+    before, after = posts
+    changes = []
+    matcher = difflib.SequenceMatcher(a=before, b=after, autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        for old, new in itertools.zip_longest(before[i1:i2], after[j1:j2]):
+            def display(post):
+                if post is None:
+                    return "(no post)"
+                return post[:2000] + ("\n... (truncated)" if len(post) > 2000 else "")
+            changes.append(f"Changed post {len(changes) + 1}:\n\n"
+                           f"  Before:\n\n" + "\n".join("      " + line for line in display(old).splitlines()) +
+                           "\n\n  After:\n\n" + "\n".join("      " + line for line in display(new).splitlines()))
+    if len(changes) > 10:
+        changes[10:] = [f"{len(changes) - 10} more changed posts not shown; see diff.txt."]
+    return changes
+
+
 def check(tier, base, do_replay, timeouts):
     rows, notes, findings = [], [], []
     fail = incomplete = False
@@ -206,6 +234,10 @@ def check(tier, base, do_replay, timeouts):
                 rows.append(("Replay (synthetic DB)", verdict if rcode in (0, 1) else "HARNESS ERROR"))
                 if rcode == 1:
                     notes.append(f"Replay diff: {out_dir}/diff.txt (explain every changed post in the PR)")
+                    try:
+                        notes.extend(replay_post_changes(out_dir))
+                    except (OSError, ValueError) as e:
+                        notes.append(f"Could not read replay posts: {e}")
                 elif rcode not in (0, 1):
                     fail = True
                     notes.append(f"Replay harness error, see {out_dir}")

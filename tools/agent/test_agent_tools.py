@@ -514,6 +514,36 @@ class VerifyDigestTests(unittest.TestCase):
         self.assertIn("gen_sites.py", self.v.render("full", "develop", res))
 
 
+class VerifyReplayReportTests(unittest.TestCase):
+    def test_report_shows_each_changed_post_and_bounds_content(self):
+        repo = Repo()
+        self.addCleanup(repo.cleanup)
+        v = load_verify()
+        v.ROOT = repo.dir
+        v.shutil.which = lambda name: "/usr/bin/dotnet"
+        v.build = lambda timeout: (True, [])
+        v.tests = lambda timeout: (True, {"passed": 1, "failed": 0, "skipped": 0}, [])
+        v.digest_sites = lambda: (True, [])
+        v.guard = lambda base, timeout=30: ("ok", [])
+        repo.write("ValorantApp/App.cs", "class Changed {}\n")
+        repo.write("output/base/posts.jsonl", '\n'.join(json.dumps(p) for p in [
+            {"text": "unchanged"}, {"text": "old post"}, {"text": "removed"}]))
+        repo.write("output/head/posts.jsonl", '\n'.join(json.dumps(p) for p in [
+            {"text": "unchanged"}, {"text": "new post " + "x" * 3000}]))
+        v.replay = lambda base: (1, "DIFFERENT: posts changed", repo.path("output"))
+
+        result = v.check("full", "develop", True, v.CLI_TIMEOUTS)
+        report = v.render("full", "develop", result)
+        self.assertIn("| Replay (synthetic DB) | DIFFERENT: posts changed |", report)
+        self.assertIn("old post", report)
+        self.assertIn("new post", report)
+        self.assertIn("removed", report)
+        self.assertIn("(no post)", report)
+        self.assertIn("(truncated)", report)
+        self.assertNotIn("unchanged", report)
+        self.assertNotIn("x" * 2001, report)
+
+
 class SmokeContainerTests(unittest.TestCase):
     """The env-file parser behind tools/agent/smoke_container.py (the rest needs Docker)."""
 

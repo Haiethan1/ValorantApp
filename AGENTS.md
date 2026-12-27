@@ -73,7 +73,6 @@ docs/                        project knowledge for humans and agents
 - **Slash commands are registered globally** on every startup (`BulkOverwriteGlobalApplicationCommandsAsync`).
   Global command changes can take time to propagate in Discord.
 - Timezone handling: stored match times are UTC. Daily report fires at 11:00 UTC.
-- Some heatmap commands are gated to the owner's Discord ID (hardcoded). They're unfinished.
 
 ## Agent loop rules
 These keep autonomous work honest. A passing check only means the outputs matched. It doesn't mean the fix is good enough to ship.
@@ -94,17 +93,37 @@ These keep autonomous work honest. A passing check only means the outputs matche
 - **Turn corrections into checks.** When the owner corrects you, propose where that lesson belongs: a rule here, a test,
   or an analyzer/CI check. Prefer the check.
 
+## Planning
+- **All work belongs to a planned release.** Umbrella issue #179 (`Umbrella: ValorantApp roadmap`) lists releases under `## Releases`;
+  each release issue (`Roadmap: vX.Y.Z`) has a `Goal:` line and lists work issues under `## Up next`. Under both headings every list
+  line is `1. #123 short note`. A work issue has a `## Done when` checklist.
+- An open issue in no release is **backlog**. Add backlog to upcoming releases only, never the active one (the first open release)
+  unless the owner says so.
+  Don't start backlog work unless the owner asks.
+- **Exception:** urgent prod bugs (the owner labels them `bug` + `urgent`) don't wait for a release.
+- **New issues:** search open and closed issues first. Write the problem, then `## Done when`; where the owner must decide something,
+  make that an item. Then place it:
+  - The owner asked for the work: add it to the release they name (the active one only if they say so). If they named none, propose an upcoming one and ask.
+  - You found it yourself (follow-up, bug, idea): leave it in the backlog and tell the owner which release it would fit.
+    Unattended workers do the same in their report.
+  - If it looks like an urgent prod bug, say so at once and ask the owner to label it.
+  - A new release (next minor version, listed on #179) only when the owner agrees. Closing a release is the owner's.
+  - Never add the `urgent` label. `agent:ready` is the owner's approval: add it only through the owner's `ready-release` skill,
+    after they approve the list.
+
 ## Release runs
-When the owner names a release scope (an ordered list of issues, tracked on the roadmap issue #179), work through it without waiting for them.
-- **Per issue:** branch `VAL-<n>` from `develop` (never from an unmerged branch unless the owner asks for a stack), implement, run
+When the owner names a release scope (an ordered list of issues, normally a release issue listed on #179), work through it without waiting for them.
+- **Per issue:** branch `VAL-<n>` from `develop` (from an unmerged branch only when stacking, below), implement, run
   `python -I tools/agent/verify.py`, open the PR, review it per [REVIEW.md](REVIEW.md) (the owner's `ship-issue` skill runs the loop).
   Merge only what the "Who merges" rules below allow.
-- **Stacked PRs (only when the owner asks):** base the PR on the lower branch and never merge it while its base is not `develop`.
+- **Stacked PRs (at most three in a stack):** stack when the owner asks, or when the lower PR has passed CI and its reviews and only
+  waits for the owner's merge. Without the owner asking, don't stack on a PR that still needs a decision, has failing checks,
+  may change in review or came from another contributor. Base the PR on the lower branch and never merge it while its base is not `develop`.
   `linked-issue` runs once it points at `develop`; then close and reopen it so CI runs against `develop`. A change lower down
   must be merged up, and needs both reviews again.
 - **Blocked on the owner** (owner-merge files, a decision, a secret, an upload, QA only they can do): label the PR `needs-owner`, add a
   "Needs the owner" section saying exactly what is needed, and **keep working on the next issue**. Never use `--admin` or change rules to get past it.
-  If the next issue depends on the blocked one, say so on the PR and pick an independent issue instead.
+  If the next issue depends on the blocked one, stack on it if the rule above allows; otherwise say so on the PR and pick an independent issue.
 - **Status:** keep one running comment on #179 (done / in review / needs-owner with PR links / next).
 - **Releases stay the owner's:** never merge the `develop` to `main` PR; the owner does a final QA pass first. Only the user-triggered `deploy-nas` skill opens it (never on your own).
 
@@ -120,20 +139,26 @@ When the owner names a release scope (an ordered list of issues, tracked on the 
   a merge there publishes the image prod pulls.
   - Claude may merge into `develop` (merge commit) any PR where **all** of these hold, whatever files or kind of change:
     - every CI job on the PR finished green (`build-and-test`, `linked-issue`, `docker`, `digest-tools`, `test-guard`, `replay`);
-    - the test-weakening guard has no findings, and the replay is IDENTICAL or not needed because no app code changed
+    - the test-weakening guard has no findings, and the replay is IDENTICAL, DIFFERENT with every difference
+      explained by the issue and the PR, or not needed because no app code changed. SKIPPED never counts
       (**CI is green either way, so read both results**);
-    - two reviewers other than the authoring session both posted `VERDICT: ok` for the PR's current head commit;
+    - two reviewers other than the authoring session both posted `VERDICT: ok` for the PR's current head commit. One exception:
+      when the queue script reports Gemini is out, one fresh Claude review is enough for a PR that isn't high-impact
+      (the `high-impact` label, or a file in `.github/high-impact-paths.txt`). A high-impact PR waits for both.
+      Workers never decide that Gemini is out, and until `queue merge` supports this path every merge needs both;
     - nothing in the list below applies. A bug fix also has a test that failed before (say so in the PR).
-  - **The owner merges** a PR with any of these:
-    - guardrails: `.github/`, `tools/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`;
-    - data and secrets: database schema or migrations (`db/`, table definitions), code that deletes stored data, persisted enums
-      (appending members for game content is fine), secrets, `AppConfig.cs` and `AppOptions.cs` (startup safety checks), `.gitignore` and `.dockerignore` (keep secrets out of
-      the repo and the image);
-    - behavior people would see or that spends shared budget: visible Discord changes, a replay that is DIFFERENT or SKIPPED, rate limits;
-    - weaker tests: changed or removed assertions, snapshots, test helpers or fixtures, and any `*.csproj` or setting change
-      that excludes or skips tests.
-  - The release PR is the owner's first look at what Claude merged, so add each merged change to it if one is open (otherwise to the #179 status comment)
-    (with any deploy step and what to QA).
+  - **The owner merges** a PR that touches a file in `.github/protected-paths.txt` (CI, agent rules, the checks and
+    what they compare against) or does either of these to files the list misses:
+    - changes what an agent may do, or what CI or the checks verify;
+    - weakens tests: changed or removed assertions, snapshots, test helpers or fixtures, and any `*.csproj` or setting
+      change that excludes or skips tests. One exception, to this bullet and the one above: adding the name of a new slash
+      command that the linked issue asks for to the exact expected name list in `SlashCommandHandlerTests`, with the
+      assertion and every existing entry unchanged, is not weakening.
+  - Everything else may merge into `develop`, because the owner checks it before it reaches `main`. A change to visible
+    Discord behavior, the database schema, data deletion, persisted enums, secrets, startup checks, rate limits or
+    deploy files needs a `## Check before release` section in its PR: what changed, how to check it, any deploy step.
+  - The release PR is the owner's first look at what Claude merged: it lists each merged change and copies every
+    `## Check before release` section (add them if one is open, otherwise to the #179 status comment).
 - C# style: existing code uses file-scoped classes in block namespaces, `PascalCase` public members,
   static extension classes for DAO and enum helpers. Match the surrounding style. No reformatting churn.
 - Backlog lives in GitHub issues (`gh issue list`).

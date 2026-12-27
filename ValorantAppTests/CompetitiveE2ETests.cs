@@ -195,6 +195,7 @@ namespace ValorantAppTests
                 // DB state assertions
                 Assert.IsTrue(MatchesExtension.MatchIdExists(matchId), "Matches row should exist in SQLite");
                 Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(matchId, EthanPuuid), "MatchStats row should exist for user");
+                Assert.AreEqual(true, MatchStatsExtension.GetRow(matchId, EthanPuuid)!.Won, "The blue player won");
 
                 // Outbound notification assertions
                 Assert.AreEqual(1, notifier.Sent.Count, "Exactly one recap embed should be sent when there is no tier change");

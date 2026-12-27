@@ -194,12 +194,12 @@ namespace ValorantAppTests
                 var sentAlpha = notifier.Sent.SingleOrDefault(s => s.ChannelId == ChannelAlpha);
                 Assert.IsNotNull(sentAlpha, "Recap should be sent to ChannelAlpha");
                 Assert.AreEqual($"<@{EthanDiscordId}>", sentAlpha.Text);
-                Assert.AreEqual("SwiftPlay - Ascent", sentAlpha.Embed.Title);
+                Assert.AreEqual("Swiftplay - Ascent", sentAlpha.Embed.Title);
 
                 var sentBeta = notifier.Sent.SingleOrDefault(s => s.ChannelId == ChannelBeta);
                 Assert.IsNotNull(sentBeta, "Recap should be sent to ChannelBeta");
                 Assert.AreEqual($"<@{EthanDiscordId}>", sentBeta.Text);
-                Assert.AreEqual("SwiftPlay - Ascent", sentBeta.Embed.Title);
+                Assert.AreEqual("Swiftplay - Ascent", sentBeta.Embed.Title);
             }
             finally
             {

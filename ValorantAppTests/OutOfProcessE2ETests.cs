@@ -260,6 +260,34 @@ namespace ValorantAppTests
                 return new AppProcess(tempDir, sqlitePath, recordPath, psi);
             }
 
+            public static AppProcess StartWithMissingConfiguration(bool testMode)
+            {
+                string tempDir = Path.Combine(Path.GetTempPath(), $"valorantapp-oop-{Guid.NewGuid():N}");
+                Directory.CreateDirectory(tempDir);
+                string sqlitePath = Path.Combine(tempDir, "e2e.db");
+                string recordPath = Path.Combine(tempDir, "rec.jsonl");
+                string appDll = typeof(global::ValorantApp.ValorantApp).Assembly.Location;
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "dotnet",
+                    Arguments = $"\"{appDll}\"",
+                    WorkingDirectory = tempDir,
+                    UseShellExecute = false,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+                foreach (string key in psi.Environment.Keys.Where(k => k.StartsWith(AppConfig.Prefix, StringComparison.OrdinalIgnoreCase)).ToArray())
+                {
+                    psi.Environment.Remove(key);
+                }
+                psi.Environment[AppConfig.EnvVar] = "Production";
+                if (testMode) psi.Environment[AppOptions.TestModeVar] = "1";
+
+                return new AppProcess(tempDir, sqlitePath, recordPath, psi);
+            }
+
             public async Task WaitForReadyAsync(TimeSpan? timeout = null)
             {
                 var limit = timeout ?? TimeSpan.FromSeconds(60);
@@ -307,6 +335,21 @@ namespace ValorantAppTests
 
         #region Tests
 
+        [DataTestMethod]
+        [DataRow(false, "Missing required configuration")]
+        [DataRow(true, "VALORANTAPP_TESTMODE is set")]
+        public async Task OutOfProcess_FatalStartupError_ExitsWithCodeOne(bool testMode, string expectedError)
+        {
+            await using var app = AppProcess.StartWithMissingConfiguration(testMode);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await app.Process.WaitForExitAsync(cts.Token);
+            app.Process.WaitForExit();
+
+            Assert.AreEqual(1, app.Process.ExitCode);
+            StringAssert.Contains(app.GetStderr(), "Unhandled exception. ");
+            StringAssert.Contains(app.GetStderr(), expectedError);
+        }
+
         [TestMethod]
         public async Task OutOfProcess_NewMatch_PostsRecapToRecorderAndStoresRows()
         {
@@ -324,7 +367,7 @@ namespace ValorantAppTests
             var embed = embeds[0];
             Assert.AreEqual(TestChannelId, embed["channelId"]!.Value<ulong>());
             Assert.AreEqual($"<@{EthanDiscordId}>", embed["text"]!.Value<string>());
-            Assert.AreEqual("SwiftPlay - Ascent", embed["title"]!.Value<string>());
+            Assert.AreEqual("Swiftplay - Ascent", embed["title"]!.Value<string>());
             Assert.AreEqual($"https://tracker.gg/valorant/match/{matchId}", embed["url"]!.Value<string>());
 
             var fields = (JArray)embed["fields"]!;

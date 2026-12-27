@@ -387,6 +387,27 @@ def analyze_database(
     )
 
 
+def daily_report_succeeded_in_window(
+    db_path: Path,
+    window_start: datetime.datetime,
+    window_end: datetime.datetime,
+) -> bool:
+    """True if `daily_report_status` records a finished report in the window.
+
+    The `daily-report` CronJob (#307) writes no log file, so the database is the only trace of its run.
+    """
+    if not db_path.exists():
+        return False
+    conn = sqlite3.connect(f"file:{db_path.resolve().as_posix()}?mode=ro", uri=True)
+    try:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_report_status'").fetchone() is None:
+            return False
+        row = conn.execute("SELECT last_success_unix FROM daily_report_status WHERE id = 1").fetchone()
+    finally:
+        conn.close()
+    return row is not None and window_start.timestamp() <= row[0] < window_end.timestamp()
+
+
 def analyze_journal(journal_path: Optional[Path]) -> Dict[str, Any]:
     """Count unhandled exceptions and systemd scheduled restarts in a journalctl output file."""
     if journal_path is None:
@@ -561,6 +582,9 @@ def build_digest(
         resolved_db, known_content, window_start, window_end
     )
     crashes_summary = analyze_journal(journal_path)
+    daily_report_ran = log_summary["daily_report"]["ran"] or daily_report_succeeded_in_window(
+        resolved_db, window_start, window_end
+    )
 
     data: Dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
@@ -572,7 +596,7 @@ def build_digest(
         "ticks": log_summary["ticks"],
         "log_sites": log_summary["log_sites"],
         "henrikdev": henrik_summary,
-        "daily_report": log_summary["daily_report"],
+        "daily_report": {"ran": daily_report_ran},
         "matches_stored": matches_summary,
         "content_gaps": content_gaps,
         "crashes": crashes_summary,

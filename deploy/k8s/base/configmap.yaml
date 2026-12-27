@@ -9,5 +9,5 @@ data:
   LANG: "en_US.UTF-8"
   VALORANTAPP_Metrics__Port: "9464"
   VALORANTAPP_Health__Port: "8081"
-  # Default is true (#300); "false" posts directly without the outbox (rollback switch).
+  # Default is true (#300); "false" posts recaps directly without the outbox (rollback switch). With it off there is no automatic daily report.
   VALORANTAPP_Outbox__Enabled: "true"

@@ -1,0 +1,34 @@
+# A PR touching any of these waits for the owner's merge (AGENTS.md "Who merges").
+# One glob per line; ** crosses '/', * does not.
+
+# CI, agent rules and the checks themselves
+.github/**
+.claude/**
+.agents/**
+**/AGENTS.md
+**/CLAUDE.md
+REVIEW.md
+tools/agent/**
+tools/replay/**
+tools/cloud/**
+tools/fixtures/**
+tools/digest/fixtures/**
+tools/digest/test_*.py
+tools/digest/gen_sites.py
+.gitignore
+**/.gitignore
+.dockerignore
+**/*.dockerignore
+
+# Snapshots, fixtures, test helpers and settings that can skip tests
+ValorantAppTests/Snapshots/**
+ValorantAppTests/MockJsonResponse/**
+ValorantAppTests/PersistedEnumTests.cs
+ValorantAppTests/FixedTimeProvider.cs
+ValorantAppTests/GlobalUsings.cs
+ValorantAppTests/RecordedEmbed.cs
+ValorantAppTests/RecordingNotifier.cs
+ValorantAppTests/SnapshotVerifier.cs
+ValorantAppTests/TestSetup.cs
+ValorantAppTests/ValorantAppTests.csproj
+ValorantApp.sln

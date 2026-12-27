@@ -14,6 +14,28 @@
     "method": "DevDeleteLastMatch"
   },
   {
+    "id": "133acc66",
+    "level": "WRN",
+    "prefix": "Guild membership lookup failed.",
+    "template": "Guild membership lookup failed.",
+    "literals": [
+      "Guild membership lookup failed."
+    ],
+    "file": "ValorantApp/DiscordBot/DiscordNotifier.cs",
+    "method": "HasLeftGuildAsync"
+  },
+  {
+    "id": "81a4ded1",
+    "level": "WRN",
+    "prefix": "Guild membership lookup failed.",
+    "template": "Guild membership lookup failed.",
+    "literals": [
+      "Guild membership lookup failed."
+    ],
+    "file": "ValorantApp/DiscordBot/DiscordNotifier.cs",
+    "method": "HasLeftGuildAsync"
+  },
+  {
     "id": "8f2a3455",
     "level": "ERR",
     "prefix": "",
@@ -37,15 +59,39 @@
     "method": "AddUser"
   },
   {
-    "id": "ae614a4f",
+    "id": "94521328",
     "level": "WRN",
     "prefix": "",
-    "template": "{*} - no Valorant account found, or the lookup failed",
+    "template": "{*} - account lookup failed: {*}",
     "literals": [
-      " - no Valorant account found, or the lookup failed"
+      " - account lookup failed: "
     ],
     "file": "ValorantApp/DiscordBot/LinkCommandService.cs",
     "method": "AddUser"
+  },
+  {
+    "id": "d37d0b52",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*} - account lookup failed: {*}. See the API log (apilogs.txt) for details.",
+    "literals": [
+      " - account lookup failed: ",
+      ". See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/DiscordBot/LinkCommandService.cs",
+    "method": "AddUser"
+  },
+  {
+    "id": "7c6aeedc",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*} - MMR lookup failed: {*}. See the API log (apilogs.txt) for details.",
+    "literals": [
+      " - MMR lookup failed: ",
+      ". See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/DiscordBot/MmrCommandService.cs",
+    "method": "GetMmr"
   },
   {
     "id": "b2c1c10f",
@@ -203,6 +249,17 @@
     "method": "CheckChannelAndSendMessageAsync"
   },
   {
+    "id": "22b707bd",
+    "level": "WRN",
+    "prefix": "An API request failed. See the API log (apilogs.txt) for details.",
+    "template": "An API request failed. See the API log (apilogs.txt) for details.",
+    "literals": [
+      "An API request failed. See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/GenericExtensions/LoggerExtensions.cs",
+    "method": "LogApiFailurePointer"
+  },
+  {
     "id": "044e69c4",
     "level": "ERR",
     "prefix": "",
@@ -247,6 +304,30 @@
     ],
     "file": "ValorantApp/GenericUtils/MinimalHttpLogger.cs",
     "method": "SendAsync"
+  },
+  {
+    "id": "353f5d7d",
+    "level": "WRN",
+    "prefix": "API request failed (",
+    "template": "API request failed ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "API request failed (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/HenrikApi.cs",
+    "method": "GetAndParseAsync"
+  },
+  {
+    "id": "76ad7151",
+    "level": "WRN",
+    "prefix": "",
+    "template": "{*} timed out: {*} - {*}",
+    "literals": [
+      " timed out: ",
+      " - "
+    ],
+    "file": "ValorantApp/HenrikApi.cs",
+    "method": "GetAndParseAsync"
   },
   {
     "id": "8852859e",
@@ -549,27 +630,116 @@
     "method": "LogMatch"
   },
   {
-    "id": "241e2ac0",
+    "id": "26054ede",
     "level": "WRN",
-    "prefix": "",
-    "template": "{*}: Match list is null or empty, stopping send.",
+    "prefix": "Backfill MMR request returned {Status}.",
+    "template": "Backfill MMR request returned {Status}.",
     "literals": [
-      ": Match list is null or empty, stopping send."
+      "Backfill MMR request returned {Status}."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "BuildMatchRecapOutboxRow"
+    "method": "BackfillAsync"
   },
   {
-    "id": "bb07c538",
-    "level": "ERR",
-    "prefix": "Poll watchdog: no poll tick finished in ",
-    "template": "Poll watchdog: no poll tick finished in {*} minutes. Exiting.",
+    "id": "f7d1b640",
+    "level": "WRN",
+    "prefix": "Backfill MMR unavailable ({ErrorType}); RR remains unknown.",
+    "template": "Backfill MMR unavailable ({ErrorType}); RR remains unknown.",
     "literals": [
-      "Poll watchdog: no poll tick finished in ",
-      " minutes. Exiting."
+      "Backfill MMR unavailable ({ErrorType}); RR remains unknown."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "ExitForRestart"
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "f4a4ed46",
+    "level": "WRN",
+    "prefix": "Backfill deferred: HenrikDev could not be reached.",
+    "template": "Backfill deferred: HenrikDev could not be reached.",
+    "literals": [
+      "Backfill deferred: HenrikDev could not be reached."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "d38ae880",
+    "level": "WRN",
+    "prefix": "Backfill failed ({ErrorType}).",
+    "template": "Backfill failed ({ErrorType}).",
+    "literals": [
+      "Backfill failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "b004f9d0",
+    "level": "WRN",
+    "prefix": "Backfill match failed ({ErrorType}).",
+    "template": "Backfill match failed ({ErrorType}).",
+    "literals": [
+      "Backfill match failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "0f333def",
+    "level": "WRN",
+    "prefix": "Backfill match request returned {Status}.",
+    "template": "Backfill match request returned {Status}.",
+    "literals": [
+      "Backfill match request returned {Status}."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "ececc990",
+    "level": "WRN",
+    "prefix": "Could not read daily_report_status.",
+    "template": "Could not read daily_report_status.",
+    "literals": [
+      "Could not read daily_report_status."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BaseValorantProgram"
+  },
+  {
+    "id": "39187419",
+    "level": "WRN",
+    "prefix": "Could not seed daily_report_status on startup.",
+    "template": "Could not seed daily_report_status on startup.",
+    "literals": [
+      "Could not seed daily_report_status on startup."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "BaseValorantProgram"
+  },
+  {
+    "id": "a22fbfa0",
+    "level": "ERR",
+    "prefix": "Failed to get the last match (",
+    "template": "Failed to get the last match ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "Failed to get the last match (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "GetLastMatchOrNull"
+  },
+  {
+    "id": "3451c962",
+    "level": "ERR",
+    "prefix": "Failed to get the last match for PUUID: ",
+    "template": "Failed to get the last match for PUUID: {*}. The request timed out.",
+    "literals": [
+      "Failed to get the last match for PUUID: ",
+      ". The request timed out."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "GetLastMatchOrNull"
   },
   {
     "id": "2466271a",
@@ -579,6 +749,17 @@
     "literals": [
       "Failed to get the last match for PUUID: ",
       ". "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "GetLastMatchOrNull"
+  },
+  {
+    "id": "3c824e43",
+    "level": "WRN",
+    "prefix": "Failed to get the last match: ",
+    "template": "Failed to get the last match: {*}",
+    "literals": [
+      "Failed to get the last match: "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "GetLastMatchOrNull"
@@ -595,39 +776,13 @@
     "method": "GetValorantUser"
   },
   {
-    "id": "f52b551e",
-    "level": "INF",
-    "prefix": "rr_update MMR fetch failed for match ",
-    "template": "rr_update MMR fetch failed for match {*} ({*}).",
-    "literals": [
-      "rr_update MMR fetch failed for match ",
-      " (",
-      ")."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "ProcessRrUpdateAsync"
-  },
-  {
-    "id": "d1db938a",
-    "level": "INF",
-    "prefix": "rr_update embed edit deferred for outbox row ",
-    "template": "rr_update embed edit deferred for outbox row {*} ({*}).",
-    "literals": [
-      "rr_update embed edit deferred for outbox row ",
-      " (",
-      ")."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "ProcessRrUpdateAsync"
-  },
-  {
-    "id": "ec84069b",
+    "id": "950a8a7e",
     "level": "ERR",
-    "prefix": "Failed to enqueue rr_update for match id ",
-    "template": "Failed to enqueue rr_update for match id {*}: {*}",
+    "prefix": "Failed to save match id ",
+    "template": "Failed to save match id {*}; nothing was stored, so it is tried again on a later tick. {*}",
     "literals": [
-      "Failed to enqueue rr_update for match id ",
-      ": "
+      "Failed to save match id ",
+      "; nothing was stored, so it is tried again on a later tick. "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "QueueRecaps"
@@ -647,44 +802,7 @@
     "method": "QueueRecaps"
   },
   {
-    "id": "a44c298a",
-    "level": "INF",
-    "prefix": "Daily report job: ",
-    "template": "Daily report job: {*} row(s) queued, {*} already queued, {*} channel(s) failed.",
-    "literals": [
-      "Daily report job: ",
-      " row(s) queued, ",
-      " already queued, ",
-      " channel(s) failed."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "RunDailyReportJobAsync"
-  },
-  {
-    "id": "80c2a00d",
-    "level": "WRN",
-    "prefix": "Daily report job: refusing to run before 11:00 UTC (now ",
-    "template": "Daily report job: refusing to run before 11:00 UTC (now {*}).",
-    "literals": [
-      "Daily report job: refusing to run before 11:00 UTC (now ",
-      ")."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "RunDailyReportJobAsync"
-  },
-  {
-    "id": "437d5376",
-    "level": "WRN",
-    "prefix": "Daily report job: the outbox is disabled, so the bot's own timer posts the report. Nothing to do.",
-    "template": "Daily report job: the outbox is disabled, so the bot's own timer posts the report. Nothing to do.",
-    "literals": [
-      "Daily report job: the outbox is disabled, so the bot's own timer posts the report. Nothing to do."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "RunDailyReportJobAsync"
-  },
-  {
-    "id": "acb3a4ad",
+    "id": "7d390a59",
     "level": "ERR",
     "prefix": "Error: ",
     "template": "Error: {*} - {*}",
@@ -693,10 +811,10 @@
       " - "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendDailyCheckTimer"
+    "method": "RunDailyStatusTimer"
   },
   {
-    "id": "e3104cf5",
+    "id": "9ae580d0",
     "level": "INF",
     "prefix": "Starting ",
     "template": "Starting {*}",
@@ -704,67 +822,7 @@
       "Starting "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendDailyCheckTimer"
-  },
-  {
-    "id": "70810af9",
-    "level": "INF",
-    "prefix": "Starting ",
-    "template": "Starting {*}: {*} - {*} UTC",
-    "literals": [
-      "Starting ",
-      ": ",
-      " - ",
-      " UTC"
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendDailyReport"
-  },
-  {
-    "id": "783a1711",
-    "level": "INF",
-    "prefix": "Starting ",
-    "template": "Starting {*}: {*}",
-    "literals": [
-      "Starting ",
-      ": "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendEpisodeActInfoReport"
-  },
-  {
-    "id": "4c74b45a",
-    "level": "INF",
-    "prefix": "",
-    "template": "{*}: {*}#{*}\n                        StartingTier = {*}\n                        EndTier = {*}\n                        RR = {*}\n                        NumMatches = {*}\n                        NumMinutes = {*}\n                        Aces = {*}\n                        KDA = {*}\n                        MostSelectedAgent = {*}\n                        AverageHeadshots = {*}\n                        AverageBodyshots = {*}",
-    "literals": [
-      ": ",
-      "#",
-      "\n                        StartingTier = ",
-      "\n                        EndTier = ",
-      "\n                        RR = ",
-      "\n                        NumMatches = ",
-      "\n                        NumMinutes = ",
-      "\n                        Aces = ",
-      "\n                        KDA = ",
-      "\n                        MostSelectedAgent = ",
-      "\n                        AverageHeadshots = ",
-      "\n                        AverageBodyshots = "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendEpisodeActInfoReport"
-  },
-  {
-    "id": "9d44f136",
-    "level": "INF",
-    "prefix": "",
-    "template": "{*}: Successfully sending user data for {*}#{*}",
-    "literals": [
-      ": Successfully sending user data for ",
-      "#"
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendMatchRecap"
+    "method": "RunDailyStatusTimer"
   },
   {
     "id": "c6fc23a0",
@@ -804,24 +862,37 @@
     "method": "SendNewMatches"
   },
   {
-    "id": "e89ba68d",
-    "level": "INF",
-    "prefix": "",
-    "template": "{*}: {*}#{*}\n                        PreviousTier = {*}\n                        CurrentTier = {*}\n                        KDA = {*}\n                        MostSelectedAgent = {*}\n                        NumberOfMatchesAtPreviousTier = {*}\n                        NumberOfMinutesAtPreviousTier = {*}\n                        AverageHeadshots = {*}\n                        AverageBodyshots = {*}",
+    "id": "13e04114",
+    "level": "WRN",
+    "prefix": "Report catch-up failed ({ErrorType}).",
+    "template": "Report catch-up failed ({ErrorType}).",
     "literals": [
-      ": ",
-      "#",
-      "\n                        PreviousTier = ",
-      "\n                        CurrentTier = ",
-      "\n                        KDA = ",
-      "\n                        MostSelectedAgent = ",
-      "\n                        NumberOfMatchesAtPreviousTier = ",
-      "\n                        NumberOfMinutesAtPreviousTier = ",
-      "\n                        AverageHeadshots = ",
-      "\n                        AverageBodyshots = "
+      "Report catch-up failed ({ErrorType})."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendOrEnqueueRankChangeAsync"
+    "method": "SendNewMatches"
+  },
+  {
+    "id": "7acd53d7",
+    "level": "WRN",
+    "prefix": "Silent match storage failed ({ErrorType}).",
+    "template": "Silent match storage failed ({ErrorType}).",
+    "literals": [
+      "Silent match storage failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendNewMatches"
+  },
+  {
+    "id": "a3cce6df",
+    "level": "WRN",
+    "prefix": "Streak lookup failed ({ErrorType}).",
+    "template": "Streak lookup failed ({ErrorType}).",
+    "literals": [
+      "Streak lookup failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "SendNewMatches"
   },
   {
     "id": "b28e4117",
@@ -848,18 +919,6 @@
     "method": "SendOutboxTimer"
   },
   {
-    "id": "c2bb9570",
-    "level": "ERR",
-    "prefix": "Daily report error for channel ",
-    "template": "Daily report error for channel {*}: {*}",
-    "literals": [
-      "Daily report error for channel ",
-      ": "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendReport"
-  },
-  {
     "id": "ffc09d85",
     "level": "INF",
     "prefix": "Poll tick finished in ",
@@ -884,18 +943,6 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "SendScheduledMessage"
-  },
-  {
-    "id": "e2c50d7a",
-    "level": "ERR",
-    "prefix": "Error: ",
-    "template": "Error: {*} - {*}",
-    "literals": [
-      "Error: ",
-      " - "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendScheduledMessageTimer"
   },
   {
     "id": "5a844abb",
@@ -945,6 +992,65 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateCurrentTierAllUsers"
+  },
+  {
+    "id": "9f454881",
+    "level": "DBG",
+    "prefix": "No matches returned. PUUID: ",
+    "template": "No matches returned. PUUID: {*}",
+    "literals": [
+      "No matches returned. PUUID: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "23359443",
+    "level": "ERR",
+    "prefix": "API request failed in ",
+    "template": "API request failed in {*} ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "API request failed in ",
+      " (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "ce7a722a",
+    "level": "ERR",
+    "prefix": "API request failed when updating user (",
+    "template": "API request failed when updating user ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "API request failed when updating user (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "fe3e37c3",
+    "level": "ERR",
+    "prefix": "Error in ",
+    "template": "Error in {*}: {*}",
+    "literals": [
+      "Error in ",
+      ": "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "3d15979b",
+    "level": "ERR",
+    "prefix": "Error updating user: ",
+    "template": "Error updating user: {*}",
+    "literals": [
+      "Error updating user: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "UpdateMatchQueueUsers"
   },
   {
     "id": "2dd07e40",
@@ -1037,12 +1143,13 @@
     "method": "UpdateMatchQueueUsers"
   },
   {
-    "id": "68262b01",
+    "id": "c348c265",
     "level": "WRN",
     "prefix": "MatchJson is null or incorrect. PUUID: ",
-    "template": "MatchJson is null or incorrect. PUUID: {*}",
+    "template": "MatchJson is null or incorrect. PUUID: {*}, status: {*}",
     "literals": [
-      "MatchJson is null or incorrect. PUUID: "
+      "MatchJson is null or incorrect. PUUID: ",
+      ", status: "
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateMatchQueueUsers"
@@ -1081,5 +1188,205 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantUser.cs",
     "method": "UpdateUser"
+  },
+  {
+    "id": "1cf9b5ac",
+    "level": "ERR",
+    "prefix": "Daily report job: users could not be loaded from the database; refusing to record success.",
+    "template": "Daily report job: users could not be loaded from the database; refusing to record success.",
+    "literals": [
+      "Daily report job: users could not be loaded from the database; refusing to record success."
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
+    "id": "f3246413",
+    "level": "INF",
+    "prefix": "Daily report job deferred until polling backfill completes.",
+    "template": "Daily report job deferred until polling backfill completes.",
+    "literals": [
+      "Daily report job deferred until polling backfill completes."
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
+    "id": "f6b676b7",
+    "level": "INF",
+    "prefix": "Daily report job: ",
+    "template": "Daily report job: {*} row(s) queued, {*} already queued, {*} channel(s) failed.",
+    "literals": [
+      "Daily report job: ",
+      " row(s) queued, ",
+      " already queued, ",
+      " channel(s) failed."
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
+    "id": "3ed49f4f",
+    "level": "WRN",
+    "prefix": "Daily report job: refusing to run before 11:00 UTC (now ",
+    "template": "Daily report job: refusing to run before 11:00 UTC (now {*}).",
+    "literals": [
+      "Daily report job: refusing to run before 11:00 UTC (now ",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
+    "id": "009368f9",
+    "level": "WRN",
+    "prefix": "Daily report job: the outbox is disabled, so no report is posted. Nothing to do.",
+    "template": "Daily report job: the outbox is disabled, so no report is posted. Nothing to do.",
+    "literals": [
+      "Daily report job: the outbox is disabled, so no report is posted. Nothing to do."
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "RunDailyReportJobAsync"
+  },
+  {
+    "id": "d3c6b42e",
+    "level": "INF",
+    "prefix": "Starting ",
+    "template": "Starting {*}: {*} - {*} UTC",
+    "literals": [
+      "Starting ",
+      ": ",
+      " - ",
+      " UTC"
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "SendDailyReport"
+  },
+  {
+    "id": "d84cb830",
+    "level": "INF",
+    "prefix": "Starting ",
+    "template": "Starting {*}: {*}",
+    "literals": [
+      "Starting ",
+      ": "
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "SendEpisodeActInfoReport"
+  },
+  {
+    "id": "5326ed8c",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: {*}#{*}\n                        StartingTier = {*}\n                        EndTier = {*}\n                        RR = {*}\n                        NumMatches = {*}\n                        NumMinutes = {*}\n                        Aces = {*}\n                        KDA = {*}\n                        MostSelectedAgent = {*}\n                        AverageHeadshots = {*}\n                        AverageBodyshots = {*}",
+    "literals": [
+      ": ",
+      "#",
+      "\n                        StartingTier = ",
+      "\n                        EndTier = ",
+      "\n                        RR = ",
+      "\n                        NumMatches = ",
+      "\n                        NumMinutes = ",
+      "\n                        Aces = ",
+      "\n                        KDA = ",
+      "\n                        MostSelectedAgent = ",
+      "\n                        AverageHeadshots = ",
+      "\n                        AverageBodyshots = "
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "SendEpisodeActInfoReport"
+  },
+  {
+    "id": "2e55cce9",
+    "level": "ERR",
+    "prefix": "Daily report error for channel ",
+    "template": "Daily report error for channel {*}: {*}",
+    "literals": [
+      "Daily report error for channel ",
+      ": "
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "SendReport"
+  },
+  {
+    "id": "1b1650e0",
+    "level": "ERR",
+    "prefix": "Poll watchdog: no poll tick finished in ",
+    "template": "Poll watchdog: no poll tick finished in {*} minutes. Exiting.",
+    "literals": [
+      "Poll watchdog: no poll tick finished in ",
+      " minutes. Exiting."
+    ],
+    "file": "ValorantApp/Valorant/PollLoop.cs",
+    "method": "ExitForRestart"
+  },
+  {
+    "id": "6c362cac",
+    "level": "ERR",
+    "prefix": "Error: ",
+    "template": "Error: {*} - {*}",
+    "literals": [
+      "Error: ",
+      " - "
+    ],
+    "file": "ValorantApp/Valorant/PollLoop.cs",
+    "method": "SendScheduledMessageTimer"
+  },
+  {
+    "id": "316ccf5a",
+    "level": "WRN",
+    "prefix": "SendScheduledMessage: Match list is null or empty, stopping send.",
+    "template": "SendScheduledMessage: Match list is null or empty, stopping send.",
+    "literals": [
+      "SendScheduledMessage: Match list is null or empty, stopping send."
+    ],
+    "file": "ValorantApp/Valorant/RecapEmbeds.cs",
+    "method": "RrText"
+  },
+  {
+    "id": "1f5755ab",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: {*}#{*}\n                        PreviousTier = {*}\n                        CurrentTier = {*}\n                        KDA = {*}\n                        MostSelectedAgent = {*}\n                        NumberOfMatchesAtPreviousTier = {*}\n                        NumberOfMinutesAtPreviousTier = {*}\n                        AverageHeadshots = {*}\n                        AverageBodyshots = {*}",
+    "literals": [
+      ": ",
+      "#",
+      "\n                        PreviousTier = ",
+      "\n                        CurrentTier = ",
+      "\n                        KDA = ",
+      "\n                        MostSelectedAgent = ",
+      "\n                        NumberOfMatchesAtPreviousTier = ",
+      "\n                        NumberOfMinutesAtPreviousTier = ",
+      "\n                        AverageHeadshots = ",
+      "\n                        AverageBodyshots = "
+    ],
+    "file": "ValorantApp/Valorant/RecapEmbeds.cs",
+    "method": "SetUpMatchInfo"
+  },
+  {
+    "id": "5fe2191c",
+    "level": "INF",
+    "prefix": "rr_update MMR fetch failed for match ",
+    "template": "rr_update MMR fetch failed for match {*} ({*}).",
+    "literals": [
+      "rr_update MMR fetch failed for match ",
+      " (",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/RrUpdates.cs",
+    "method": "ProcessRrUpdateAsync"
+  },
+  {
+    "id": "af9719f7",
+    "level": "INF",
+    "prefix": "rr_update embed edit deferred for outbox row ",
+    "template": "rr_update embed edit deferred for outbox row {*} ({*}).",
+    "literals": [
+      "rr_update embed edit deferred for outbox row ",
+      " (",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/RrUpdates.cs",
+    "method": "ProcessRrUpdateAsync"
   }
 ]

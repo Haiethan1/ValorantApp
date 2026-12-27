@@ -196,6 +196,10 @@ def replay_side(name, out_bin, db, now, work):
     os.makedirs(side, exist_ok=True)
     db_copy = os.path.join(side, "replay.db")
     shutil.copyfile(db, db_copy)
+    # The frozen replay clock must not make every player appear to have a polling gap.
+    with sqlite3.connect(db_copy) as conn:
+        if any(column[1] == "last_polled_at" for column in conn.execute("PRAGMA table_info(ValorantUsers)")):
+            conn.execute("UPDATE ValorantUsers SET last_polled_at = NULL")
     record = os.path.join(side, "posts.jsonl")
     open(record, "w").close()
 

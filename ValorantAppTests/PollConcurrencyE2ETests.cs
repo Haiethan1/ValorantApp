@@ -147,25 +147,36 @@ namespace ValorantAppTests
             {
                 using var program = CreateProgram((_, _) => Task.FromResult(NotFound()));
                 var reloadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var stop = new CancellationTokenSource();
+                int reloads = 0;
 
                 Task reloader = Task.Run(async () =>
                 {
                     reloadStarted.TrySetResult();
-                    for (int i = 0; i < 100; i++)
+                    while (!stop.IsCancellationRequested)
                     {
                         await program.ReloadFromDB();
+                        Interlocked.Increment(ref reloads);
                     }
                 });
 
-                await reloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 int reads = 0;
-                while (!reloader.IsCompleted)
+                try
                 {
-                    Assert.IsNotNull(program.GetValorantUser(Puuid1), $"GetValorantUser returned null on read {reads}");
-                    reads++;
+                    await reloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    int initialReloads = Volatile.Read(ref reloads);
+                    while (!reloader.IsCompleted && (reads < 100 || Volatile.Read(ref reloads) - initialReloads < 100))
+                    {
+                        Assert.IsNotNull(program.GetValorantUser(Puuid1), $"GetValorantUser returned null on read {reads}");
+                        reads++;
+                    }
+                }
+                finally
+                {
+                    stop.Cancel();
+                    await reloader;
                 }
 
-                await reloader;
                 Assert.IsTrue(reads > 0);
                 Assert.IsNotNull(program.GetValorantUser(Puuid1));
             }
@@ -278,6 +289,50 @@ namespace ValorantAppTests
 
                 var finishedLine = logger.Entries.Single(e => e.Message.Contains("Poll tick finished"));
                 StringAssert.Contains(finishedLine.Message, "1 failed.");
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(MatchId1);
+                DevToolsExtension.DeleteMatchEverywhere(MatchId2);
+                CleanUser(Puuid1, Discord1, Channel1);
+                CleanUser(Puuid2, Discord2, Channel1);
+            }
+        }
+
+        [TestMethod]
+        [Timeout(30000)]
+        public async Task PollTick_FirstPlayerHangsOnDeadline_NextTickProcessesLaterPlayerFirst()
+        {
+            string match1 = LoadMatchJson(MatchId1, Puuid1, mode: "Competitive", currentTier: 0);
+            string match2 = LoadMatchJson(MatchId2, Puuid2);
+            var notifier = new RecordingNotifier();
+
+            SeedUser(Puuid1, "ConcOne", Discord1, Channel1);
+            SeedUser(Puuid2, "ConcTwo", Discord2, Channel1);
+            try
+            {
+                using var program = CreateProgram(async (req, ct) =>
+                {
+                    string url = req.RequestUri?.ToString() ?? string.Empty;
+                    if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return JsonResponse(url.Contains(Puuid1) ? match1 : match2);
+                    }
+                    if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase) && url.Contains(Puuid1))
+                    {
+                        await Task.Delay(Timeout.Infinite, ct);
+                    }
+                    return NotFound();
+                }, notifier);
+
+                program.TickDeadline = TimeSpan.FromSeconds(3);
+
+                await program.RunPollTickAsync();
+                Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(MatchId2, Puuid2));
+
+                await program.RunPollTickAsync();
+                Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(MatchId2, Puuid2));
+                Assert.IsTrue(notifier.Sent.Any(s => s.Text == $"<@{Discord2}>"));
             }
             finally
             {

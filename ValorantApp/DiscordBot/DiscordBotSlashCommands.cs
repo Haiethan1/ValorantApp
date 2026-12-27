@@ -3,12 +3,9 @@ using Discord.Interactions;
 using Discord.WebSocket;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using System.Diagnostics;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
-using ValorantApp.GenericExtensions;
 using ValorantApp.Valorant;
-using ValorantApp.Valorant.Enums;
 
 namespace ValorantApp.DiscordBot
 {
@@ -19,16 +16,42 @@ namespace ValorantApp.DiscordBot
         private ILogger<ValorantApp> _logger;
         private readonly LinkCommandService _linkCommands;
         private readonly MmrCommandService _mmrCommands;
-        public DiscordBotSlashCommands(DiscordSocketClient client, IServiceProvider servicesProvider, ILogger<ValorantApp> logger, LinkCommandService linkCommands, MmrCommandService mmrCommands)
+        private readonly StatsCommandService _statsCommands;
+        private readonly Last10CommandService _last10Commands;
+        public DiscordBotSlashCommands(DiscordSocketClient client, IServiceProvider servicesProvider, ILogger<ValorantApp> logger, LinkCommandService linkCommands, MmrCommandService mmrCommands, StatsCommandService statsCommands, Last10CommandService last10Commands)
         {
             _linkCommands = linkCommands;
             _mmrCommands = mmrCommands;
+            _statsCommands = statsCommands;
+            _last10Commands = last10Commands;
             _client = client;
             _servicesProvider = servicesProvider;
             _logger = logger;
         }
 
         #region Slash Commands
+
+        [SlashCommand("help", "List the bot's commands")]
+        public async Task Help()
+        {
+            // Admin-only commands are registered but not advertised.
+            var commands = SlashCommandCatalog.Build(AppConfig.Current.IsProduction)
+                .Where(command => command.Name is not "deleteuser");
+            await RespondSuccessAsync(string.Join("\n", commands.Select(command => $"/{command.Name} — {command.Description}")));
+        }
+
+        [SlashCommand("last10", "Show your recent competitive games")]
+        public async Task Last10()
+        {
+            await DeferAsync();
+            var result = _last10Commands.GetLast10(Context.User.Id);
+            if (result.ErrorMessage != null)
+            {
+                await RespondErrorAsync(result.ErrorMessage);
+                return;
+            }
+            await RespondSuccessAsync(new EmbedBuilder().WithTitle(result.Title).WithDescription(result.Description));
+        }
 
         [SlashCommand("mmr", "Get user's Valorant MMR")]
         public async Task SlashGetMMROfDiscordUser()
@@ -62,6 +85,59 @@ namespace ValorantApp.DiscordBot
                 );
 
             await RespondSuccessAsync(embed);
+        }
+
+        [SlashCommand("today", "Get your competitive stats since 11:00 UTC")]
+        public async Task Today()
+        {
+            await DeferAsync();
+            MmrCommandResult result = _mmrCommands.GetToday(Context.User.Id, Context.User.Username, Context.Channel.Id);
+            if (!result.Success)
+            {
+                await RespondErrorAsync(result.ErrorMessage!);
+                return;
+            }
+            MmrEmbedData data = result.Data!.Value;
+            await RespondSuccessAsync(new EmbedBuilder().WithAuthor(data.AuthorName).WithTitle(data.Title).WithDescription(data.Description));
+        }
+
+        [SlashCommand("stats", "Get your competitive stats for an act")]
+        public async Task Stats()
+        {
+            await DeferAsync();
+            string? act = ((ISlashCommandInteraction)Context.Interaction).Data.Options.FirstOrDefault()?.Value as string;
+            StatsCommandResult result = _statsCommands.GetStats(Context.User.Id, Context.User.Username, Context.Channel.Id, act);
+            if (!result.Success)
+            {
+                await RespondErrorAsync(result.ErrorMessage!);
+                return;
+            }
+            StatsEmbedData data = result.Data!.Value;
+            await RespondSuccessAsync(new EmbedBuilder().WithTitle(data.Title).WithDescription(data.Description));
+        }
+
+        [SlashCommand("headshot", "Get your competitive headshot percentage")]
+        public async Task SlashHeadshot(int days = 30)
+        {
+            await DeferAsync();
+            DateTime nowUtc = (_servicesProvider.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+            await RespondAsync(HeadshotCommand.Get(Context.User.Id, days, nowUtc));
+        }
+
+        [SlashCommand("stack", "Competitive win rate of a five-stack over the last two months")]
+        public async Task Stack()
+        {
+            await DeferAsync();
+            var options = ((ISlashCommandInteraction)Context.Interaction).Data.Options;
+            var players = options.Select(option => (IUser)option.Value).Select(user => (user.Id, user.Username)).ToList();
+            StatsCommandResult result = _statsCommands.GetStack(players, Context.Channel.Id);
+            if (!result.Success)
+            {
+                await RespondErrorAsync(result.ErrorMessage!);
+                return;
+            }
+            StatsEmbedData data = result.Data!.Value;
+            await RespondSuccessAsync(new EmbedBuilder().WithTitle(data.Title).WithDescription(data.Description));
         }
 
         [SlashCommand("addme", "Add your Valorant account to the bot")]
@@ -108,7 +184,7 @@ namespace ValorantApp.DiscordBot
         }
 
         /// <summary>
-        /// DEV ONLY. Registered in Program.ReadyAsync only outside Production (dev bot), and guarded again here.
+        /// DEV ONLY. Registered in SlashCommandCatalog only outside Production (dev bot), and guarded again here.
         /// Forgets your latest stored match (SQLite) so the poller re-fetches and re-posts it.
         /// </summary>
         [SlashCommand("devdeletematch", "DEV ONLY: forget your latest stored match so it is re-posted on the next poll")]
@@ -133,6 +209,7 @@ namespace ValorantApp.DiscordBot
                 return;
             }
 
+            _servicesProvider.GetRequiredService<BaseValorantProgram>().AllowDevMatchRecap(matchId);
             bool deleted = DevToolsExtension.DeleteMatchEverywhere(matchId);
             _logger.LogWarning($"DEV: deleted match {matchId} (found in SQLite: {deleted}) for {valorantUser.Val_username}#{valorantUser.Val_tagname}");
             await RespondSuccessAsync($"Deleted match `{matchId}`. It will be re-posted on the next poll if it is still your latest match and under 3 days old.");
@@ -174,199 +251,7 @@ namespace ValorantApp.DiscordBot
             return true;
         }
 
-        // Only competitive matches.
-        [SlashCommand("heatmap", "Generate a heatmap of the selected game")]
-        public async Task HeatMap()
-        {
-            IUser user = Context.User;
-            if (user.Id != 158031143231422466)
-            {
-                await RespondErrorAsync($"This feature is under construction!");
-                return;
-            }
-
-            if (user == null)
-            {
-                await RespondErrorAsync($"Invalid Discord User");
-                return;
-            }
-
-            if (!GetUserAndProgram(user, out BaseValorantProgram? program, out BaseValorantUser? valorantUser) || program == null || valorantUser == null)
-            {
-                await RespondErrorAsync($"Could not find Valorant User for Discord User {user.Username}");
-                return;
-            }
-
-            // Get the last 10 comp games in 72 hours
-            DateTime nowUTC = DateTime.UtcNow;
-            IEnumerable<BaseValorantMatch> valorantMatches = valorantUser.GetBaseValorantMatch(nowUTC.AddHours(-72), nowUTC, true).Take(10);
-
-            SelectMenuBuilder selectMenu = new SelectMenuBuilder()
-                .WithCustomId("match_selection")
-                .WithPlaceholder("Choose a competitive match")
-                .WithMinValues(1)
-                .WithMaxValues(1);
-            //.AddOption("Option 1", "option_1", "This is option 1")
-            //.AddOption("Option 2", "option_2", "This is option 2");
-            //.AddOption("Match 1", "match_id", "October 10, 2029. 10:59:00 PM");
-
-            foreach (BaseValorantMatch valorantMatch in valorantMatches)
-            {
-                MatchStats stats = valorantMatch.MatchStats;
-                Matches matches = valorantMatch.Matches;
-                string team = stats.Team ?? "Blue";
-                string rounds = team == "Blue"
-                    ? $"{matches.Blue_Team_Rounds_Won ?? 0} : {matches.Red_Team_Rounds_Won ?? 0}"
-                    : $"{matches.Red_Team_Rounds_Won ?? 0} : {matches.Blue_Team_Rounds_Won ?? 0}";
-                selectMenu.AddOption(
-                    $"{matches.Map} | {rounds}"
-                    , matches.Match_Id
-                    , $"K/D/A: {stats.Kills}/{stats.Deaths}/{stats.Assists} | {matches.Game_Start_Patched_UTC:dd MMM yyyy h:mm tt} UTC"
-                    , Emote.Parse(AgentsExtension.AgentFromString(stats.Character).Id())
-                );
-            }
-
-            ComponentBuilder builder = new ComponentBuilder()
-                .WithSelectMenu(selectMenu);
-
-            // Include maybe a summary of the past 10 matches in the embed with user info?
-            await RespondAsync(components: builder.Build());
-        }
-
         #endregion Slash Commands
-
-        #region Component Interactions
-
-        [ComponentInteraction("match_selection")]
-        public async Task MatchSelection(string[] selectedMatches)
-        {
-            IUser user = Context.User;
-            if (user.Id != 158031143231422466 || selectedMatches.IsNullOrEmpty())
-            {
-                await RespondErrorAsync($"This feature is under construction!");
-                return;
-            }
-
-            IUserMessage origMessage = ((IComponentInteraction)Context.Interaction).Message;
-            string selectedMatch = selectedMatches.First();
-
-            // Select menus should time out after 5 hours.
-            if (origMessage.Timestamp.UtcDateTime <= DateTime.UtcNow.AddHours(-5))
-            {
-                await RespondErrorAsync("Select menu has timed out, please run the original command again.");
-            }
-
-            string basePath = AppDomain.CurrentDomain.BaseDirectory;
-            string imageFolderName = "Images";
-            string imageFileName = "result.png";
-            string imagesPath = Path.Combine(basePath, imageFolderName);
-            string imagePath = Path.Combine(imagesPath, imageFileName);
-
-            // add match id to footer.
-            EmbedBuilder embed = new EmbedBuilder()
-                    .WithImageUrl($"attachment://{imageFileName}")
-                    .WithFooter($"Match-id {selectedMatch}");
-
-            SelectMenuBuilder roundMenu = new SelectMenuBuilder()
-                .WithCustomId("round_selection")
-                .WithPlaceholder("Choose a round")
-                .WithMinValues(1)
-                .WithMaxValues(1)
-                .AddOption("Round 1", "1", "Blue win")
-                .AddOption("Round 2", "2", "Red win");
-
-            SelectMenuBuilder killEventMenu = new SelectMenuBuilder()
-                .WithCustomId("kill_event_selection")
-                .WithPlaceholder("Choose an event")
-                .WithMinValues(1)
-                .WithMaxValues(1)
-                .AddOption("Raze -> Raze", "1", "Raze name -> Raze name")
-                .AddOption("Raze -> Neon", "2", "Raze name -> Neon name");
-
-            ComponentBuilder builder = new ComponentBuilder()
-                .WithSelectMenu(roundMenu, 0)
-                .WithSelectMenu(killEventMenu, 1);
-
-            await RespondWithFileAsync(filePath: imagePath, embed: embed.Build(), components: builder.Build());
-        }
-
-        [ComponentInteraction("round_selection")]
-        public async Task RoundSelection(string[] selectedRounds)
-        {
-            IUser user = Context.User;
-            if (user.Id != 158031143231422466 || selectedRounds.IsNullOrEmpty())
-            {
-                await RespondErrorAsync($"This feature is under construction!");
-                return;
-            }
-
-            var originalMessage = ((IComponentInteraction)Context.Interaction).Message;
-            string round = selectedRounds.FirstOrDefault() ?? string.Empty;
-
-            // Select menus should time out after 5 hours.
-            if (originalMessage.Timestamp.UtcDateTime <= DateTime.UtcNow.AddHours(-5))
-            {
-                await RespondErrorAsync("Select menu has timed out, please run the original command again.");
-            }
-
-            // update kill events based off of round and match id
-            SelectMenuBuilder killEventMenu = new SelectMenuBuilder()
-                .WithCustomId("kill_event_selection")
-                .WithPlaceholder($"Choose an event in round {round}")
-                .WithMinValues(1)
-                .WithMaxValues(1)
-                .AddOption("Neon -> Raze", "1", "Neon name -> Raze name")
-                .AddOption("Raze -> Neon", "2", "Raze name -> Neon name");
-            var temp1 = originalMessage.Components.First(x => x is ActionRowComponent actionRow && actionRow.Components.FirstOrDefault() is IInteractableComponent interactable && interactable.CustomId == "round_selection");
-            List<IMessageComponent> components = new();
-            components.Add(temp1);
-            components.Add(killEventMenu.Build());
-            ComponentBuilder builder = ComponentBuilder.FromComponents(components);
-
-            // Edit the original message with the updated select menu
-            await Context.Interaction.ModifyOriginalResponseAsync(msg => msg.Components = builder.Build());
-        }
-
-        [ComponentInteraction("kill_event_selection")]
-        public async Task KillEventSelection(string[] selectedKillEvents)
-        {
-            IUser user = Context.User;
-            if (user.Id != 158031143231422466)
-            {
-                await RespondErrorAsync($"This feature is under construction!");
-                return;
-            }
-
-            var originalMessage = ((IComponentInteraction)Context.Interaction).Message;
-            string killEvent = selectedKillEvents.FirstOrDefault() ?? string.Empty;
-
-            // Select menus should time out after 5 hours.
-            if (originalMessage.Timestamp.UtcDateTime <= DateTime.UtcNow.AddHours(-5))
-            {
-                await RespondErrorAsync("Select menu has timed out, please run the original command again.");
-            }
-
-            string basePath = AppDomain.CurrentDomain.BaseDirectory;
-            string imageFolderName = "Images";
-            string imageFileName = "result.png";
-            string imagesPath = Path.Combine(basePath, imageFolderName);
-            string imagePath = Path.Combine(imagesPath, imageFileName);
-
-            var existingEmbed = originalMessage.Embeds.FirstOrDefault();
-            if (existingEmbed != null)
-            {
-                EmbedBuilder updatedEmbed = existingEmbed.ToEmbedBuilder()
-                    .WithImageUrl($"attachment://{imageFileName}");
-
-                // Modify the original message with the updated embed
-                await originalMessage.ModifyAsync(msg =>
-                {
-                    msg.Embed = updatedEmbed.Build();
-                });
-            }
-        }
-
-        #endregion Component Interactions
 
         #region Helpers
 
@@ -387,27 +272,6 @@ namespace ValorantApp.DiscordBot
 
             username = riotID.Substring(0, splitHashTag);
             tagname = riotID.Substring(splitHashTag + 1);
-
-            return true;
-        }
-
-        private bool GetUserAndProgram(IUser userInfo, out BaseValorantProgram? program, out BaseValorantUser? valorantUser)
-        {
-            program = null;
-            valorantUser = null;
-
-            ValorantUsers? valorantUserDB = ValorantUsersExtension.GetRowDiscordId(userInfo.Id);
-            if (valorantUserDB == null)
-            {
-                return false;
-            }
-
-            program = _servicesProvider.GetRequiredService<BaseValorantProgram>();
-            valorantUser = program.GetValorantUser(valorantUserDB.Val_puuid);
-            if (valorantUser == null)
-            {
-                return false;
-            }
 
             return true;
         }

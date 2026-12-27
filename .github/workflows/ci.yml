@@ -131,7 +131,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build --build-arg GIT_SHA="$GITHUB_SHA" -t valorantapp:ci .
-      - run: docker run --rm --init -e VALORANTAPP_ENV=Production valorantapp:ci 2>&1 | grep "Missing required configuration"
+      # Without --init the app is PID 1, where a crash once spun instead of exiting (#394).
+      - run: |
+          for init in --init ""; do
+            id=$(docker run -d $init -e VALORANTAPP_ENV=Production valorantapp:ci)
+            code=$(timeout 60 docker wait "$id") || code="still running"
+            logs=$(docker logs "$id" 2>&1)
+            docker rm -f "$id" >/dev/null
+            echo "init='$init' exit=$code"
+            echo "$logs"
+            test "$code" = 1
+            grep -q "Missing required configuration" <<<"$logs"
+          done
 
   digest-tools:
     runs-on: ubuntu-latest

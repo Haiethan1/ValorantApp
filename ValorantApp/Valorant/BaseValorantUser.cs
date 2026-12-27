@@ -27,7 +27,7 @@ namespace ValorantApp.Valorant
             userInfo = valorantUser;
         }
 
-        public static async Task<BaseValorantUser?> CreateFromAccountLookupAsync(
+        public static async Task<HenrikResult<BaseValorantUser>> CreateFromAccountLookupAsync(
             string username,
             string tagName,
             string affinity,
@@ -36,13 +36,18 @@ namespace ValorantApp.Valorant
             ILogger<BaseValorantProgram> logger,
             CancellationToken cancellationToken = default)
         {
-            AccountJson? account = (await henrikApi.AccountQuery(username, tagName, cancellationToken))?.Data;
-            if (account?.Puuid == null)
+            var lookup = await henrikApi.AccountQuery(username, tagName, cancellationToken);
+            if (lookup.Status != HenrikStatus.Ok)
             {
-                return null;
+                return new(lookup.Status, null);
             }
 
-            return new BaseValorantUser(username, tagName, affinity, discId, henrikApi, logger, account.Puuid);
+            if (lookup.Data?.Puuid == null)
+            {
+                return new(HenrikStatus.ServerError, null);
+            }
+
+            return new(HenrikStatus.Ok, new BaseValorantUser(username, tagName, affinity, discId, henrikApi, logger, lookup.Data.Puuid));
         }
 
         #region Globals
@@ -130,9 +135,9 @@ namespace ValorantApp.Valorant
             return MatchStatsExtension.GetCompMatchStats(Puuid, startDateUTC, endDateUTC);
         }
 
-        private IEnumerable<MatchStats> GetMatchStatsExceptForDeathMatch(DateTime startDateUTC, DateTime endDateUTC)
+        private IEnumerable<MatchStats> GetAllMatchStats(DateTime startDateUTC, DateTime endDateUTC)
         {
-            return MatchStatsExtension.GetMatchStatsExceptForDeathMatch(Puuid, startDateUTC, endDateUTC);
+            return MatchStatsExtension.GetAllMatchStats(Puuid, startDateUTC, endDateUTC);
         }
 
         private static IEnumerable<Matches> GetMatches(IEnumerable<string> matchIds)
@@ -147,7 +152,7 @@ namespace ValorantApp.Valorant
 
         public IEnumerable<BaseValorantMatch> GetBaseValorantMatch(DateTime startDateUTC, DateTime endDateUTC, bool competitiveOnly)
         {
-            IEnumerable<MatchStats> matchStats = competitiveOnly ? GetCompMatchStats(startDateUTC, endDateUTC) : GetMatchStatsExceptForDeathMatch(startDateUTC, endDateUTC);
+            IEnumerable<MatchStats> matchStats = competitiveOnly ? GetCompMatchStats(startDateUTC, endDateUTC) : GetAllMatchStats(startDateUTC, endDateUTC);
             IEnumerable<Matches> matches = GetMatches(matchStats.Select(x => x.Match_id));
 
             return matchStats.Join(matches, stats => stats.Match_id, match => match.Match_Id, (stats, match) => new BaseValorantMatch(stats, match, UserInfo, Logger));
@@ -246,14 +251,9 @@ namespace ValorantApp.Valorant
 
         #region Henrik API
 
-        public async Task<MmrV2Json?> GetMMR(CancellationToken cancellationToken = default)
+        public Task<HenrikResult<MmrV2Json>> GetMMR(CancellationToken cancellationToken = default)
         {
-            return (await HenrikApi.Mmr(affinity, puuid, cancellationToken))?.Data;
-        }
-
-        private async Task<List<MmrHistoryJson>?> GetMMRHistory(CancellationToken cancellationToken = default)
-        {
-            return (await HenrikApi.MmrHistory(affinity, puuid, cancellationToken))?.Data;
+            return HenrikApi.Mmr(affinity, puuid, cancellationToken);
         }
 
         public async Task<MmrHistoryJson?> GetMatchMMR(string? matchId, CancellationToken cancellationToken = default)
@@ -263,31 +263,18 @@ namespace ValorantApp.Valorant
                 return null;
             }
 
-            List<MmrHistoryJson>? mmrHistoryJsons = await GetMMRHistory(cancellationToken);
-
-            if (mmrHistoryJsons == null || mmrHistoryJsons.Count == 0)
+            var result = await HenrikApi.MmrHistory(affinity, puuid, cancellationToken);
+            if (result.Status == HenrikStatus.Timeout)
             {
-                return null;
+                throw new TimeoutException("MMR history request timed out.");
             }
-
-            return mmrHistoryJsons.FirstOrDefault(mmrHistory => mmrHistory.Match_id == matchId);
+            return result.Status == HenrikStatus.Ok ? result.Data?.FirstOrDefault(mmrHistory => mmrHistory.Match_id == matchId) : null;
         }
 
-        private async Task<List<MatchJson>?> GetMatch(Modes mode = Modes.Unknown, Maps map = Maps.Unknown, int size = 1, CancellationToken cancellationToken = default)
+        public async Task<HenrikResult<MatchJson>> GetLastMatch(CancellationToken cancellationToken = default)
         {
-            return (await HenrikApi.Match(affinity, puuid, mode, map, size, cancellationToken))?.Data;
-        }
-
-        public async Task<MatchJson?> GetLastMatch(CancellationToken cancellationToken = default)
-        {
-            List<MatchJson>? matchJsons = await GetMatch(Modes.Unknown, Maps.Unknown, 1, cancellationToken);
-
-            if (matchJsons == null || matchJsons.Count == 0)
-            {
-                return null;
-            }
-
-            return matchJsons.FirstOrDefault();
+            var result = await HenrikApi.Match(affinity, puuid, Modes.Unknown, Maps.Unknown, 1, cancellationToken);
+            return new(result.Status, result.Data?.FirstOrDefault());
         }
 
         #endregion Henrik API

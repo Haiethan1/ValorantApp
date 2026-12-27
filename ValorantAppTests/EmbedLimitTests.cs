@@ -413,7 +413,7 @@ namespace ValorantAppTests
                 .Select(i => new EmbedFieldBuilder().WithName($"User{i:D2}").WithValue(new string('x', 600)))
                 .ToList();
 
-            var pages = BaseValorantProgram.BuildReportPages("Daily Report Summary", "desc", fields);
+            var pages = DailyReports.BuildReportPages("Daily Report Summary", "desc", fields);
 
             Assert.IsTrue(pages.Count >= 3, $"Expected a length-based split, got {pages.Count} pages");
             Assert.IsTrue(pages[0].Fields.Count < 20, $"Page 1 has {pages[0].Fields.Count} fields; it should split on length before 20");

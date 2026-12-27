@@ -1,4 +1,5 @@
 using Discord;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -86,9 +87,79 @@ namespace ValorantAppTests
             return (program, notifier);
         }
 
+        private static void ExecuteSql(string sql)
+        {
+            using var connection = new SqliteConnection(DbSettings.Sqlite);
+            connection.Open();
+            using var command = new SqliteCommand(sql, connection);
+            command.ExecuteNonQuery();
+        }
+
+        private static void ClearDailyReportStatus() => ExecuteSql("DELETE FROM daily_report_status;");
+
+        private static long? ReadLastSuccess(BaseValorantProgram program)
+        {
+            long? value = null;
+            using var listener = new System.Diagnostics.Metrics.MeterListener();
+            listener.InstrumentPublished = (i, l) => { if (i.Meter == program.Meter && i.Name == "daily.report.last.success.timestamp") l.EnableMeasurementEvents(i); };
+            listener.SetMeasurementEventCallback<long>((_, v, _, _) => value = v);
+            listener.Start();
+            listener.RecordObservableInstruments();
+            return value;
+        }
+
         #endregion
 
         #region Tests
+
+        [DataTestMethod]
+        [DataRow(true, DisplayName = "outbox enabled")]
+        [DataRow(false, DisplayName = "outbox disabled")]
+        public async Task DailyLoop_AtElevenUtc_UpdatesStatusWithoutQueueingSendingOrRecordingSuccess(bool outboxEnabled)
+        {
+            var runTime = new DateTimeOffset(2026, 11, 23, 11, 0, 0, TimeSpan.Zero);
+            long initialLastSuccess = runTime.AddHours(-1).ToUnixTimeSeconds();
+            var clock = new FixedTimeProvider(runTime.AddMilliseconds(-100));
+            var (match, stats, matchId) = CreateTestMatch(new DateTime(2026, 11, 23, 5, 0, 0, DateTimeKind.Utc), "daily-loop-no-report");
+            BaseValorantProgram? program = null;
+
+            try
+            {
+                OutboxExtension.DeleteAllRows();
+                ClearDailyReportStatus();
+                DailyReportStatusExtension.SetLastSuccess(initialLastSuccess);
+                SeedUser();
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+
+                (program, var notifier) = CreateProgram(clock, outboxEnabled);
+                Assert.AreEqual(initialLastSuccess, ReadLastSuccess(program));
+
+                program.Start(pollInitialDelay: TimeSpan.FromHours(1));
+                clock.Set(runTime);
+
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                while (notifier.Statuses.Count < 1 && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(25);
+                }
+
+                Assert.AreEqual(1, notifier.Statuses.Count, "Daily loop should update bot status at 11:00 UTC");
+
+                await Task.Delay(100);
+
+                Assert.AreEqual(0, OutboxExtension.GetAllRows().Count, "Daily loop must not enqueue report rows");
+                Assert.AreEqual(0, notifier.Sent.Count, "Daily loop must not send report embeds");
+                Assert.AreEqual(initialLastSuccess, ReadLastSuccess(program), "Daily loop must not update last-success timestamp");
+            }
+            finally
+            {
+                program?.Dispose();
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser();
+            }
+        }
 
         [TestMethod]
         public async Task DailyReport_MatchInsideWindow_PostsSummaryToChannel()
@@ -285,8 +356,8 @@ namespace ValorantAppTests
                 MatchStatsExtension.InsertRow(stats);
                 var (program, notifier) = CreateProgram(clock, outboxEnabled: true);
 
-                await program.RunDailyCheckAsync();
-                await program.RunDailyCheckAsync();
+                await program.RunDailyReportJobAsync();
+                await program.RunDailyReportJobAsync();
 
                 Assert.AreEqual(0, notifier.Sent.Count, "The report must be queued, not posted");
                 var rows = OutboxExtension.GetAllRows();
@@ -310,9 +381,9 @@ namespace ValorantAppTests
             }
         }
 
-        // #274: the CronJob and the bot's timer both run at 11:00, so they must produce the same dedupe keys.
+        // #274: the CronJob queues both due reports once at 11:00 and dedupe keys prevent duplicates on retry.
         [TestMethod]
-        public async Task DailyReportJob_QueuesOnceAlongsideTheTimerAndNeverPosts()
+        public async Task DailyReportJob_QueuesBothReportsOnceAndNeverPosts()
         {
             // An act end date, so both reports are due.
             var clock = new FixedTimeProvider(new DateTimeOffset(2024, 1, 9, 11, 0, 0, TimeSpan.Zero));
@@ -330,7 +401,7 @@ namespace ValorantAppTests
                 var (program, notifier) = CreateProgram(clock, outboxEnabled: true);
 
                 Assert.AreEqual(0, await program.RunDailyReportJobAsync());
-                await program.RunDailyCheckAsync();
+                Assert.AreEqual(0, await program.RunDailyReportJobAsync());
 
                 CollectionAssert.AreEquivalent(
                     new[] { $"daily_report:2024-01-09:daily:{TestChannelId}:p1", $"daily_report:2024-01-09:act:{TestChannelId}:p1" },
@@ -454,10 +525,11 @@ namespace ValorantAppTests
 
         // #235: alerts use the age of this timestamp (26 h), so it must move only when a run finishes.
         [TestMethod]
-        public async Task DailyCheck_SetsLastSuccessTimestampWhenItFinishes()
+        public async Task DailyReportJob_SetsLastSuccessTimestampWhenItFinishes()
         {
+            ClearDailyReportStatus();
             var clock = new AdjustableClock(new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero));
-            var (program, _) = CreateProgram(clock);
+            var (program, _) = CreateProgram(clock, outboxEnabled: true);
             long Read()
             {
                 long value = -1;
@@ -472,9 +544,152 @@ namespace ValorantAppTests
             Assert.AreEqual(clock.GetUtcNow().ToUnixTimeSeconds(), Read(), "Starts at construction, so a restart doesn't look like a missed report");
 
             clock.Now = clock.Now.AddHours(3.5);
-            await program.RunDailyCheckAsync();
+            await program.RunDailyReportJobAsync();
 
             Assert.AreEqual(clock.Now.ToUnixTimeSeconds(), Read());
+        }
+
+        [TestMethod]
+        public async Task DailyReport_LastSuccessTimestamp_SurvivesRestart()
+        {
+            ClearDailyReportStatus();
+            var runTime = new DateTimeOffset(2026, 11, 23, 11, 0, 0, TimeSpan.Zero);
+            var clock = new AdjustableClock(runTime);
+            var (program, _) = CreateProgram(clock, outboxEnabled: true);
+
+            await program.RunDailyReportJobAsync();
+            Assert.AreEqual(runTime.ToUnixTimeSeconds(), ReadLastSuccess(program));
+
+            clock.Now = runTime.AddHours(30);
+            var (restartedProgram, _) = CreateProgram(clock, outboxEnabled: true);
+
+            Assert.AreEqual(runTime.ToUnixTimeSeconds(), ReadLastSuccess(restartedProgram));
+        }
+
+        [TestMethod]
+        public async Task DailyReportJob_NoMatches_UpdatesRunningBotGauge()
+        {
+            ClearDailyReportStatus();
+            var startTime = new DateTimeOffset(2026, 11, 22, 11, 30, 0, TimeSpan.Zero);
+            var jobTime = startTime.AddHours(24);
+            var (runningBot, _) = CreateProgram(new FixedTimeProvider(startTime), outboxEnabled: true);
+            Assert.AreEqual(startTime.ToUnixTimeSeconds(), ReadLastSuccess(runningBot));
+
+            var (cronJob, _) = CreateProgram(new FixedTimeProvider(jobTime), outboxEnabled: true);
+            Assert.AreEqual(0, await cronJob.RunDailyReportJobAsync());
+
+            Assert.AreEqual(jobTime.ToUnixTimeSeconds(), ReadLastSuccess(runningBot));
+        }
+
+        [TestMethod]
+        public async Task DailyReport_DevReport_DoesNotMoveLastSuccessTimestamp()
+        {
+            ClearDailyReportStatus();
+            var startTime = new DateTimeOffset(2026, 11, 23, 11, 30, 0, TimeSpan.Zero);
+            var clock = new AdjustableClock(startTime);
+            var (match, stats, matchId) = CreateTestMatch(new DateTime(2026, 11, 23, 5, 0, 0, DateTimeKind.Utc));
+
+            try
+            {
+                SeedUser();
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+                var (program, _) = CreateProgram(clock);
+
+                clock.Now = startTime.AddHours(1);
+                Assert.AreEqual(1, await program.SendDevReport(1));
+
+                Assert.AreEqual(startTime.ToUnixTimeSeconds(), ReadLastSuccess(program));
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser();
+            }
+        }
+
+        [DataTestMethod]
+        [DataRow(10, true, DisplayName = "before 11:00 UTC")]
+        [DataRow(11, false, DisplayName = "outbox disabled")]
+        public async Task DailyReportJob_WhenSkipped_DoesNotMoveLastSuccessTimestamp(int hour, bool outboxEnabled)
+        {
+            ClearDailyReportStatus();
+            var startTime = new DateTimeOffset(2026, 11, 23, 9, 0, 0, TimeSpan.Zero);
+            var jobTime = new DateTimeOffset(2026, 11, 23, hour, 30, 0, TimeSpan.Zero);
+            var (runningBot, _) = CreateProgram(new FixedTimeProvider(startTime), outboxEnabled: true);
+
+            var (cronJob, _) = CreateProgram(new FixedTimeProvider(jobTime), outboxEnabled);
+            Assert.AreEqual(0, await cronJob.RunDailyReportJobAsync());
+
+            Assert.AreEqual(startTime.ToUnixTimeSeconds(), ReadLastSuccess(runningBot));
+        }
+
+        [TestMethod]
+        public async Task DailyReportJob_ChannelFailure_DoesNotMoveLastSuccessTimestamp()
+        {
+            ClearDailyReportStatus();
+            var startTime = new DateTimeOffset(2026, 11, 23, 11, 0, 0, TimeSpan.Zero);
+            var jobTime = startTime.AddMinutes(30);
+            var (match, stats, matchId) = CreateTestMatch(new DateTime(2026, 11, 23, 5, 0, 0, DateTimeKind.Utc));
+
+            try
+            {
+                OutboxExtension.DeleteAllRows();
+                SeedUser();
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+                ExecuteSql($"CREATE TRIGGER tr_test_fail_daily_report BEFORE INSERT ON outbox WHEN NEW.kind = '{Outbox.KindDailyReport}' BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;");
+
+                var (runningBot, _) = CreateProgram(new FixedTimeProvider(startTime), outboxEnabled: true);
+                var (cronJob, _) = CreateProgram(new FixedTimeProvider(jobTime), outboxEnabled: true);
+
+                Assert.AreEqual(1, await cronJob.RunDailyReportJobAsync());
+                Assert.AreEqual(startTime.ToUnixTimeSeconds(), ReadLastSuccess(runningBot));
+            }
+            finally
+            {
+                ExecuteSql("DROP TRIGGER IF EXISTS tr_test_fail_daily_report;");
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser();
+            }
+        }
+
+        [TestMethod]
+        public async Task DailyReportJob_UserLoadFailed_ReturnsOneAndDoesNotMoveLastSuccessTimestamp()
+        {
+            ClearDailyReportStatus();
+            var startTime = new DateTimeOffset(2026, 11, 23, 11, 0, 0, TimeSpan.Zero);
+            var jobTime = startTime.AddMinutes(30);
+            var (runningBot, _) = CreateProgram(new FixedTimeProvider(startTime), outboxEnabled: true);
+
+            try
+            {
+                ExecuteSql("ALTER TABLE ValorantUsers RENAME TO ValorantUsers_bak;");
+                var (cronJob, _) = CreateProgram(new FixedTimeProvider(jobTime), outboxEnabled: true);
+
+                Assert.AreEqual(1, await cronJob.RunDailyReportJobAsync());
+                Assert.AreEqual(startTime.ToUnixTimeSeconds(), ReadLastSuccess(runningBot));
+            }
+            finally
+            {
+                ExecuteSql("ALTER TABLE ValorantUsers_bak RENAME TO ValorantUsers;");
+            }
+        }
+
+        [TestMethod]
+        public void DailyReport_LastSuccessTimestamp_FreshDatabaseSeedsOnceAndKeepsIt()
+        {
+            ClearDailyReportStatus();
+            var firstStart = new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero);
+            var laterStart = firstStart.AddHours(5);
+
+            var (firstProgram, _) = CreateProgram(new FixedTimeProvider(firstStart));
+            Assert.AreEqual(firstStart.ToUnixTimeSeconds(), ReadLastSuccess(firstProgram));
+
+            var (laterProgram, _) = CreateProgram(new FixedTimeProvider(laterStart));
+            Assert.AreEqual(firstStart.ToUnixTimeSeconds(), ReadLastSuccess(laterProgram));
+            Assert.AreEqual(firstStart.ToUnixTimeSeconds(), ReadLastSuccess(firstProgram));
         }
 
         private sealed class AdjustableClock(DateTimeOffset now) : TimeProvider

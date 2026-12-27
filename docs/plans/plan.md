@@ -53,5 +53,4 @@ Review nits: all fixed except `DateTime.TryParse` using machine culture (pre-exi
 - Custom emoji IDs, embed look, and slash command registration: owner confirmed OK on 2026-11-24. Re-check after
   changes to those areas.
 - Pi deployment (arm64 build, process supervision).
-- Riot season dates in `EpisodeActInfos` (known stale and not working as intended; see backlog).
 - Deciding what a HenrikDev API change means once the contract test (item 8) flags it.

@@ -23,8 +23,7 @@ This mirrors Anthropic's loop: deploy, watch production, group failures by finge
 - **No exception objects reach the log.** No `LogError(ex, ...)` exists; errors log `ex.Message` (e.g. BaseValorantProgram.cs:135, :162).
   Two sites interpolate the whole exception into the message (Program.cs:355, BaseValorantProgram.cs:1094). So there are no stack frames to fingerprint.
 - **~60 log call sites**, most with fixed text followed by interpolated values. Some interpolate usernames (BaseValorantProgram.cs:381).
-- **`ApiWarning` writes to `logs.txt` as well as `apilogs.txt`** and logs the request URL, which contains account name/tag and PUUIDs
-  (MinimalHttpLogger.cs:96, HenrikApi.cs:52,66), plus response headers.
+- **`ApiWarning` writes request details to `apilogs.txt`** and a generic pointer to `logs.txt`. Request paths can contain account names, tags and PUUIDs; the HTTP logger does not log response headers.
 - **The tick is not a fixed 30 s.** The timer stops during a tick and restarts afterwards (BaseValorantProgram.cs ~226-240), so the gap is 30 s plus the tick duration.
 - **The DB records no "posts sent" and stores raw API strings** for map/mode/agent, never "Unknown". The daily report only shows up as a log line.
 - Messages can span several lines; crashes and unhandled errors go to stdout (`nohup.out` before the systemd unit, the journal after it), not to `logs.txt`.
@@ -67,7 +66,7 @@ Runs on the Pi once a day from the app directory. Reads the last 24 h of `logs*.
 | Ticks | logs | tick count, median and longest gap (minutes), first/last tick, minutes since the last tick (shows an ongoing hang). Gap, not a fixed expected count |
 | Log sites | logs | per site id: level, count, first/last seen, plus the `other` count |
 | HenrikDev | apilogs | counts by endpoint name and status code, and counts by `errors[].code` |
-| Daily report | logs | ran yes/no (`Starting SendDailyReport`) |
+| Daily report | DB, logs | ran yes/no (`daily_report_status` in the window; `Starting SendDailyReport` for older images) |
 | Matches stored | SQLite | count of stored matches that *started* in the window |
 | Content gaps | SQLite | distinct raw agent/map/mode strings seen in the window that are **not** in `known_content.json` (the "Riot shipped new content" signal) |
 | Crashes | `journalctl -u valorantapp --since <window start>` | whether it contains an unhandled-exception marker, and how many times systemd restarted the unit (yes/no and counts only). The cron user must be able to read the journal (`adm` or `systemd-journal` group) |

@@ -23,13 +23,18 @@ runs on SQLite only.
 | Match metadata | `Matches` | `lu_matches` | `Matches` | `MatchesExtension` |
 | Per-player match stats (tracked users) | `MatchStats` | `lu_match_stats` | `MatchStats` | `MatchStatsExtension` |
 | Durable outbound Discord messages | `outbox` | n/a | `Outbox` | `OutboxExtension` |
+| Last completed daily report time (#319) | `daily_report_status` | n/a | n/a | `DailyReportStatusExtension` |
 | All players seen (heatmap) | (script exists, unused) | `lu_valorant_players` | (removed #195) | (removed #195) |
 | Players in a match + agent (heatmap) | (script exists, unused) | `lu_match_players` | (removed #195) | (removed #195) |
 | Kill and other round events (heatmap) | (script exists, unused) | `lu_match_events` | (removed #195) | (removed #195) |
 | Player x/y at each event (heatmap) | (script exists, unused) | `lu_player_locations` | (removed #195) | (removed #195) |
 | Query retry log | `QueryLog`? | `lu_query_log` | n/a | (removed #195) |
 
+`MatchStats.won` records the player’s win (`1`) or loss (`0`). NULL means unknown, including rows from before this change, draws, deathmatch, and missing data; existing rows are not backfilled.
+
 Sent `outbox` rows (including finished `rr_update` rows) are retained for 30 days (`OutboxExtension.PruneSent`) and `dead` rows (including given-up `rr_update` rows) for 90 days (`PruneDead`, by `created_at`), both pruned daily; `pending` and `sending` rows are kept (they are retried or turn `dead`). The nullable `message_id` column stores the posted Discord message ID for follow-up edits (`rr_update` kind) and is added idempotently at startup by `OutboxExtension.EnsureColumns`.
+
+`daily_report_status` holds a single row enforced by `CHECK (id = 1)`, so it stays bounded and needs no pruning.
 
 Whether the Nov-2024 SQLite heatmap tables were ever applied on the Pi is unconfirmed. Verify against
 a copy of the prod DB before relying on them.

@@ -96,7 +96,7 @@ namespace ValorantAppTests
             }
         }
 
-        private static (BaseValorantProgram Program, RecordingNotifier Notifier, StubHttpMessageHandler Handler) CreateProgram(string matchesJson, TimeProvider? timeProvider = null, ILogger<BaseValorantProgram>? logger = null, IDiscordNotifier? sendThrough = null)
+        private static (BaseValorantProgram Program, RecordingNotifier Notifier, StubHttpMessageHandler Handler) CreateProgram(string matchesJson, TimeProvider? timeProvider = null, ILogger<BaseValorantProgram>? logger = null, IDiscordNotifier? sendThrough = null, bool? outboxEnabled = null)
         {
             var handler = new StubHttpMessageHandler(matchesJson);
             var httpClient = new HttpClient(handler)
@@ -107,7 +107,9 @@ namespace ValorantAppTests
             var henrikApi = new ValorantApp.HenrikApi(httpClient, logger ?? NullLogger<BaseValorantProgram>.Instance);
 
             var notifier = new RecordingNotifier();
-            var program = new BaseValorantProgram(sendThrough ?? notifier, henrikApi, logger ?? NullLogger<BaseValorantProgram>.Instance, timeProvider);
+            var program = outboxEnabled.HasValue
+                ? new BaseValorantProgram(sendThrough ?? notifier, henrikApi, logger ?? NullLogger<BaseValorantProgram>.Instance, timeProvider, outboxEnabled.Value)
+                : new BaseValorantProgram(sendThrough ?? notifier, henrikApi, logger ?? NullLogger<BaseValorantProgram>.Instance, timeProvider);
             return (program, notifier, handler);
         }
 
@@ -126,6 +128,83 @@ namespace ValorantAppTests
         #endregion
 
         #region Tests
+
+        [TestMethod]
+        [DataRow(ValorantApp.HenrikStatus.Ok, LogLevel.Debug)]
+        [DataRow(ValorantApp.HenrikStatus.RateLimited, LogLevel.Warning)]
+        [DataRow(ValorantApp.HenrikStatus.ServerError, LogLevel.Warning)]
+        public async Task PollTick_EmptyOrFailedMatch_LogsStatusAtExpectedLevel(ValorantApp.HenrikStatus status, LogLevel expectedLevel)
+        {
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                var api = new Mock<ValorantApp.IHenrikApi>();
+                api.Setup(a => a.Match(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<ValorantApp.Valorant.Enums.Modes>(), It.IsAny<ValorantApp.Valorant.Enums.Maps>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new ValorantApp.HenrikResult<List<ValorantApp.MatchJson>>(status, status == ValorantApp.HenrikStatus.Ok ? new List<ValorantApp.MatchJson>() : null));
+                var entries = new List<(LogLevel Level, string Message)>();
+                var logger = new Mock<ILogger<BaseValorantProgram>>();
+                logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+                logger.Setup(l => l.Log(It.IsAny<LogLevel>(), It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()))
+                    .Callback(new InvocationAction(invocation => entries.Add(((LogLevel)invocation.Arguments[0], invocation.Arguments[2].ToString()!))));
+                using var program = new BaseValorantProgram(new RecordingNotifier(), api.Object, logger.Object);
+                await program.RunPollTickAsync();
+                string expectedMessage = status == ValorantApp.HenrikStatus.Ok
+                    ? $"No matches returned. PUUID: {EthanPuuid}"
+                    : $"MatchJson is null or incorrect. PUUID: {EthanPuuid}, status: {status}";
+                var entry = entries.Single(e => e.Message == expectedMessage);
+                Assert.AreEqual(expectedLevel, entry.Level);
+                Assert.AreEqual(expectedMessage, entry.Message);
+            }
+            finally
+            {
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+            }
+        }
+
+        [TestMethod]
+        public async Task PollTick_OneAndTwoTrackedPlayers_LogSameRecapAndMatchShapes()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            var (fixtureJson, matchId, _) = LoadRewrittenFixture(clock.GetUtcNow().UtcDateTime.AddMinutes(-30));
+            var singleLogger = new ListLogger<BaseValorantProgram>();
+            var multiLogger = new ListLogger<BaseValorantProgram>();
+
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                using (var single = CreateProgram(fixtureJson, clock, singleLogger, outboxEnabled: false).Program)
+                    await single.RunPollTickAsync();
+
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                SeedUser(OreoZPuuid, "Player02", "TAG02", "na", OreoZDiscordId, TestChannelId);
+                using (var multi = CreateProgram(fixtureJson, clock, multiLogger, outboxEnabled: false).Program)
+                    await multi.RunPollTickAsync();
+
+                string Success(ListLogger<BaseValorantProgram> logger) => logger.Lines.Single(l => l.Contains("Successfully sending"));
+                string singleSuccess = Success(singleLogger).Replace(matchId, "<match-id>");
+                string multiSuccess = Success(multiLogger).Replace(matchId, "<match-id>");
+                Assert.AreEqual("SendScheduledMessage: Successfully sending users data for match id <match-id>", singleSuccess);
+                Assert.AreEqual(singleSuccess, multiSuccess);
+
+                string[] singleBlocks = singleLogger.Lines.Where(l => l.StartsWith("LogMatch: Match data for ")).ToArray();
+                string[] multiBlocks = multiLogger.Lines.Where(l => l.StartsWith("LogMatch: Match data for ")).ToArray();
+                Assert.AreEqual(1, singleBlocks.Length);
+                Assert.AreEqual(2, multiBlocks.Length);
+                StringAssert.Contains(singleBlocks[0], "Player01#");
+                Assert.AreEqual(1, multiBlocks.Count(l => l.Contains("Player01#")));
+                Assert.AreEqual(1, multiBlocks.Count(l => l.Contains("Player02#")));
+                // The labels of each line, without the player or the values.
+                string Shape(string block) => string.Join("\n", block.Split('\n').Skip(1).Select(l => l.Split('=')[0].Trim()));
+                foreach (string block in multiBlocks)
+                    Assert.AreEqual(Shape(singleBlocks[0]), Shape(block));
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+                CleanUser(OreoZPuuid, OreoZDiscordId, TestChannelId);
+            }
+        }
 
         [TestMethod]
         public async Task PollTick_NewMatch_StoresRowsAndPostsOneRecap()
@@ -155,8 +234,7 @@ namespace ValorantAppTests
 
                 // Golden values characterization lock
                 var embed = sent.Embed;
-                // NOTE: possible bug: Modes.SwiftPlay uses Description("SwiftPlay") with capital 'P', whereas API returns "Swiftplay"
-                Assert.AreEqual("SwiftPlay - Ascent", embed.Title);
+                Assert.AreEqual("Swiftplay - Ascent", embed.Title);
                 Assert.IsNull(embed.Author);
                 Assert.AreEqual($"https://tracker.gg/valorant/match/{matchId}", embed.Url);
                 Assert.AreEqual(Color.Red, embed.Color);
@@ -167,7 +245,7 @@ namespace ValorantAppTests
                 Assert.AreEqual("Combat Score: 227, K/D/A: 6/6/1\nHeadshot: 63.64%, RR: 0", embed.Fields[0].Value);
 
                 Assert.AreEqual($"__{new string(' ', 40)}__\n\nMatch Stats", embed.Fields[1].Name);
-                // NOTE: possible bug: BaseValorantProgram.SetUpMatchInfo compares matchStats.Team to "blue", ordering rounds Red : Blue for Red team
+                // The tracked player's team is shown first in the round score.
                 Assert.AreEqual($"<t:{epoch}:f>, 11 minutes\nRounds 3 : 5\nAverage Ranks <:unr:1214734089165475850> : <:unr:1214734089165475850>", embed.Fields[1].Value);
 
                 // HTTP endpoints requested
@@ -370,7 +448,7 @@ namespace ValorantAppTests
                 StringAssert.Contains(sent.Text, $"<@{OreoZDiscordId}>");
 
                 var embed = sent.Embed;
-                Assert.AreEqual("SwiftPlay - Ascent", embed.Title);
+                Assert.AreEqual("Swiftplay - Ascent", embed.Title);
                 // Combined embed contains 2 player fields (sorted by score descending: OreoZ first, Ethan second) + 1 match info field
                 Assert.AreEqual(3, embed.Fields.Length);
                 StringAssert.Contains(embed.Fields[0].Name, "Player02");
@@ -416,6 +494,77 @@ namespace ValorantAppTests
                 DevToolsExtension.DeleteMatchEverywhere(newerId);
                 CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
                 CleanUser(OreoZPuuid, OreoZDiscordId, TestChannelId);
+            }
+        }
+
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task PollTick_TwoCompetitiveMatchesForPlayer_StreakIncludesEarlierMatch(bool outboxEnabled)
+        {
+            const string friendPuuid = "aaaaaaaa-0000-4000-8000-000000000550";
+            const ulong friendDiscordId = 444555666UL;
+            const string historyId = "bbbbbbbb-0000-4000-8000-000000000651";
+            const string olderId = "bbbbbbbb-0000-4000-8000-000000000652";
+            const string newerId = "bbbbbbbb-0000-4000-8000-000000000653";
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            string path = File.Exists(Path.Combine("../../../MockJsonResponse", "Matches_11_4_2023.json"))
+                ? Path.Combine("../../../MockJsonResponse", "Matches_11_4_2023.json")
+                : Path.Combine(AppContext.BaseDirectory, "../../../MockJsonResponse", "Matches_11_4_2023.json");
+            string Fixture(string id, DateTime time, bool includeFriend)
+            {
+                var root = JObject.Parse(File.ReadAllText(path));
+                var match = root["data"]![0]!;
+                match["metadata"]!["matchid"] = id;
+                match["metadata"]!["game_start"] = new DateTimeOffset(time).ToUnixTimeSeconds();
+                match["metadata"]!["game_start_patched"] = time.ToString("dddd, MMMM d, yyyy h:mm tt", CultureInfo.InvariantCulture);
+                foreach (var player in match["players"]!["all_players"]!)
+                {
+                    player["currenttier"] = 0;
+                    if (!includeFriend && player["puuid"]!.ToString() == friendPuuid)
+                        player["puuid"] = "cccccccc-0000-4000-8000-000000000650";
+                }
+                return root.ToString(Newtonsoft.Json.Formatting.None);
+            }
+
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            string olderJson = Fixture(olderId, now.AddHours(-2), true);
+            string newerJson = Fixture(newerId, now.AddHours(-1), false);
+            long historyStart = clock.GetUtcNow().AddHours(-3).ToUnixTimeSeconds();
+            try
+            {
+                SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
+                SeedUser(friendPuuid, "Player02", "TAG02", "na", friendDiscordId, TestChannelId);
+                MatchesExtension.InsertRow(new Matches(historyId, "Lotus", "Competitive", "", 1000, historyStart, DateTime.UnixEpoch, 21, 13, 8, 0, 0, true, ""));
+                MatchStatsExtension.InsertRow(new MatchStats(historyId, EthanPuuid, "Lotus", "Competitive", 21, "Skye", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1000, DateTime.UnixEpoch, false, 1, "Blue", 0, true));
+                var (program, notifier, handler) = CreateProgram(olderJson, clock, outboxEnabled: outboxEnabled);
+                using (program)
+                {
+                    handler.MatchesByPuuid[EthanPuuid] = newerJson;
+                    await program.RunPollTickAsync();
+                    Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains(EthanPuuid) && u.Contains("v3/by-puuid/matches")));
+                    Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains(friendPuuid) && u.Contains("v3/by-puuid/matches")));
+                    Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(olderId, EthanPuuid));
+                    Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(newerId, EthanPuuid));
+                    Assert.AreEqual(outboxEnabled ? 2 : 0, OutboxExtension.GetAllRows().Count(r => r.Kind == Outbox.KindMatchRecap));
+                    if (outboxEnabled) await program.RunOutboxDispatchAsync();
+                    Assert.AreEqual(2, notifier.Sent.Count);
+                    var older = notifier.Sent.Single(m => m.Embed.Url.EndsWith(olderId));
+                    var newer = notifier.Sent.Single(m => m.Embed.Url.EndsWith(newerId));
+                    string olderPlayer = older.Embed.Fields.Single(f => f.Name.Contains("Player01")).Value;
+                    string newerPlayer = newer.Embed.Fields.Single(f => f.Name.Contains("Player01")).Value;
+                    Assert.IsFalse(olderPlayer.Contains("streak:"));
+                    StringAssert.Contains(newerPlayer, "Win streak: 3");
+                }
+            }
+            finally
+            {
+                OutboxExtension.DeleteAllRows();
+                DevToolsExtension.DeleteMatchEverywhere(historyId);
+                DevToolsExtension.DeleteMatchEverywhere(olderId);
+                DevToolsExtension.DeleteMatchEverywhere(newerId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+                CleanUser(friendPuuid, friendDiscordId, TestChannelId);
             }
         }
 

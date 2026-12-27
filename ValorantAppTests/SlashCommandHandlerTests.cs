@@ -4,6 +4,7 @@ using Discord.WebSocket;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Newtonsoft.Json.Linq;
@@ -23,6 +24,7 @@ using ValorantApp.Database.Tables;
 using ValorantApp.DiscordBot;
 using ValorantApp.HenrikJson;
 using ValorantApp.Valorant;
+using ValorantApp.Valorant.Enums;
 
 namespace ValorantAppTests
 {
@@ -97,7 +99,6 @@ namespace ValorantAppTests
             public RecordingNotifier Notifier { get; init; } = null!;
             public Mock<IInteractionContext> ContextMock { get; init; } = null!;
             public Mock<ISlashCommandInteraction> SlashInteractionMock { get; init; } = null!;
-            public Mock<IComponentInteraction> ComponentInteractionMock { get; init; } = null!;
             public bool HasResponded { get; set; }
             public int DeferCount { get; set; }
             public int RespondCount { get; set; }
@@ -210,10 +211,12 @@ namespace ValorantAppTests
             HttpMessageHandler? handler = null,
             TimeProvider? timeProvider = null,
             IApplication? application = null,
-            bool isComponent = false)
+            BaseValorantProgram? program = null)
         {
             var notifier = new RecordingNotifier();
-            var program = CreateProgram(handler, notifier, timeProvider, out var henrikApi);
+            var defaultProgram = CreateProgram(handler, notifier, timeProvider, out var henrikApi);
+            if (program != null) defaultProgram.Dispose();
+            program ??= defaultProgram;
 
             var services = new ServiceCollection();
             services.AddSingleton(program);
@@ -223,7 +226,7 @@ namespace ValorantAppTests
             var linkService = new LinkCommandService(program, henrikApi, serviceProvider, NullLogger<LinkCommandService>.Instance);
             var mmrService = new MmrCommandService(program, NullLogger<MmrCommandService>.Instance);
             var socketClient = new DiscordSocketClient();
-            var module = new DiscordBotSlashCommands(socketClient, serviceProvider, NullLogger<global::ValorantApp.ValorantApp>.Instance, linkService, mmrService);
+            var module = new DiscordBotSlashCommands(socketClient, serviceProvider, NullLogger<global::ValorantApp.ValorantApp>.Instance, linkService, mmrService, new StatsCommandService(program, timeProvider ?? TimeProvider.System), new Last10CommandService());
 
             var harness = new InteractionHarness
             {
@@ -232,7 +235,6 @@ namespace ValorantAppTests
                 Notifier = notifier,
                 ContextMock = new Mock<IInteractionContext>(),
                 SlashInteractionMock = new Mock<ISlashCommandInteraction>(),
-                ComponentInteractionMock = new Mock<IComponentInteraction>(),
             };
 
             var channelMock = new Mock<IMessageChannel>();
@@ -285,12 +287,11 @@ namespace ValorantAppTests
             }
 
             WireInteraction(harness.SlashInteractionMock);
-            WireInteraction(harness.ComponentInteractionMock);
 
             harness.ContextMock.SetupGet(c => c.User).Returns(MockUser(callerId, callerUsername));
             harness.ContextMock.SetupGet(c => c.Channel).Returns(channelMock.Object);
             harness.ContextMock.SetupGet(c => c.Client).Returns(clientMock.Object);
-            harness.ContextMock.SetupGet(c => c.Interaction).Returns(isComponent ? harness.ComponentInteractionMock.Object : harness.SlashInteractionMock.Object);
+            harness.ContextMock.SetupGet(c => c.Interaction).Returns(harness.SlashInteractionMock.Object);
 
             ((IInteractionModuleBase)module).SetContext(harness.ContextMock.Object);
             return harness;
@@ -335,7 +336,92 @@ namespace ValorantAppTests
 
         #endregion
 
+        [TestMethod]
+        public async Task Today_DefersAndFollowsUp()
+        {
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                var h = CreateHarness();
+                await h.Module.Today();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(h.LastEmbed);
+                StringAssert.Contains(h.LastEmbed.Description, "No competitive games");
+            }
+            finally { CleanupUser(CallerPuuid, CallerDiscordId); }
+        }
+
+        [TestMethod]
+        public async Task Stack_PassesAllFiveOptionsToService()
+        {
+            string[] puuids = Enumerable.Range(0, 5).Select(i => $"stack-handler-{i}").ToArray();
+            ulong[] ids = Enumerable.Range(0, 5).Select(i => CallerDiscordId + (ulong)i + 100).ToArray();
+            try
+            {
+                for (int i = 0; i < 4; i++) SeedUser(puuids[i], $"Player{i}", "TAG", ids[i], TestChannelId);
+                var options = ids.Select((id, i) => MockOption(MockUser(id, $"Discord{i}"))).ToArray();
+                var h = CreateHarness(options: options);
+                await h.Module.Stack();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                StringAssert.Contains(h.LastEmbed!.Description, "Discord4");
+            }
+            finally
+            {
+                for (int i = 0; i < 4; i++) CleanupUser(puuids[i], ids[i]);
+            }
+        }
+
+        [TestMethod]
+        public async Task Stats_UsesActOptionAndFollowsUp()
+        {
+            const string matchId = "stats-handler-match";
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                var (match, stats, _) = CreateTestMatch(CallerPuuid, new DateTime(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc), matchId);
+                MatchesExtension.InsertRow(match);
+                MatchStatsExtension.InsertRow(stats);
+                var h = CreateHarness(options: [MockOption(" e26a6 ")]);
+                await h.Module.Stats();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual("Competitive stats — E26A6", h.LastEmbed.Title);
+                StringAssert.Contains(h.LastEmbed.Description, "Games: 1");
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanupUser(CallerPuuid, CallerDiscordId);
+            }
+        }
+
         #region /mmr
+
+        [TestMethod]
+        public async Task Last10_DefersAndShowsCallerGames()
+        {
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                var h = CreateHarness(callerId: CallerDiscordId);
+                await h.Module.Last10();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual("Last 0 competitive games", h.LastEmbed.Title);
+                StringAssert.Contains(h.LastEmbed.Description, "No competitive games");
+                Assert.AreEqual(0, h.LastEmbed.Fields.Length);
+            }
+            finally
+            {
+                CleanupUser(CallerPuuid, CallerDiscordId);
+            }
+        }
 
         [TestMethod]
         public async Task Mmr_DefaultsToCaller_BuildsExpectedEmbedAndUsesFollowup()
@@ -393,6 +479,30 @@ namespace ValorantAppTests
             {
                 CleanupUser(CallerPuuid, CallerDiscordId);
                 CleanupUser(TargetPuuid, TargetDiscordId);
+            }
+        }
+
+        [TestMethod]
+        public async Task Mmr_Unranked_SendsDarkRedEmbedViaFollowup()
+        {
+            string json = "{\"status\":200,\"data\":{\"current_data\":{\"currenttier\":null,\"ranking_in_tier\":null,\"mmr_change_to_last_game\":null,\"elo\":null}}}";
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                var h = CreateHarness(callerId: CallerDiscordId, callerUsername: "Caller", handler: new StubHttpMessageHandler(mmrJson: json));
+
+                await h.Module.SlashGetMMROfDiscordUser();
+
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(Color.DarkRed, h.LastEmbed.Color);
+                Assert.AreEqual("This account is unranked.", h.LastEmbed.Description);
+            }
+            finally
+            {
+                CleanupUser(CallerPuuid, CallerDiscordId);
             }
         }
 
@@ -563,6 +673,91 @@ namespace ValorantAppTests
 
         #region /devdeletematch
 
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task DevDeleteMatch_AfterBackfill_RepostsOnlyDeletedMatch(bool outboxEnabled)
+        {
+            const string matchId = "dev-backfill-repost";
+            const string otherMatchId = "dev-backfill-other";
+            var now = new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);
+            MatchJson MakeMatch(string id, string puuid)
+            {
+                var json = JObject.Parse(LoadFixture("Matches_11_4_2023.json"))["data"]![0]!;
+                json["metadata"]!["matchid"] = id;
+                json["metadata"]!["mode"] = "Competitive";
+                json["metadata"]!["game_start"] = now.AddHours(-7).ToUnixTimeSeconds();
+                json["metadata"]!["game_start_patched"] = "2026-11-23 05:00:00";
+                json["players"]!["all_players"]![0]!["puuid"] = puuid;
+                json["players"]!["all_players"]![0]!["currenttier"] = 15;
+                return json.ToObject<MatchJson>()!;
+            }
+
+            var match = MakeMatch(matchId, CallerPuuid);
+            var other = MakeMatch(otherMatchId, TargetPuuid);
+            var api = new Mock<IHenrikApi>();
+            api.Setup(x => x.Match(It.IsAny<string>(), CallerPuuid, Modes.Unknown, Maps.Unknown, 10, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<List<MatchJson>>(HenrikStatus.Ok, [match]));
+            api.Setup(x => x.Match(It.IsAny<string>(), CallerPuuid, Modes.Unknown, Maps.Unknown, 1, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<List<MatchJson>>(HenrikStatus.Ok, [match]));
+            api.Setup(x => x.Match(It.IsAny<string>(), TargetPuuid, Modes.Unknown, Maps.Unknown, 1, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<List<MatchJson>>(HenrikStatus.Ok, [other]));
+            api.Setup(x => x.MmrHistory(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<List<MmrHistoryJson>>(HenrikStatus.Ok,
+                    [new MmrHistoryJson { Match_id = matchId, Currenttier = 15, Mmr_change_to_last_game = 20 },
+                     new MmrHistoryJson { Match_id = otherMatchId, Currenttier = 15, Mmr_change_to_last_game = 20 }]));
+            long? previous = DailyReportStatusExtension.GetLastSuccess();
+            await WithEnvAsync("Development", async () =>
+            {
+                try
+                {
+                    OutboxExtension.DeleteAllRows();
+                    DailyReportStatusExtension.SetLastSuccess(now.ToUnixTimeSeconds());
+                    ValorantUsersExtension.InsertRow(new ValorantUsers("Owner", "TEST", "na", CallerPuuid, OwnerDiscordId, last_polled_at: now.UtcDateTime.AddHours(-1)));
+                    ValorantUsersExtension.InsertRow(new ValorantUsers("Second", "TEST", "na", TargetPuuid, TargetDiscordId, last_polled_at: now.UtcDateTime));
+                    ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(CallerPuuid, TestChannelId));
+                    ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(TargetPuuid, TestChannelId));
+                    var notifier = new RecordingNotifier();
+                    using var program = new BaseValorantProgram(notifier, api.Object, NullLogger<BaseValorantProgram>.Instance, new FixedTimeProvider(now), outboxEnabled);
+                    var h = CreateHarness(callerId: OwnerDiscordId, application: MockApplication(OwnerDiscordId), program: program);
+                    await program.RunPollTickAsync();
+                    Assert.IsNotNull(MatchStatsExtension.GetRow(matchId, CallerPuuid));
+                    Assert.AreEqual(0, notifier.Sent.Count);
+                    Assert.AreEqual(0, OutboxExtension.GetAllRows().Count(x => x.Kind == Outbox.KindMatchRecap));
+                    await h.Module.DevDeleteLastMatch();
+                    Assert.IsNull(MatchStatsExtension.GetRow(matchId, CallerPuuid));
+                    await program.RunPollTickAsync();
+                    Assert.IsNotNull(MatchStatsExtension.GetRow(matchId, CallerPuuid));
+                    Assert.IsNotNull(MatchStatsExtension.GetRow(otherMatchId, TargetPuuid));
+                    api.Verify(x => x.Match(It.IsAny<string>(), TargetPuuid, Modes.Unknown, Maps.Unknown, 1, It.IsAny<CancellationToken>()), Times.Once);
+                    if (outboxEnabled)
+                    {
+                        var recaps = OutboxExtension.GetAllRows().Where(x => x.Kind == Outbox.KindMatchRecap).ToList();
+                        Assert.AreEqual(1, recaps.Count);
+                        StringAssert.Contains(recaps[0].Dedupe_key, matchId);
+                    }
+                    else Assert.AreEqual(1, notifier.Sent.Count);
+                }
+                finally
+                {
+                    DevToolsExtension.DeleteMatchEverywhere(matchId);
+                    DevToolsExtension.DeleteMatchEverywhere(otherMatchId);
+                    CleanupUser(CallerPuuid, OwnerDiscordId);
+                    CleanupUser(TargetPuuid, TargetDiscordId);
+                    OutboxExtension.DeleteAllRows();
+                    if (previous.HasValue) DailyReportStatusExtension.SetLastSuccess(previous.Value);
+                    else
+                    {
+                        using var connection = new SqliteConnection(DbSettings.Sqlite);
+                        connection.Open();
+                        using var command = connection.CreateCommand();
+                        command.CommandText = "DELETE FROM daily_report_status";
+                        command.ExecuteNonQuery();
+                    }
+                }
+            });
+        }
+
         [TestMethod]
         public async Task DevDeleteMatch_RefusedInProduction()
         {
@@ -676,6 +871,29 @@ namespace ValorantAppTests
 
         #endregion
 
+        [TestMethod]
+        public async Task Headshot_UsesDaysAndDeferredFollowup()
+        {
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId);
+                var h = CreateHarness();
+                await h.Module.SlashHeadshot(7);
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                StringAssert.Contains(h.LastEmbed!.Description, "7 day");
+            }
+            finally { CleanupUser(CallerPuuid, CallerDiscordId); }
+        }
+
+        [TestMethod]
+        public void Headshot_DefaultsToThirtyDays()
+        {
+            var parameter = typeof(DiscordBotSlashCommands).GetMethod(nameof(DiscordBotSlashCommands.SlashHeadshot))!.GetParameters()[0];
+            Assert.AreEqual(30, parameter.DefaultValue);
+        }
+
         #region /devdailyreport
 
         [TestMethod]
@@ -780,64 +998,6 @@ namespace ValorantAppTests
 
         #endregion
 
-        #region /heatmap and component handlers (non-owner only)
-
-        [TestMethod]
-        public async Task Heatmap_NonOwner_ReturnsUnderConstructionViaRespond()
-        {
-            var h = CreateHarness(callerId: NonOwnerDiscordId);
-
-            await h.Module.HeatMap();
-
-            Assert.AreEqual(0, h.DeferCount);
-            Assert.AreEqual(0, h.FollowupCount);
-            Assert.AreEqual(1, h.RespondCount);
-            Assert.IsNotNull(h.LastEmbed);
-            Assert.AreEqual(Color.DarkRed, h.LastEmbed.Color);
-            Assert.AreEqual("This feature is under construction!", h.LastEmbed.Description);
-        }
-
-        [TestMethod]
-        public async Task MatchSelection_NonOwner_ReturnsUnderConstruction()
-        {
-            var h = CreateHarness(callerId: NonOwnerDiscordId, isComponent: true);
-
-            await h.Module.MatchSelection(["match-1"]);
-
-            Assert.AreEqual(0, h.DeferCount);
-            Assert.AreEqual(1, h.RespondCount);
-            Assert.AreEqual(Color.DarkRed, h.LastEmbed?.Color);
-            Assert.AreEqual("This feature is under construction!", h.LastEmbed?.Description);
-        }
-
-        [TestMethod]
-        public async Task RoundSelection_NonOwner_ReturnsUnderConstruction()
-        {
-            var h = CreateHarness(callerId: NonOwnerDiscordId, isComponent: true);
-
-            await h.Module.RoundSelection(["1"]);
-
-            Assert.AreEqual(0, h.DeferCount);
-            Assert.AreEqual(1, h.RespondCount);
-            Assert.AreEqual(Color.DarkRed, h.LastEmbed?.Color);
-            Assert.AreEqual("This feature is under construction!", h.LastEmbed?.Description);
-        }
-
-        [TestMethod]
-        public async Task KillEventSelection_NonOwner_ReturnsUnderConstruction()
-        {
-            var h = CreateHarness(callerId: NonOwnerDiscordId, isComponent: true);
-
-            await h.Module.KillEventSelection(["1"]);
-
-            Assert.AreEqual(0, h.DeferCount);
-            Assert.AreEqual(1, h.RespondCount);
-            Assert.AreEqual(Color.DarkRed, h.LastEmbed?.Color);
-            Assert.AreEqual("This feature is under construction!", h.LastEmbed?.Description);
-        }
-
-        #endregion
-
         #region Framework compatibility
 
         [TestMethod]
@@ -855,19 +1015,62 @@ namespace ValorantAppTests
             services.AddSingleton<ILogger<BaseValorantProgram>>(NullLogger<BaseValorantProgram>.Instance);
             services.AddSingleton(new LinkCommandService(program, henrikApi, services.BuildServiceProvider(), NullLogger<LinkCommandService>.Instance));
             services.AddSingleton(new MmrCommandService(program, NullLogger<MmrCommandService>.Instance));
+            services.AddSingleton<Last10CommandService>();
+            services.AddSingleton(new StatsCommandService(program, TimeProvider.System));
             var serviceProvider = services.BuildServiceProvider();
 
             var moduleInfo = await interactionService.AddModuleAsync<DiscordBotSlashCommands>(serviceProvider);
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "heatmap", "mmr" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "headshot", "help", "last10", "mmr", "stack", "stats", "today" },
                 slashNames);
 
+            CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());
+
             var componentIds = moduleInfo.ComponentCommands.Select(c => c.Name).OrderBy(n => n).ToList();
-            CollectionAssert.AreEqual(
-                new[] { "kill_event_selection", "match_selection", "round_selection" },
-                componentIds);
+            Assert.AreEqual(0, componentIds.Count);
+        }
+
+        [TestMethod]
+        public void SlashCommandCatalog_FiltersDevelopmentCommandsAndPreservesPermissions()
+        {
+            var production = SlashCommandCatalog.Build(true);
+            var development = SlashCommandCatalog.Build(false);
+            Assert.IsFalse(production.Any(c => c.Name.StartsWith("dev", StringComparison.Ordinal)));
+            Assert.IsTrue(development.Any(c => c.Name == "devdeletematch"));
+            Assert.IsTrue(development.Any(c => c.Name == "devdailyreport"));
+            Assert.AreEqual(GuildPermission.KickMembers, development.Single(c => c.Name == "deleteuser").DefaultMemberPermissions);
+            Assert.AreEqual(GuildPermission.KickMembers, production.Single(c => c.Name == "deleteuser").DefaultMemberPermissions);
+        }
+
+        [DataTestMethod]
+        [DataRow("Production")]
+        [DataRow("Development")]
+        public async Task Help_ListsCatalogCommandsWithinEmbedLimit(string environment)
+        {
+            await WithEnvAsync(environment, async () =>
+            {
+                var h = CreateHarness();
+                await h.Module.Help();
+
+                Assert.AreEqual(0, h.DeferCount);
+                Assert.AreEqual(1, h.RespondCount);
+                Assert.AreEqual(0, h.FollowupCount);
+                Assert.IsNotNull(h.LastEmbed);
+                string description = h.LastEmbed.Description;
+                Assert.IsNotNull(description);
+                Assert.IsTrue(description.Length <= 4096);
+                var lines = description.Split('\n');
+                var commands = SlashCommandCatalog.Build(AppConfig.Current.IsProduction)
+                    .Where(c => c.Name is not "deleteuser").ToList();
+                Assert.IsFalse(description.Contains("/heatmap") || description.Contains("/deleteuser"));
+                Assert.AreEqual(commands.Count, lines.Length);
+                foreach (var command in commands)
+                {
+                    Assert.IsTrue(lines.Any(line => line.Contains($"/{command.Name}") && line.Contains(command.Description)));
+                }
+            });
         }
 
         [TestMethod]

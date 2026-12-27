@@ -9,6 +9,7 @@ namespace ValorantApp.DiscordBot
     {
         public string MatchId { get; set; } = string.Empty;
         public List<string> PendingPlayers { get; set; } = new();
+        public List<string> SuppressRankNoticePlayers { get; set; } = new();
         public List<RrUpdateRecapTarget> Recaps { get; set; } = new();
 
         public string ToJson() => JsonConvert.SerializeObject(this, Formatting.None);

@@ -1,4 +1,5 @@
 ﻿using Microsoft.Data.Sqlite;
+using System.Globalization;
 using ValorantApp.Database.Tables;
 using ValorantApp.GenericExtensions;
 using ValorantApp.HenrikJson;
@@ -38,6 +39,12 @@ namespace ValorantApp.Database.Extensions
         {
             using SqliteConnection connection = new(connectionString);
             connection.Open();
+            InsertRow(connection, null, match);
+        }
+
+        /// <summary>Does nothing when the match is already stored.</summary>
+        internal static void InsertRow(SqliteConnection connection, SqliteTransaction? transaction, Matches match)
+        {
             string insertRowQuery =
                 @"INSERT INTO Matches 
                     (match_id, map, mode, mode_id, game_length, game_start, game_start_patched_utc, 
@@ -47,9 +54,10 @@ namespace ValorantApp.Database.Extensions
                     (@Match_Id, @Map, @Mode, @Mode_Id, @Game_Length, @Game_Start, @Game_Start_Patched_UTC, 
                     @Rounds_Played, @Blue_Team_Rounds_Won, @Blue_Team_Average_Rank, @Red_Team_Average_Rank, 
                     @Red_Team_Rounds_Won, @Blue_Team_Win, @Season_Id
-                    )";
+                    )
+                ON CONFLICT(match_id) DO NOTHING";
 
-            using SqliteCommand command = new SqliteCommand(insertRowQuery, connection);
+            using SqliteCommand command = new SqliteCommand(insertRowQuery, connection, transaction);
             command.Parameters.AddWithValue("@Match_Id", match.Match_Id);
             command.Parameters.AddWithValue("@Map", match.Map);
             command.Parameters.AddWithValue("@Mode", match.Mode);
@@ -66,7 +74,6 @@ namespace ValorantApp.Database.Extensions
             command.Parameters.AddWithValue("@Season_Id", match.Season_Id);
 
             command.ExecuteNonQuery();
-            connection.Close();
         }
 
         public static Matches? GetRow(string matchId)
@@ -161,7 +168,7 @@ namespace ValorantApp.Database.Extensions
             MatchPlayerJson[]? blueTeamPlayers = match.Players?.Blue;
             MatchPlayerJson[]? redTeamPlayers = match.Players?.Red;
 
-            DateTime.TryParse(metadata.Game_Start_Patched, out DateTime gameStartPatched);
+            DateTime.TryParse(metadata.Game_Start_Patched, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime gameStartPatched);
 
             byte blueTeamRoundsWon = 0;
             byte redTeamRoundsWon = 0;

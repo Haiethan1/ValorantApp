@@ -11,6 +11,7 @@ namespace ValorantApp.DiscordBot
     {
         private readonly string _path;
         private readonly object _lock = new();
+        private long _nextMessageId;
 
         public JsonLinesNotifier(string path)
         {
@@ -47,7 +48,7 @@ namespace ValorantApp.DiscordBot
                 timestampPresence = built.Timestamp.HasValue,
                 fields = built.Fields.Select(f => new { name = f.Name, value = f.Value, inline = f.Inline }).ToArray(),
             });
-            return Task.FromResult<ulong?>(null);
+            return Task.FromResult<ulong?>((ulong)Interlocked.Increment(ref _nextMessageId));
         }
 
         public Task<bool> EditEmbedAsync(ulong channelId, ulong messageId, EmbedBuilder embed) => Task.FromResult(false);
