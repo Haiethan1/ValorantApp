@@ -132,5 +132,33 @@ namespace ValorantAppTests
                 ValorantUsersExtension.DeleteRow(Other, User + 1);
             }
         }
+        [TestMethod]
+        public void Stats_FirstKillsIgnoreUnknownMatches()
+        {
+            string[] ids = ["first-stats-null", "first-stats-two", "first-stats-four"];
+            try
+            {
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Stats", "NA1", "na", Puuid, User));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(Puuid, Channel));
+                foreach (string id in ids)
+                    Seed(id, Puuid, "Bind", InAct, 20, 13, 5, true, "blue", 1000, 10, 0, 0, 0);
+                var service = Create(new DateTimeOffset(InAct));
+                StringAssert.Contains(service.GetStats(User, "Caller", Channel).Data!.Value.Description, "First bloods: N/A | First deaths: N/A per game");
+                using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(DbSettings.Sqlite))
+                {
+                    connection.Open();
+                    using var command = new Microsoft.Data.Sqlite.SqliteCommand("UPDATE MatchStats SET first_bloods=CASE match_id WHEN 'first-stats-two' THEN 2 ELSE 4 END, first_deaths=CASE match_id WHEN 'first-stats-two' THEN 1 ELSE 3 END WHERE match_id IN ('first-stats-two','first-stats-four')", connection);
+                    command.ExecuteNonQuery();
+                }
+                StringAssert.Contains(service.GetStats(User, "Caller", Channel).Data!.Value.Description, "First bloods: 3.00 | First deaths: 2.00 per game");
+            }
+            finally
+            {
+                foreach (string id in ids) DevToolsExtension.DeleteMatchEverywhere(id);
+                foreach (ulong channel in ValorantChannelMappingsExtension.GetRowDiscordId(Puuid).ToList())
+                    ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(Puuid, channel));
+                ValorantUsersExtension.DeleteRow(Puuid, User);
+            }
+        }
     }
 }

@@ -48,6 +48,8 @@ namespace ValorantApp.Database.Extensions
                     team TEXT,
                     new_tier TINYINT,
                     won INTEGER,
+                    first_bloods INTEGER,
+                    first_deaths INTEGER,
                     PRIMARY KEY (match_id, val_puuid)
                 );";
 
@@ -72,6 +74,14 @@ namespace ValorantApp.Database.Extensions
                 using SqliteCommand alter = new("ALTER TABLE MatchStats ADD COLUMN won INTEGER;", connection);
                 alter.ExecuteNonQuery();
             }
+            foreach (string column in new[] { "first_bloods", "first_deaths" })
+            {
+                if (!existing.Contains(column))
+                {
+                    using SqliteCommand alter = new($"ALTER TABLE MatchStats ADD COLUMN {column} INTEGER;", connection);
+                    alter.ExecuteNonQuery();
+                }
+            }
         }
 
         public static void InsertRow(MatchStats matchStats)
@@ -89,14 +99,14 @@ namespace ValorantApp.Database.Extensions
                     rr_change, double_kills, triple_kills, quad_kills, aces, kills, knife_kills, 
                     deaths, knife_deaths, assists, bodyshots, headshots, score, damage,
                     c_casts, q_casts, e_casts, x_casts, damage_to_allies, damage_from_allies, game_length, game_start_patched, 
-                    mvp, current_tier, team, new_tier, won
+                    mvp, current_tier, team, new_tier, won, first_bloods, first_deaths
                 ) 
                 VALUES (
                     @Match_id, @Val_puuid, @Map, @Mode, @Rounds, @Character, 
                     @Rr_change, @Double_kills, @Triple_kills, @Quad_kills, @Aces, @Kills, @Knife_kills,
                     @Deaths, @Knife_deaths, @Assists, @Bodyshots, @Headshots, @Score, @Damage, 
                     @C_casts, @Q_casts, @E_casts, @X_casts, @Damage_to_allies, @Damage_from_allies, @Game_length, @Game_start_patched, 
-                    @MVP, @Current_tier, @Team, @New_tier, @Won
+                    @MVP, @Current_tier, @Team, @New_tier, @Won, @First_bloods, @First_deaths
                 )";
 
             using SqliteCommand command = new SqliteCommand(InsertRowQuery, connection, transaction);
@@ -133,6 +143,8 @@ namespace ValorantApp.Database.Extensions
             command.Parameters.AddWithValue("@Team", matchStats.Team);
             command.Parameters.AddWithValue("@New_tier", matchStats.New_Tier);
             command.Parameters.AddWithValue("@Won", (object?)matchStats.Won ?? DBNull.Value);
+            command.Parameters.AddWithValue("@First_bloods", (object?)matchStats.First_Bloods ?? DBNull.Value);
+            command.Parameters.AddWithValue("@First_deaths", (object?)matchStats.First_Deaths ?? DBNull.Value);
 
             command.ExecuteNonQuery();
         }
@@ -177,7 +189,9 @@ namespace ValorantApp.Database.Extensions
                         current_tier = @Current_tier,
                         team = @Team,
                         new_tier = @New_tier,
-                        won = @Won
+                        won = @Won,
+                        first_bloods = @First_bloods,
+                        first_deaths = @First_deaths
                     WHERE match_id = @Match_id";
 
                 using (SqliteCommand command = new(UpdateRowQuery, connection))
@@ -215,6 +229,8 @@ namespace ValorantApp.Database.Extensions
                     command.Parameters.AddWithValue("@Team", matchStats.Team);
                     command.Parameters.AddWithValue("@New_tier", matchStats.New_Tier);
                     command.Parameters.AddWithValue("@Won", (object?)matchStats.Won ?? DBNull.Value);
+                    command.Parameters.AddWithValue("@First_bloods", (object?)matchStats.First_Bloods ?? DBNull.Value);
+                    command.Parameters.AddWithValue("@First_deaths", (object?)matchStats.First_Deaths ?? DBNull.Value);
 
                     command.ExecuteNonQuery();
                 }
@@ -641,6 +657,26 @@ namespace ValorantApp.Database.Extensions
                 //}
             }
 
+            byte? firstBloods = null;
+            byte? firstDeaths = null;
+            if (ModesExtension.ModeFromString(metadata.Mode.Safe()) != Modes.Deathmatch)
+            {
+                foreach (MatchRoundsJson round in match.Rounds ?? Array.Empty<MatchRoundsJson>())
+                {
+                    var first = (round.Player_Stats ?? Array.Empty<MatchRoundPlayerStatsJson>())
+                        .Where(p => p != null)
+                        .SelectMany(p => p.Kill_Events ?? Array.Empty<RoundKillEventsJson>())
+                        .Where(k => k != null && k.Kill_Time_In_Round.HasValue && k.Killer_Puuid != k.Victim_Puuid && k.Killer_Team != k.Victim_Team)
+                        .OrderBy(k => k.Kill_Time_In_Round)
+                        .FirstOrDefault();
+                    if (first == null) continue;
+                    firstBloods ??= 0;
+                    firstDeaths ??= 0;
+                    if (first.Killer_Puuid == puuid) firstBloods++;
+                    if (first.Victim_Puuid == puuid) firstDeaths++;
+                }
+            }
+
             bool? won = null;
             if (ModesExtension.ModeFromString(metadata.Mode.Safe()) != Modes.Deathmatch)
             {
@@ -659,7 +695,7 @@ namespace ValorantApp.Database.Extensions
                 metadata.MatchId, puuid, metadata.Map.Safe(), metadata.Mode.Safe(), (byte)metadata.Rounds_Played, player.Character.Safe(), mmr?.Mmr_change_to_last_game ?? 0, doubleKills, tripleKills, quadKills, aces
                 , (byte)(stats?.Kills ?? 0), knifeKills, (byte)(stats?.Deaths ?? 0), knifeDeaths, (byte)(stats?.Assists ?? 0), bodyshot, headshot, (short)score
                 , (short)player.Damage_Made, (byte)(abilities?.C_Cast ?? 0), (byte)(abilities?.Q_Cast ?? 0), (byte)(abilities?.E_Cast ?? 0), (byte)(abilities?.X_Cast ?? 0), damageToAllies, damageFromAllies, gameLength
-                , gameStartPatched, mvp, (byte?)player.CurrentTier, player.Team, (byte)(mmr?.Currenttier ?? 0), won
+                , gameStartPatched, mvp, (byte?)player.CurrentTier, player.Team, (byte)(mmr?.Currenttier ?? 0), won, firstBloods, firstDeaths
                 );
         }
     }
