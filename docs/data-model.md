@@ -32,6 +32,8 @@ runs on SQLite only.
 
 `MatchStats.won` records the player’s win (`1`) or loss (`0`). NULL means unknown, including rows from before this change, draws, deathmatch, and missing data; existing rows are not backfilled.
 
+`MatchStats.first_bloods` and `first_deaths` count the earliest timed enemy kill in each round for the killer and victim. Suicides and team kills are excluded. NULL means no usable kill data, deathmatch, or a historical row; old rows are not backfilled. A player with no first kill or death in a match with usable data has zero. These columns remain bounded by the existing match stats rows.
+
 Sent `outbox` rows (including finished `rr_update` rows) are retained for 30 days (`OutboxExtension.PruneSent`) and `dead` rows (including given-up `rr_update` rows) for 90 days (`PruneDead`, by `created_at`), both pruned daily; `pending` and `sending` rows are kept (they are retried or turn `dead`). The nullable `message_id` column stores the posted Discord message ID for follow-up edits (`rr_update` kind) and is added idempotently at startup by `OutboxExtension.EnsureColumns`.
 
 `daily_report_status` holds a single row enforced by `CHECK (id = 1)`, so it stays bounded and needs no pruning.

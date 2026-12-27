@@ -42,6 +42,8 @@ namespace ValorantApp.Database.Tables
         public string? Team { get; private set; }
         public byte? New_Tier { get; private set; }
         public bool? Won { get; internal set; }
+        public byte? First_Bloods { get; private set; }
+        public byte? First_Deaths { get; private set; }
 
         public MatchStats(
             string matchId,
@@ -76,7 +78,8 @@ namespace ValorantApp.Database.Tables
             byte? currentTier,
             string? team,
             byte? newTier,
-            bool? won = null
+            bool? won = null,
+            byte? firstBloods = null, byte? firstDeaths = null
             )
         {
             Match_id = matchId;
@@ -112,6 +115,8 @@ namespace ValorantApp.Database.Tables
             Team = team;
             New_Tier = newTier;
             Won = won;
+            First_Bloods = firstBloods;
+            First_Deaths = firstDeaths;
         }
 
         public static MatchStats CreateFromRow(SqliteDataReader reader)
@@ -149,7 +154,9 @@ namespace ValorantApp.Database.Tables
                 reader.IsDBNull(reader.GetOrdinal("current_tier")) ? null : reader.GetByte(reader.GetOrdinal("current_tier")),
                 reader.IsDBNull(reader.GetOrdinal("team")) ? null : reader.GetString(reader.GetOrdinal("team")),
                 reader.IsDBNull(reader.GetOrdinal("new_tier")) ? null : reader.GetByte(reader.GetOrdinal("new_tier")),
-                reader.IsDBNull(reader.GetOrdinal("won")) ? null : reader.GetBoolean(reader.GetOrdinal("won"))
+                reader.IsDBNull(reader.GetOrdinal("won")) ? null : reader.GetBoolean(reader.GetOrdinal("won")),
+                reader.IsDBNull(reader.GetOrdinal("first_bloods")) ? null : reader.GetByte(reader.GetOrdinal("first_bloods")),
+                reader.IsDBNull(reader.GetOrdinal("first_deaths")) ? null : reader.GetByte(reader.GetOrdinal("first_deaths"))
             );
         }
 
@@ -162,7 +169,7 @@ namespace ValorantApp.Database.Tables
                    $"Headshots: {Headshots}, Score: {Score}, Damage: {Damage}, C_casts: {C_casts}, Q_casts: {Q_casts}, " +
                    $"E_casts: {E_casts}, X_casts: {X_casts}, Damage_To_Allies: {Damage_To_Allies}, " +
                    $"Damage_From_Allies: {Damage_From_Allies}, Game_Length: {Game_Length}, Game_Start_Patched: {Game_Start_Patched ?? DateTime.MinValue}" +
-                   $", MVP: {MVP}, Current_Tier: {Current_Tier}, Team: {Team}, New_Tier: {New_Tier}, Won: {Won}";
+                   $", MVP: {MVP}, Current_Tier: {Current_Tier}, Team: {Team}, New_Tier: {New_Tier}, Won: {Won}, First_Bloods: {First_Bloods}, First_Deaths: {First_Deaths}";
         }
     }
 
