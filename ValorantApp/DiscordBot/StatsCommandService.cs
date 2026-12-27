@@ -50,6 +50,63 @@ namespace ValorantApp.DiscordBot
             return StatsCommandResult.Ok(new StatsEmbedData("Five-stack competitive win rate", $"{names}\nGames: {games.Count} | Wins: {wins} | Win rate: {rate}%"));
         }
 
+        public StatsCommandResult GetDuos(ulong channelId)
+        {
+            var users = ValorantUsersExtension.GetAllRows()
+                .Select(row => (Row: row, User: program.GetValorantUser(row.Val_puuid)))
+                .Where(entry => entry.User != null && entry.User.IsInChannel(channelId))
+                .OrderBy(entry => $"{entry.Row.Val_username}#{entry.Row.Val_tagname}", StringComparer.Ordinal)
+                .ThenBy(entry => entry.Row.Val_puuid, StringComparer.Ordinal)
+                .ToList();
+            if (users.Count < 2)
+                return StatsCommandResult.Error("At least two tracked players must be connected to this channel.");
+
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            var matches = users.Select(entry => entry.User!.GetBaseValorantMatch(now.AddMonths(-2), now, true)
+                .Where(match => !string.IsNullOrEmpty(match.MatchStats.Team)).ToList()).ToList();
+            var keys = matches.Select(list => list.Select(match => (match.MatchStats.Match_id, Team: match.MatchStats.Team!.ToUpperInvariant())).ToHashSet()).ToList();
+            var wins = matches.SelectMany(list => list)
+                .GroupBy(match => (match.MatchStats.Match_id, Team: match.MatchStats.Team!.ToUpperInvariant()))
+                .ToDictionary(group => group.Key, group => group.Select(match => MatchStatsExtension.StreakResult(
+                    match.MatchStats.Won, match.MatchStats.Team, match.Matches.Blue_Team_Rounds_Won,
+                    match.Matches.Red_Team_Rounds_Won, match.Matches.Blue_Team_Win)).FirstOrDefault(result => result.HasValue) == true);
+
+            var pairs = new List<(string First, string Second, int Games, double Together, double? FirstApart, double? SecondApart, double? Score)>();
+            int tooFew = 0;
+            for (int i = 0; i < users.Count; i++)
+            for (int j = i + 1; j < users.Count; j++)
+            {
+                if (users[i].Row.Disc_id == users[j].Row.Disc_id) continue;
+                var together = keys[i].Intersect(keys[j]).ToHashSet();
+                if (together.Count < 5)
+                {
+                    if (together.Count > 0) tooFew++;
+                    continue;
+                }
+                var firstApart = keys[i].Except(together).ToList();
+                var secondApart = keys[j].Except(together).ToList();
+                double togetherRate = 100.0 * together.Count(key => wins[key]) / together.Count;
+                double? firstRate = firstApart.Count == 0 ? null : 100.0 * firstApart.Count(key => wins[key]) / firstApart.Count;
+                double? secondRate = secondApart.Count == 0 ? null : 100.0 * secondApart.Count(key => wins[key]) / secondApart.Count;
+                double? average = firstRate.HasValue && secondRate.HasValue ? (firstRate.Value + secondRate.Value) / 2 : firstRate ?? secondRate;
+                pairs.Add(($"{users[i].Row.Val_username}#{users[i].Row.Val_tagname}", $"{users[j].Row.Val_username}#{users[j].Row.Val_tagname}",
+                    together.Count, togetherRate, firstRate, secondRate, average.HasValue ? togetherRate - average.Value : null));
+            }
+            if (pairs.Count == 0)
+                return StatsCommandResult.Error("No qualifying pair: a pair needs 5 games together in the last two months.");
+
+            static string Rate(double? value) => value.HasValue ? value.Value.ToString("0.00", CultureInfo.InvariantCulture) + "%" : "N/A";
+            var description = new StringBuilder();
+            foreach (var pair in pairs.OrderByDescending(pair => pair.Score.HasValue).ThenByDescending(pair => pair.Score)
+                .ThenByDescending(pair => pair.Games).ThenBy(pair => pair.First, StringComparer.Ordinal)
+                .ThenBy(pair => pair.Second, StringComparer.Ordinal).Take(10))
+                description.AppendLine($"**{pair.First} & {pair.Second}**\nTogether: {pair.Games} games | {Rate(pair.Together)} wins\nApart: {pair.First} {Rate(pair.FirstApart)} | {pair.Second} {Rate(pair.SecondApart)}");
+            if (tooFew > 0) description.AppendLine(tooFew == 1
+                ? "1 other pair has too few games together (under 5)."
+                : $"{tooFew} other pairs have too few games together (under 5).");
+            return StatsCommandResult.Ok(new StatsEmbedData("Duo competitive win rates", description.ToString().TrimEnd()));
+        }
+
         public StatsCommandResult GetStats(ulong discordUserId, string discordUsername, ulong channelId, string? act = null)
         {
             ValorantUsers? row = ValorantUsersExtension.GetRowDiscordId(discordUserId);

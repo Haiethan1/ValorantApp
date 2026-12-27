@@ -153,6 +153,20 @@ namespace ValorantApp.DiscordBot
             await RespondSuccessAsync(new EmbedBuilder().WithTitle(data.Title).WithDescription(data.Description));
         }
 
+        [SlashCommand("duos", "Compare duo competitive win rates together and apart")]
+        public async Task Duos()
+        {
+            await DeferAsync();
+            StatsCommandResult result = _statsCommands.GetDuos(Context.Channel.Id);
+            if (!result.Success)
+            {
+                await RespondErrorAsync(result.ErrorMessage!);
+                return;
+            }
+            StatsEmbedData data = result.Data!.Value;
+            await RespondSuccessAsync(new EmbedBuilder().WithTitle(data.Title).WithDescription(data.Description));
+        }
+
         [SlashCommand("addme", "Add your Valorant account to the bot")]
         public async Task AddUser()
         {
