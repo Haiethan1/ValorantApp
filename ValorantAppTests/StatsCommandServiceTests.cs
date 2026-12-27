@@ -36,6 +36,62 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public void PlayedWith_CountsSharedTeamGamesAndReportsErrors()
+        {
+            var caller = (Id: User + 200, Name: "Caller");
+            var target = (Id: User + 201, Name: "Target");
+            string[] puuids = ["playedwith-caller", "playedwith-target"];
+            string[] ids = ["pw-win", "pw-loss", "pw-draw", "pw-opposite", "pw-single", "pw-old", "pw-mode", "pw-empty"];
+            DateTime now = new(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
+            try
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    ValorantUsersExtension.InsertRow(new ValorantUsers($"Played{i}", "TAG", "na", puuids[i], i == 0 ? caller.Id : target.Id));
+                    ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(puuids[i], Channel));
+                }
+                for (int game = 0; game < ids.Length; game++)
+                {
+                    DateTime date = game == 5 ? now.AddMonths(-2).AddDays(-1) : now.AddDays(-1);
+                    string mode = game == 6 ? "Swiftplay" : "Competitive";
+                    MatchesExtension.InsertRow(new Matches(ids[game], "Ascent", mode, mode, 1200, new DateTimeOffset(date).ToUnixTimeSeconds(), date, 24, 0, 0, 0, 0, null, "season"));
+                    for (int i = 0; i < (game == 4 ? 1 : 2); i++)
+                    {
+                        string team = game == 7 ? "" : game == 3 && i == 1 ? "red" : i == 0 ? "Blue" : "blue";
+                        bool? won = game == 0 && i == 1 ? true : game == 1 && i == 1 ? false : null;
+                        MatchStatsExtension.InsertRow(new MatchStats(ids[game], puuids[i], "Ascent", mode, 0, "Jett", 0, 0, 0, 0, 0, 10, 0, 5, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1200, date, false, 0, team, 0, won));
+                    }
+                }
+                var service = Create(new DateTimeOffset(now));
+                var result = service.GetPlayedWith(caller, target, Channel);
+                Assert.IsTrue(result.Success);
+                string description = result.Data!.Value.Description;
+                StringAssert.Contains(description, "Games: 3 | Wins: 1 | Losses: 1 | Draws/unknown: 1");
+                StringAssert.Contains(description, "competitive games on the same team in the last two months");
+                DevToolsExtension.DeleteMatchEverywhere(ids[2]);
+                Assert.IsFalse(service.GetPlayedWith(caller, target, Channel).Data!.Value.Description.Contains("Draws/unknown"));
+                StringAssert.Contains(service.GetPlayedWith(caller, caller, Channel).ErrorMessage!, "yourself");
+                StringAssert.Contains(service.GetPlayedWith((User + 999, "Unlinked caller"), target, Channel).ErrorMessage!, "Unlinked caller");
+                StringAssert.Contains(service.GetPlayedWith(caller, (User + 999, "Unlinked target"), Channel).ErrorMessage!, "Unlinked target");
+                StringAssert.Contains(service.GetPlayedWith(caller, target, Channel + 1).ErrorMessage!, "Caller");
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(puuids[1], Channel));
+                StringAssert.Contains(Create(new DateTimeOffset(now)).GetPlayedWith(caller, target, Channel).ErrorMessage!, "Target");
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(puuids[1], Channel));
+                StringAssert.Contains(Create(new DateTimeOffset(now.AddYears(1))).GetPlayedWith(caller, target, Channel).ErrorMessage!, "No shared competitive games");
+            }
+            finally
+            {
+                foreach (string id in ids) DevToolsExtension.DeleteMatchEverywhere(id);
+                for (int i = 0; i < 2; i++)
+                {
+                    foreach (ulong channel in ValorantChannelMappingsExtension.GetRowDiscordId(puuids[i]).ToList())
+                        ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(puuids[i], channel));
+                    ValorantUsersExtension.DeleteRow(puuids[i], i == 0 ? caller.Id : target.Id);
+                }
+            }
+        }
+
+        [TestMethod]
         public void Stack_CountsOnlySharedCompetitiveTeamGamesAndReportsErrors()
         {
             var players = Enumerable.Range(0, 5).Select(i => (Id: User + (ulong)i + 100, Name: $"Discord{i}")).ToArray();

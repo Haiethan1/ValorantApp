@@ -16,6 +16,44 @@ namespace ValorantApp.DiscordBot
 
     public class StatsCommandService(BaseValorantProgram program, TimeProvider clock)
     {
+        public StatsCommandResult GetPlayedWith((ulong Id, string Name) caller, (ulong Id, string Name) target, ulong channelId)
+        {
+            if (caller.Id == target.Id)
+                return StatsCommandResult.Error("You cannot use this command with yourself.");
+
+            List<BaseValorantUser> users = [];
+            foreach (var player in new[] { caller, target })
+            {
+                ValorantUsers? row = ValorantUsersExtension.GetRowDiscordId(player.Id);
+                BaseValorantUser? user = row == null ? null : program.GetValorantUser(row.Val_puuid);
+                if (user == null)
+                    return StatsCommandResult.Error($"Discord user {player.Name} is not linked to a Valorant account.");
+                if (!user.IsInChannel(channelId))
+                    return StatsCommandResult.Error($"Valorant user {player.Name} must be connected to this channel to use this command.");
+                users.Add(user);
+            }
+
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            var games = users.SelectMany(user => user.GetBaseValorantMatch(now.AddMonths(-2), now, true))
+                .Where(match => !string.IsNullOrEmpty(match.MatchStats.Team))
+                .GroupBy(match => (match.MatchStats.Match_id, Team: match.MatchStats.Team!.ToUpperInvariant()))
+                .Where(group => group.Select(match => match.MatchStats.Val_puuid).Distinct().Count() == 2)
+                .ToList();
+            if (games.Count == 0)
+                return StatsCommandResult.Error("No shared competitive games on the same team in the last two months.");
+
+            var results = games.Select(group => group.Select(match => MatchStatsExtension.StreakResult(
+                match.MatchStats.Won, match.MatchStats.Team, match.Matches.Blue_Team_Rounds_Won,
+                match.Matches.Red_Team_Rounds_Won, match.Matches.Blue_Team_Win)).FirstOrDefault(result => result.HasValue)).ToList();
+            int wins = results.Count(result => result == true);
+            int losses = results.Count(result => result == false);
+            int unknown = results.Count(result => !result.HasValue);
+            string names = string.Join(", ", users.Select(user => $"{user.UserInfo.Val_username}#{user.UserInfo.Val_tagname}"));
+            string description = $"{names}\nShared competitive games on the same team in the last two months\nGames: {games.Count} | Wins: {wins} | Losses: {losses}";
+            if (unknown > 0) description += $" | Draws/unknown: {unknown}";
+            return StatsCommandResult.Ok(new StatsEmbedData("Played together", description));
+        }
+
         public StatsCommandResult GetStack(IReadOnlyList<(ulong Id, string Name)> players, ulong channelId)
         {
             if (players.Select(p => p.Id).Distinct().Count() != players.Count)
