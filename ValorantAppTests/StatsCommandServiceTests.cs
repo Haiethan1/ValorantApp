@@ -41,7 +41,7 @@ namespace ValorantAppTests
             var caller = (Id: User + 200, Name: "Caller");
             var target = (Id: User + 201, Name: "Target");
             string[] puuids = ["playedwith-caller", "playedwith-target"];
-            string[] ids = ["pw-win", "pw-loss", "pw-draw", "pw-opposite", "pw-single", "pw-old", "pw-mode", "pw-empty"];
+            string[] ids = ["pw-win", "pw-loss", "pw-draw", "pw-opposite", "pw-single", "pw-old", "pw-mode", "pw-empty", "pw-deathmatch", "pw-teamdeathmatch"];
             DateTime now = new(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
             try
             {
@@ -53,12 +53,12 @@ namespace ValorantAppTests
                 for (int game = 0; game < ids.Length; game++)
                 {
                     DateTime date = game == 5 ? now.AddMonths(-2).AddDays(-1) : now.AddDays(-1);
-                    string mode = game == 6 ? "Swiftplay" : "Competitive";
+                    string mode = game == 6 ? "Swiftplay" : game == 8 ? "Deathmatch" : game == 9 ? "Team Deathmatch" : "Competitive";
                     MatchesExtension.InsertRow(new Matches(ids[game], "Ascent", mode, mode, 1200, new DateTimeOffset(date).ToUnixTimeSeconds(), date, 24, 0, 0, 0, 0, false, "season"));
                     for (int i = 0; i < (game == 4 ? 1 : 2); i++)
                     {
                         string team = game == 7 ? "" : game == 3 && i == 1 ? "red" : i == 0 ? "Blue" : "blue";
-                        bool? won = game == 0 && i == 1 ? true : game == 1 && i == 1 ? false : null;
+                        bool? won = (game == 0 || game == 6 || game == 9) && i == 1 ? true : game == 1 && i == 1 ? false : null;
                         MatchStatsExtension.InsertRow(new MatchStats(ids[game], puuids[i], "Ascent", mode, 0, "Jett", 0, 0, 0, 0, 0, 10, 0, 5, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1200, date, false, 0, team, 0, won));
                     }
                 }
@@ -66,8 +66,10 @@ namespace ValorantAppTests
                 var result = service.GetPlayedWith(caller, target, Channel);
                 Assert.IsTrue(result.Success);
                 string description = result.Data!.Value.Description;
-                StringAssert.Contains(description, "Games: 3 | Wins: 1 | Losses: 1 | Draws/unknown: 1");
-                StringAssert.Contains(description, "competitive games on the same team in the last two months");
+                StringAssert.Contains(description, "Games: 5 | Wins: 3 | Losses: 1 | Draws/unknown: 1");
+                DevToolsExtension.DeleteMatchEverywhere(ids[9]);
+                StringAssert.Contains(service.GetPlayedWith(caller, target, Channel).Data!.Value.Description, "Games: 4 | Wins: 2 | Losses: 1 | Draws/unknown: 1");
+                StringAssert.Contains(description, "games on the same team in the last two months (all modes except Deathmatch)");
                 DevToolsExtension.DeleteMatchEverywhere(ids[2]);
                 Assert.IsFalse(service.GetPlayedWith(caller, target, Channel).Data!.Value.Description.Contains("Draws/unknown"));
                 StringAssert.Contains(service.GetPlayedWith(caller, caller, Channel).ErrorMessage!, "yourself");
@@ -77,7 +79,7 @@ namespace ValorantAppTests
                 ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(puuids[1], Channel));
                 StringAssert.Contains(Create(new DateTimeOffset(now)).GetPlayedWith(caller, target, Channel).ErrorMessage!, "Target");
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(puuids[1], Channel));
-                StringAssert.Contains(Create(new DateTimeOffset(now.AddYears(1))).GetPlayedWith(caller, target, Channel).ErrorMessage!, "No shared competitive games");
+                StringAssert.Contains(Create(new DateTimeOffset(now.AddYears(1))).GetPlayedWith(caller, target, Channel).ErrorMessage!, "No shared games");
             }
             finally
             {

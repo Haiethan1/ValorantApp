@@ -41,7 +41,7 @@ namespace ValorantApp.DiscordBot
                     .WithContextTypes(InteractionContextType.Guild),
                 new SlashCommandBuilder()
                     .WithName("playedwith")
-                    .WithDescription("Competitive games played together over the last two months")
+                    .WithDescription("Games played together over the last two months")
                     .AddOption("player", ApplicationCommandOptionType.User, "Player to compare with", isRequired: true)
                     .WithContextTypes(InteractionContextType.Guild),
                 new SlashCommandBuilder()

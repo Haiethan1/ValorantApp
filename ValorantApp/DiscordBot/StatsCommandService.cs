@@ -2,7 +2,9 @@ using System.Globalization;
 using System.Text;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
+using ValorantApp.GenericExtensions;
 using ValorantApp.Valorant;
+using ValorantApp.Valorant.Enums;
 using ValorantApp.Valorant.Helpers;
 
 namespace ValorantApp.DiscordBot
@@ -34,13 +36,14 @@ namespace ValorantApp.DiscordBot
             }
 
             DateTime now = clock.GetUtcNow().UtcDateTime;
-            var games = users.SelectMany(user => user.GetBaseValorantMatch(now.AddMonths(-2), now, true))
+            var games = users.SelectMany(user => user.GetBaseValorantMatch(now.AddMonths(-2), now, false))
+                .Where(match => ModesExtension.ModeFromString(match.Matches.Mode.Safe()) != Modes.Deathmatch)
                 .Where(match => !string.IsNullOrEmpty(match.MatchStats.Team))
                 .GroupBy(match => (match.MatchStats.Match_id, Team: match.MatchStats.Team!.ToUpperInvariant()))
                 .Where(group => group.Select(match => match.MatchStats.Val_puuid).Distinct().Count() == 2)
                 .ToList();
             if (games.Count == 0)
-                return StatsCommandResult.Error("No shared competitive games on the same team in the last two months.");
+                return StatsCommandResult.Error("No shared games on the same team in the last two months.");
 
             var results = games.Select(group => group.Select(match => MatchStatsExtension.StreakResult(
                 match.MatchStats.Won, match.MatchStats.Team, match.Matches.Blue_Team_Rounds_Won,
@@ -49,7 +52,7 @@ namespace ValorantApp.DiscordBot
             int losses = results.Count(result => result == false);
             int unknown = results.Count(result => !result.HasValue);
             string names = string.Join(", ", users.Select(user => $"{user.UserInfo.Val_username}#{user.UserInfo.Val_tagname}"));
-            string description = $"{names}\nShared competitive games on the same team in the last two months\nGames: {games.Count} | Wins: {wins} | Losses: {losses}";
+            string description = $"{names}\nShared games on the same team in the last two months (all modes except Deathmatch)\nGames: {games.Count} | Wins: {wins} | Losses: {losses}";
             if (unknown > 0) description += $" | Draws/unknown: {unknown}";
             return StatsCommandResult.Ok(new StatsEmbedData("Played together", description));
         }

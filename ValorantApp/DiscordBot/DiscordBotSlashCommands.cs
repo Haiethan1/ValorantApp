@@ -137,7 +137,7 @@ namespace ValorantApp.DiscordBot
             await RespondAsync(HeadshotCommand.Get(Context.User.Id, days, nowUtc));
         }
 
-        [SlashCommand("playedwith", "Competitive games played together over the last two months")]
+        [SlashCommand("playedwith", "Games played together over the last two months")]
         public async Task PlayedWith()
         {
             await DeferAsync();
