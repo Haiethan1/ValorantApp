@@ -48,6 +48,11 @@ namespace ValorantAppTests
         public async Task GapStoresTenSilentlyWithOneHistoryRequestAndDefersJob()
         {
             var matches = Matches();
+            foreach (var match in matches)
+            {
+                var players = match.Players!.All_Players!;
+                for (int i = 0; i < players.Length; i++) players[i].Party_Id = i < 2 ? "backfill-party" : $"backfill-solo-{i}";
+            }
             long? previous = DailyReportStatusExtension.GetLastSuccess();
             var api = new Mock<IHenrikApi>();
             api.Setup(x => x.Match(It.IsAny<string>(), Player, Modes.Unknown, Maps.Unknown, 10, It.IsAny<CancellationToken>()))
@@ -72,6 +77,8 @@ namespace ValorantAppTests
                     var stats = MatchStatsExtension.GetRow(match.Metadata!.MatchId!, Player);
                     Assert.IsNotNull(stats);
                     Assert.AreEqual(0, stats.New_Tier ?? 0);
+                    Assert.AreEqual("backfill-party", stats.Party_Id);
+                    Assert.AreEqual(2, stats.Party_Size);
                 }
                 Assert.AreEqual(0, OutboxExtension.GetAllRows().Count);
                 api.Verify(x => x.Match(It.IsAny<string>(), Player, Modes.Unknown, Maps.Unknown, 10, It.IsAny<CancellationToken>()), Times.Once);

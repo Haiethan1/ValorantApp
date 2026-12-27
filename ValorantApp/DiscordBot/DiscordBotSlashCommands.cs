@@ -169,6 +169,22 @@ namespace ValorantApp.DiscordBot
             await RespondSuccessAsync(new EmbedBuilder().WithTitle(data.Title).WithDescription(data.Description));
         }
 
+        [SlashCommand("party", "Competitive win rate of a duo or trio over the last two months")]
+        public async Task Party()
+        {
+            await DeferAsync();
+            var options = ((ISlashCommandInteraction)Context.Interaction).Data.Options;
+            var players = options.Select(option => (IUser)option.Value).Select(user => (user.Id, user.Username)).ToList();
+            StatsCommandResult result = _statsCommands.GetParty(players, Context.Channel.Id);
+            if (!result.Success)
+            {
+                await RespondErrorAsync(result.ErrorMessage!);
+                return;
+            }
+            StatsEmbedData data = result.Data!.Value;
+            await RespondSuccessAsync(new EmbedBuilder().WithTitle(data.Title).WithDescription(data.Description));
+        }
+
         [SlashCommand("duos", "Compare duo competitive win rates together and apart")]
         public async Task Duos()
         {

@@ -390,6 +390,28 @@ namespace ValorantAppTests
             }
         }
 
+        [DataTestMethod]
+        [DataRow(2)]
+        [DataRow(3)]
+        public async Task Party_PassesAllOptionsToService(int count)
+        {
+            string[] puuids = Enumerable.Range(0, count - 1).Select(i => $"party-handler-{i}").ToArray();
+            ulong[] ids = Enumerable.Range(0, count).Select(i => CallerDiscordId + (ulong)i + 300).ToArray();
+            try
+            {
+                for (int i = 0; i < puuids.Length; i++) SeedUser(puuids[i], $"Player{i}", "TAG", ids[i], TestChannelId);
+                var h = CreateHarness(options: ids.Select((id, i) => MockOption(MockUser(id, $"Discord{i}"))).ToArray());
+                await h.Module.Party();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                StringAssert.Contains(h.LastEmbed!.Description, $"Discord{count - 1}");
+            }
+            finally
+            {
+                for (int i = 0; i < puuids.Length; i++) CleanupUser(puuids[i], ids[i]);
+            }
+        }
+
         [TestMethod]
         public async Task Duos_DefersAndFollowsUp()
         {
@@ -1050,7 +1072,7 @@ namespace ValorantAppTests
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "duos", "headshot", "help", "last10", "mmr", "playedwith", "rrgraph", "stack", "stats", "today" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "duos", "headshot", "help", "last10", "mmr", "party", "playedwith", "rrgraph", "stack", "stats", "today" },
                 slashNames);
 
             CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());

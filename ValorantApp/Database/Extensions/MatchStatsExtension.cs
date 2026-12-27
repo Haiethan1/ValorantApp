@@ -51,6 +51,8 @@ namespace ValorantApp.Database.Extensions
                     first_bloods INTEGER,
                     first_deaths INTEGER,
                     clutches INTEGER,
+                    party_id TEXT,
+                    party_size INTEGER,
                     PRIMARY KEY (match_id, val_puuid)
                 );";
 
@@ -75,7 +77,12 @@ namespace ValorantApp.Database.Extensions
                 using SqliteCommand alter = new("ALTER TABLE MatchStats ADD COLUMN won INTEGER;", connection);
                 alter.ExecuteNonQuery();
             }
-            foreach (string column in new[] { "first_bloods", "first_deaths", "clutches" })
+            if (!existing.Contains("party_id"))
+            {
+                using SqliteCommand alter = new("ALTER TABLE MatchStats ADD COLUMN party_id TEXT;", connection);
+                alter.ExecuteNonQuery();
+            }
+            foreach (string column in new[] { "first_bloods", "first_deaths", "clutches", "party_size" })
             {
                 if (!existing.Contains(column))
                 {
@@ -100,14 +107,14 @@ namespace ValorantApp.Database.Extensions
                     rr_change, double_kills, triple_kills, quad_kills, aces, kills, knife_kills, 
                     deaths, knife_deaths, assists, bodyshots, headshots, score, damage,
                     c_casts, q_casts, e_casts, x_casts, damage_to_allies, damage_from_allies, game_length, game_start_patched, 
-                    mvp, current_tier, team, new_tier, won, first_bloods, first_deaths, clutches
+                    mvp, current_tier, team, new_tier, won, first_bloods, first_deaths, clutches, party_id, party_size
                 ) 
                 VALUES (
                     @Match_id, @Val_puuid, @Map, @Mode, @Rounds, @Character, 
                     @Rr_change, @Double_kills, @Triple_kills, @Quad_kills, @Aces, @Kills, @Knife_kills,
                     @Deaths, @Knife_deaths, @Assists, @Bodyshots, @Headshots, @Score, @Damage, 
                     @C_casts, @Q_casts, @E_casts, @X_casts, @Damage_to_allies, @Damage_from_allies, @Game_length, @Game_start_patched, 
-                    @MVP, @Current_tier, @Team, @New_tier, @Won, @First_bloods, @First_deaths, @Clutches
+                    @MVP, @Current_tier, @Team, @New_tier, @Won, @First_bloods, @First_deaths, @Clutches, @Party_id, @Party_size
                 )";
 
             using SqliteCommand command = new SqliteCommand(InsertRowQuery, connection, transaction);
@@ -147,6 +154,8 @@ namespace ValorantApp.Database.Extensions
             command.Parameters.AddWithValue("@First_bloods", (object?)matchStats.First_Bloods ?? DBNull.Value);
             command.Parameters.AddWithValue("@First_deaths", (object?)matchStats.First_Deaths ?? DBNull.Value);
             command.Parameters.AddWithValue("@Clutches", (object?)matchStats.Clutches ?? DBNull.Value);
+            command.Parameters.AddWithValue("@Party_id", (object?)matchStats.Party_Id ?? DBNull.Value);
+            command.Parameters.AddWithValue("@Party_size", (object?)matchStats.Party_Size ?? DBNull.Value);
 
             command.ExecuteNonQuery();
         }
@@ -194,7 +203,9 @@ namespace ValorantApp.Database.Extensions
                         won = @Won,
                         first_bloods = @First_bloods,
                         first_deaths = @First_deaths,
-                        clutches = @Clutches
+                        clutches = @Clutches,
+                        party_id = @Party_id,
+                        party_size = @Party_size
                     WHERE match_id = @Match_id AND val_puuid = @Val_puuid";
 
                 using (SqliteCommand command = new(UpdateRowQuery, connection))
@@ -235,6 +246,8 @@ namespace ValorantApp.Database.Extensions
                     command.Parameters.AddWithValue("@First_bloods", (object?)matchStats.First_Bloods ?? DBNull.Value);
                     command.Parameters.AddWithValue("@First_deaths", (object?)matchStats.First_Deaths ?? DBNull.Value);
                     command.Parameters.AddWithValue("@Clutches", (object?)matchStats.Clutches ?? DBNull.Value);
+                    command.Parameters.AddWithValue("@Party_id", (object?)matchStats.Party_Id ?? DBNull.Value);
+                    command.Parameters.AddWithValue("@Party_size", (object?)matchStats.Party_Size ?? DBNull.Value);
 
                     command.ExecuteNonQuery();
                 }
@@ -388,6 +401,18 @@ namespace ValorantApp.Database.Extensions
                 matches.Add(stats);
             }
             return matches;
+        }
+
+        public static DateTime? GetEarliestCompetitivePartyDate()
+        {
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+            using SqliteCommand command = new(@"SELECT MIN(m.game_start_patched_utc) FROM MatchStats ms
+                JOIN Matches m ON ms.match_id = m.match_id
+                WHERE ms.mode = @mode COLLATE NOCASE AND ms.party_id IS NOT NULL", connection);
+            command.Parameters.AddWithValue("@mode", Modes.Competitive.ToDescriptionString());
+            object? value = command.ExecuteScalar();
+            return value == null || value == DBNull.Value ? null : DateTime.SpecifyKind(Convert.ToDateTime(value, CultureInfo.InvariantCulture), DateTimeKind.Utc);
         }
 
         public static IEnumerable<MatchStats> GetCompMatchStats(string puuid, DateTime startDateUTC, DateTime endDateUTC)
@@ -698,11 +723,15 @@ namespace ValorantApp.Database.Extensions
                 }
             }
 
+            string? partyId = string.IsNullOrWhiteSpace(player.Party_Id) ? null : player.Party_Id;
+            int? partySize = partyId == null || match.Players.All_Players.Any(p => p == null || string.IsNullOrWhiteSpace(p.Party_Id))
+                ? null : match.Players.All_Players.Count(p => p.Party_Id == partyId);
+
             return new MatchStats(
                 metadata.MatchId, puuid, metadata.Map.Safe(), metadata.Mode.Safe(), (byte)metadata.Rounds_Played, player.Character.Safe(), mmr?.Mmr_change_to_last_game ?? 0, doubleKills, tripleKills, quadKills, aces
                 , (byte)(stats?.Kills ?? 0), knifeKills, (byte)(stats?.Deaths ?? 0), knifeDeaths, (byte)(stats?.Assists ?? 0), bodyshot, headshot, (short)score
                 , (short)player.Damage_Made, (byte)(abilities?.C_Cast ?? 0), (byte)(abilities?.Q_Cast ?? 0), (byte)(abilities?.E_Cast ?? 0), (byte)(abilities?.X_Cast ?? 0), damageToAllies, damageFromAllies, gameLength
-                , gameStartPatched, mvp, (byte?)player.CurrentTier, player.Team, (byte)(mmr?.Currenttier ?? 0), won, firstBloods, firstDeaths, CountClutches(match, player, puuid)
+                , gameStartPatched, mvp, (byte?)player.CurrentTier, player.Team, (byte)(mmr?.Currenttier ?? 0), won, firstBloods, firstDeaths, CountClutches(match, player, puuid), partyId, partySize
                 );
         }
 
