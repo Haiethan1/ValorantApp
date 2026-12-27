@@ -209,6 +209,7 @@ namespace ValorantApp.DiscordBot
                 return;
             }
 
+            _servicesProvider.GetRequiredService<BaseValorantProgram>().AllowDevMatchRecap(matchId);
             bool deleted = DevToolsExtension.DeleteMatchEverywhere(matchId);
             _logger.LogWarning($"DEV: deleted match {matchId} (found in SQLite: {deleted}) for {valorantUser.Val_username}#{valorantUser.Val_tagname}");
             await RespondSuccessAsync($"Deleted match `{matchId}`. It will be re-posted on the next poll if it is still your latest match and under 3 days old.");

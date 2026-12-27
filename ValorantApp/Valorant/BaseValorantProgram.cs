@@ -34,6 +34,10 @@ namespace ValorantApp.Valorant
         /// <summary>Current UTC time from the injected clock (the system clock in production).</summary>
         internal DateTime NowUtc => _timeProvider.GetUtcNow().UtcDateTime;
         private DateTime? _silentBefore;
+        // Dev-only command adds one ID per manual run; the set is cleared on restart.
+        private readonly ConcurrentDictionary<string, byte> _devRecapMatches = new();
+
+        internal void AllowDevMatchRecap(string matchId) => _devRecapMatches.TryAdd(matchId, 0);
 
         // Scraped at /metrics (#176). No names, PUUIDs or channel IDs in labels.
         internal Meter Meter { get; } = new("ValorantApp");
@@ -439,7 +443,7 @@ namespace ValorantApp.Valorant
             {
                 List<BaseValorantMatch> sortedByMatch = usersMatchStats.Values.Where(x => x.Matches.Match_Id == matchid).ToList();
 
-                if (_silentBefore is DateTime cutoff && sortedByMatch[0].Matches.Game_Start is long start
+                if (!_devRecapMatches.ContainsKey(matchid) && _silentBefore is DateTime cutoff && sortedByMatch[0].Matches.Game_Start is long start
                     && start + sortedByMatch[0].Matches.Game_Length <= new DateTimeOffset(cutoff).ToUnixTimeSeconds())
                 {
                     silent.Add(matchid);

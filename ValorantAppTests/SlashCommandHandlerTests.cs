@@ -4,6 +4,7 @@ using Discord.WebSocket;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Newtonsoft.Json.Linq;
@@ -23,6 +24,7 @@ using ValorantApp.Database.Tables;
 using ValorantApp.DiscordBot;
 using ValorantApp.HenrikJson;
 using ValorantApp.Valorant;
+using ValorantApp.Valorant.Enums;
 
 namespace ValorantAppTests
 {
@@ -208,10 +210,13 @@ namespace ValorantAppTests
             IReadOnlyCollection<IApplicationCommandInteractionDataOption>? options = null,
             HttpMessageHandler? handler = null,
             TimeProvider? timeProvider = null,
-            IApplication? application = null)
+            IApplication? application = null,
+            BaseValorantProgram? program = null)
         {
             var notifier = new RecordingNotifier();
-            var program = CreateProgram(handler, notifier, timeProvider, out var henrikApi);
+            var defaultProgram = CreateProgram(handler, notifier, timeProvider, out var henrikApi);
+            if (program != null) defaultProgram.Dispose();
+            program ??= defaultProgram;
 
             var services = new ServiceCollection();
             services.AddSingleton(program);
@@ -667,6 +672,91 @@ namespace ValorantAppTests
         #endregion
 
         #region /devdeletematch
+
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task DevDeleteMatch_AfterBackfill_RepostsOnlyDeletedMatch(bool outboxEnabled)
+        {
+            const string matchId = "dev-backfill-repost";
+            const string otherMatchId = "dev-backfill-other";
+            var now = new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);
+            MatchJson MakeMatch(string id, string puuid)
+            {
+                var json = JObject.Parse(LoadFixture("Matches_11_4_2023.json"))["data"]![0]!;
+                json["metadata"]!["matchid"] = id;
+                json["metadata"]!["mode"] = "Competitive";
+                json["metadata"]!["game_start"] = now.AddHours(-7).ToUnixTimeSeconds();
+                json["metadata"]!["game_start_patched"] = "2026-11-23 05:00:00";
+                json["players"]!["all_players"]![0]!["puuid"] = puuid;
+                json["players"]!["all_players"]![0]!["currenttier"] = 15;
+                return json.ToObject<MatchJson>()!;
+            }
+
+            var match = MakeMatch(matchId, CallerPuuid);
+            var other = MakeMatch(otherMatchId, TargetPuuid);
+            var api = new Mock<IHenrikApi>();
+            api.Setup(x => x.Match(It.IsAny<string>(), CallerPuuid, Modes.Unknown, Maps.Unknown, 10, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<List<MatchJson>>(HenrikStatus.Ok, [match]));
+            api.Setup(x => x.Match(It.IsAny<string>(), CallerPuuid, Modes.Unknown, Maps.Unknown, 1, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<List<MatchJson>>(HenrikStatus.Ok, [match]));
+            api.Setup(x => x.Match(It.IsAny<string>(), TargetPuuid, Modes.Unknown, Maps.Unknown, 1, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<List<MatchJson>>(HenrikStatus.Ok, [other]));
+            api.Setup(x => x.MmrHistory(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HenrikResult<List<MmrHistoryJson>>(HenrikStatus.Ok,
+                    [new MmrHistoryJson { Match_id = matchId, Currenttier = 15, Mmr_change_to_last_game = 20 },
+                     new MmrHistoryJson { Match_id = otherMatchId, Currenttier = 15, Mmr_change_to_last_game = 20 }]));
+            long? previous = DailyReportStatusExtension.GetLastSuccess();
+            await WithEnvAsync("Development", async () =>
+            {
+                try
+                {
+                    OutboxExtension.DeleteAllRows();
+                    DailyReportStatusExtension.SetLastSuccess(now.ToUnixTimeSeconds());
+                    ValorantUsersExtension.InsertRow(new ValorantUsers("Owner", "TEST", "na", CallerPuuid, OwnerDiscordId, last_polled_at: now.UtcDateTime.AddHours(-1)));
+                    ValorantUsersExtension.InsertRow(new ValorantUsers("Second", "TEST", "na", TargetPuuid, TargetDiscordId, last_polled_at: now.UtcDateTime));
+                    ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(CallerPuuid, TestChannelId));
+                    ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(TargetPuuid, TestChannelId));
+                    var notifier = new RecordingNotifier();
+                    using var program = new BaseValorantProgram(notifier, api.Object, NullLogger<BaseValorantProgram>.Instance, new FixedTimeProvider(now), outboxEnabled);
+                    var h = CreateHarness(callerId: OwnerDiscordId, application: MockApplication(OwnerDiscordId), program: program);
+                    await program.RunPollTickAsync();
+                    Assert.IsNotNull(MatchStatsExtension.GetRow(matchId, CallerPuuid));
+                    Assert.AreEqual(0, notifier.Sent.Count);
+                    Assert.AreEqual(0, OutboxExtension.GetAllRows().Count(x => x.Kind == Outbox.KindMatchRecap));
+                    await h.Module.DevDeleteLastMatch();
+                    Assert.IsNull(MatchStatsExtension.GetRow(matchId, CallerPuuid));
+                    await program.RunPollTickAsync();
+                    Assert.IsNotNull(MatchStatsExtension.GetRow(matchId, CallerPuuid));
+                    Assert.IsNotNull(MatchStatsExtension.GetRow(otherMatchId, TargetPuuid));
+                    api.Verify(x => x.Match(It.IsAny<string>(), TargetPuuid, Modes.Unknown, Maps.Unknown, 1, It.IsAny<CancellationToken>()), Times.Once);
+                    if (outboxEnabled)
+                    {
+                        var recaps = OutboxExtension.GetAllRows().Where(x => x.Kind == Outbox.KindMatchRecap).ToList();
+                        Assert.AreEqual(1, recaps.Count);
+                        StringAssert.Contains(recaps[0].Dedupe_key, matchId);
+                    }
+                    else Assert.AreEqual(1, notifier.Sent.Count);
+                }
+                finally
+                {
+                    DevToolsExtension.DeleteMatchEverywhere(matchId);
+                    DevToolsExtension.DeleteMatchEverywhere(otherMatchId);
+                    CleanupUser(CallerPuuid, OwnerDiscordId);
+                    CleanupUser(TargetPuuid, TargetDiscordId);
+                    OutboxExtension.DeleteAllRows();
+                    if (previous.HasValue) DailyReportStatusExtension.SetLastSuccess(previous.Value);
+                    else
+                    {
+                        using var connection = new SqliteConnection(DbSettings.Sqlite);
+                        connection.Open();
+                        using var command = connection.CreateCommand();
+                        command.CommandText = "DELETE FROM daily_report_status";
+                        command.ExecuteNonQuery();
+                    }
+                }
+            });
+        }
 
         [TestMethod]
         public async Task DevDeleteMatch_RefusedInProduction()
