@@ -332,6 +332,23 @@ namespace ValorantAppTests
         #endregion
 
         [TestMethod]
+        public async Task Today_DefersAndFollowsUp()
+        {
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                var h = CreateHarness();
+                await h.Module.Today();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                Assert.IsNotNull(h.LastEmbed);
+                StringAssert.Contains(h.LastEmbed.Description, "No competitive games");
+            }
+            finally { CleanupUser(CallerPuuid, CallerDiscordId); }
+        }
+
+        [TestMethod]
         public async Task Stack_PassesAllFiveOptionsToService()
         {
             string[] puuids = Enumerable.Range(0, 5).Select(i => $"stack-handler-{i}").ToArray();
@@ -916,7 +933,7 @@ namespace ValorantAppTests
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "headshot", "help", "last10", "mmr", "stack", "stats" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "headshot", "help", "last10", "mmr", "stack", "stats", "today" },
                 slashNames);
 
             CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());

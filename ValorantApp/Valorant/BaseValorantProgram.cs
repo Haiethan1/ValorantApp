@@ -32,7 +32,7 @@ namespace ValorantApp.Valorant
         private readonly RecapEmbeds _recapEmbeds;
 
         /// <summary>Current UTC time from the injected clock (the system clock in production).</summary>
-        private DateTime NowUtc => _timeProvider.GetUtcNow().UtcDateTime;
+        internal DateTime NowUtc => _timeProvider.GetUtcNow().UtcDateTime;
         private DateTime? _silentBefore;
 
         // Scraped at /metrics (#176). No names, PUUIDs or channel IDs in labels.

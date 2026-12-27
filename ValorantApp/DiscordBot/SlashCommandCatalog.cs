@@ -22,6 +22,10 @@ namespace ValorantApp.DiscordBot
                     .AddOption("username", ApplicationCommandOptionType.User, "The username of the user to get MMR for", isRequired: false)
                     .WithContextTypes(InteractionContextType.Guild),
                 new SlashCommandBuilder()
+                    .WithName("today")
+                    .WithDescription("Get your competitive stats since 11:00 UTC")
+                    .WithContextTypes(InteractionContextType.Guild),
+                new SlashCommandBuilder()
                     .WithName("stats")
                     .WithDescription("Get your competitive stats for an act")
                     .AddOption("act", ApplicationCommandOptionType.String, "Act, for example E26A6 (default: current act)", isRequired: false)
