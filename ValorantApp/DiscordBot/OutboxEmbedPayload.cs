@@ -50,7 +50,7 @@ namespace ValorantApp.DiscordBot
 
         public async Task<OutboxEmbedPayload?> FilterDepartedAsync(ulong channelId, IDiscordNotifier notifier)
         {
-            var ids = Fields.Where(f => f.DiscordUserId.HasValue).Select(f => f.DiscordUserId!.Value).Distinct().ToList();
+            var ids = Fields.SelectMany(f => new[] { f.DiscordUserId, f.SecondDiscordUserId }).Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToList();
             HashSet<ulong> departed = new();
             foreach (ulong id in ids)
             {
@@ -66,7 +66,8 @@ namespace ValorantApp.DiscordBot
             if (departed.Count == 0) return this;
             if (ids.All(departed.Contains)) return null;
             OutboxEmbedPayload copy = FromJson(ToJson())!;
-            copy.Fields.RemoveAll(f => f.DiscordUserId is ulong id && departed.Contains(id));
+            copy.Fields.RemoveAll(f => (f.DiscordUserId is ulong id && departed.Contains(id)) || (f.SecondDiscordUserId is ulong second && departed.Contains(second)));
+            if (copy.Fields.Count == 0 && Fields.Count > 0) return null;
             foreach (ulong id in departed) copy.Text = copy.Text?.Replace($"<@{id}>", "");
             return copy;
         }
@@ -101,5 +102,7 @@ namespace ValorantApp.DiscordBot
         public bool Inline { get; set; }
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public ulong? DiscordUserId { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public ulong? SecondDiscordUserId { get; set; }
     }
 }
