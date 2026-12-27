@@ -250,7 +250,8 @@ namespace ValorantAppTests
 
                 // HTTP endpoints requested
                 Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains($"v3/by-puuid/matches/na/{EthanPuuid}")), "Expected matches endpoint request");
-                Assert.IsFalse(handler.RequestedUrls.Any(u => u.Contains("mmr-history")), "Non-competitive matches have no RR, so mmr-history is not fetched (#111)");
+                Assert.AreEqual(1, handler.RequestedUrls.Count(u => u.Contains("mmr-history")), "One mmr-history read looks for a hidden competitive match (#67)");
+                Assert.IsFalse(handler.RequestedUrls.Any(u => u.Contains("mode=competitive")), "No competitive list request without a missing match (#67)");
             }
             finally
             {

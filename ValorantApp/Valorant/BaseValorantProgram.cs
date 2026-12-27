@@ -676,52 +676,35 @@ namespace ValorantApp.Valorant
                             continue;
                         }
 
-                        IEnumerable<BaseValorantUser> usersInMatch = CheckValorantUsersInMatch(match, null);
-                        bool isComp = ModesExtension.ModeFromString(match.Metadata?.Mode ?? "") == Modes.Competitive;
-
-                        foreach (BaseValorantUser userInMatch in usersInMatch)
+                        var newlyProcessed = await ProcessPolledMatch(match, userMatchStats, tickToken);
+                        foreach (BaseValorantUser player in newlyProcessed)
                         {
-                            if (user == null
-                                || match == null
-                                || MatchStatsExtension.MatchIdExistsForUser(match.Metadata.MatchId, userInMatch.UserInfo.Val_puuid)
-                                // Not stored yet with the outbox on, so another polled player in this match finds it again.
-                                || (_outboxEnabled && userMatchStats.ContainsKey($"{userInMatch.UserInfo.Val_puuid}:{match.Metadata.MatchId}"))
-                                )
+                            try
                             {
-                                continue;
-                            }
-
-                            MmrHistoryJson? mmrHistory = null;
-                            if (isComp)
-                            {
-                                if (_outboxEnabled)
+                                var history = await player.GetLatestMatchMMR(tickToken);
+                                string? historyId = history?.Match_id;
+                                if (string.IsNullOrEmpty(historyId)
+                                    || history!.Date_raw < new DateTimeOffset(NowUtc.AddDays(-3)).ToUnixTimeSeconds()
+                                    || MatchStatsExtension.MatchIdExistsForUser(historyId, player.Puuid)
+                                    || userMatchStats.ContainsKey($"{player.Puuid}:{historyId}"))
                                 {
-                                    if (!tickToken.IsCancellationRequested)
-                                    {
-                                        try
-                                        {
-                                            mmrHistory = await userInMatch.GetMatchMMR(match.Metadata.MatchId, tickToken);
-                                        }
-                                        catch (Exception ex)
-                                        {
-                                            Logger.LogWarning($"MMR history unavailable for match {match.Metadata.MatchId}; saving as pending ({ex.GetType().Name}).");
-                                            mmrHistory = null;
-                                        }
-                                    }
+                                    continue;
                                 }
-                                else
-                                {
-                                    mmrHistory = await userInMatch.GetMatchMMR(match.Metadata.MatchId, tickToken);
-                                }
-                            }
 
-                            if (CheckMatch(match, mmrHistory, userInMatch.UserInfo.Val_puuid, userMatchStats, out string errorMessage))
-                            {
-                                Logger.LogInformation($"Match stats updated for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}. Match ID: {match.Metadata.MatchId}, Match Date: {match.Metadata.Game_Start_Patched.Safe()}");
+                                var result = await player.GetLastCompetitiveMatch(tickToken);
+                                MatchJson? recovered = result.Data;
+                                if (recovered?.Metadata?.MatchId != historyId
+                                    || ModesExtension.ModeFromString(recovered.Metadata.Mode ?? "") != Modes.Competitive)
+                                {
+                                    Logger.LogWarning("Competitive recovery did not return the match from MMR history.");
+                                    continue;
+                                }
+
+                                await ProcessPolledMatch(recovered, userMatchStats, tickToken, player.Puuid, history);
                             }
-                            else
+                            catch (Exception ex) when (!tickToken.IsCancellationRequested)
                             {
-                                Logger.LogWarning($"Match stats did not update for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}.\n{errorMessage}");
+                                Logger.LogWarning($"Competitive match recovery failed ({ex.GetType().Name}).");
                             }
                         }
 
@@ -791,6 +774,61 @@ namespace ValorantApp.Valorant
             }
 
             return userMatchStats;
+        }
+
+        private async Task<List<BaseValorantUser>> ProcessPolledMatch(
+            MatchJson match, ConcurrentDictionary<string, BaseValorantMatch> userMatchStats,
+            CancellationToken tickToken, string? historyPuuid = null, MmrHistoryJson? knownHistory = null)
+        {
+            List<BaseValorantUser> newlyProcessed = new();
+            bool isComp = ModesExtension.ModeFromString(match.Metadata?.Mode ?? "") == Modes.Competitive;
+            foreach (BaseValorantUser userInMatch in CheckValorantUsersInMatch(match, null))
+            {
+                if (MatchStatsExtension.MatchIdExistsForUser(match.Metadata.MatchId, userInMatch.UserInfo.Val_puuid)
+                    || (_outboxEnabled && userMatchStats.ContainsKey($"{userInMatch.UserInfo.Val_puuid}:{match.Metadata.MatchId}")))
+                {
+                    continue;
+                }
+
+                MmrHistoryJson? mmrHistory = null;
+                if (isComp)
+                {
+                    if (userInMatch.Puuid == historyPuuid)
+                    {
+                        mmrHistory = knownHistory;
+                    }
+                    else if (_outboxEnabled)
+                    {
+                        if (!tickToken.IsCancellationRequested)
+                        {
+                            try
+                            {
+                                mmrHistory = await userInMatch.GetMatchMMR(match.Metadata.MatchId, tickToken);
+                            }
+                            catch (Exception ex)
+                            {
+                                Logger.LogWarning($"MMR history unavailable for match {match.Metadata.MatchId}; saving as pending ({ex.GetType().Name}).");
+                            }
+                        }
+                    }
+                    else
+                    {
+                        mmrHistory = await userInMatch.GetMatchMMR(match.Metadata.MatchId, tickToken);
+                    }
+                }
+
+                if (CheckMatch(match, mmrHistory, userInMatch.UserInfo.Val_puuid, userMatchStats, out string errorMessage))
+                {
+                    Logger.LogInformation($"Match stats updated for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}. Match ID: {match.Metadata.MatchId}, Match Date: {match.Metadata.Game_Start_Patched.Safe()}");
+                    if (!isComp) newlyProcessed.Add(userInMatch);
+                }
+                else
+                {
+                    Logger.LogWarning($"Match stats did not update for {userInMatch.UserInfo.Val_username}#{userInMatch.UserInfo.Val_tagname}.\n{errorMessage}");
+                }
+            }
+            tickToken.ThrowIfCancellationRequested();
+            return newlyProcessed;
         }
 
         private bool CheckMatch(MatchJson? match, MmrHistoryJson? mmrHistory, string puuid, ConcurrentDictionary<string, BaseValorantMatch> userMatchStats, out string errorMessage)

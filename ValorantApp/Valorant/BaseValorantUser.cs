@@ -271,6 +271,22 @@ namespace ValorantApp.Valorant
             return result.Status == HenrikStatus.Ok ? result.Data?.FirstOrDefault(mmrHistory => mmrHistory.Match_id == matchId) : null;
         }
 
+        public async Task<MmrHistoryJson?> GetLatestMatchMMR(CancellationToken cancellationToken = default)
+        {
+            var result = await HenrikApi.MmrHistory(affinity, puuid, cancellationToken);
+            if (result.Status == HenrikStatus.Timeout)
+            {
+                throw new TimeoutException("MMR history request timed out.");
+            }
+            return result.Status == HenrikStatus.Ok ? result.Data?.OrderByDescending(entry => entry.Date_raw).FirstOrDefault() : null;
+        }
+
+        public async Task<HenrikResult<MatchJson>> GetLastCompetitiveMatch(CancellationToken cancellationToken = default)
+        {
+            var result = await HenrikApi.Match(affinity, puuid, Modes.Competitive, Maps.Unknown, 1, cancellationToken);
+            return new(result.Status, result.Data?.FirstOrDefault());
+        }
+
         public async Task<HenrikResult<MatchJson>> GetLastMatch(CancellationToken cancellationToken = default)
         {
             var result = await HenrikApi.Match(affinity, puuid, Modes.Unknown, Maps.Unknown, 1, cancellationToken);
