@@ -1,4 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System;
@@ -49,6 +50,16 @@ namespace ValorantAppTests
             Assert.IsFalse(Has(Player(false, false, false, true, true, true), "Comeback"));
             Assert.IsFalse(Has(Player(false, false, false, false, true, true), "Comeback"));
             var stories = WeeklyStories.Create([Player(false, false, false, false, false, true, true, true, true, true)], 1);
+            Assert.IsFalse(stories.Any(s => s.Kind == "Streak"));
+        }
+
+        [TestMethod]
+        public void ComebacksForTwoPlayersDoNotRepeatTheirStreaks()
+        {
+            var a = Player(false, false, false, false, false, true, true, true);
+            var b = a with { Puuid = "b", DiscordId = 2 };
+            var stories = WeeklyStories.Create([a, b], 1);
+            Assert.AreEqual(2, stories.Count(s => s.Kind == "Comeback"));
             Assert.IsFalse(stories.Any(s => s.Kind == "Streak"));
         }
 
@@ -106,6 +117,10 @@ namespace ValorantAppTests
 
         private static void Clean()
         {
+            using var connection = new SqliteConnection(DbSettings.Sqlite);
+            connection.Open();
+            using var command = new SqliteCommand("DELETE FROM daily_report_status;", connection);
+            command.ExecuteNonQuery();
             OutboxExtension.DeleteAllRows();
             for (int i = 0; i < 5; i++) DevToolsExtension.DeleteMatchEverywhere($"weekly-test-{i}");
             ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(Puuid, Channel));

@@ -47,18 +47,18 @@ namespace ValorantApp.Valorant
                     int count = first.Matches.Where(a => Valid(a.Team) && second.Matches.Any(b => b.Id == a.Id && Valid(b.Team) && !string.Equals(a.Team, b.Team, StringComparison.OrdinalIgnoreCase))).Select(m => m.Id).Distinct().Count();
                     if (count >= 2) candidates.Add(new("Rivalry", count, first, second, ""));
                 }
+            candidates.RemoveAll(c => c.Kind == "Streak" && candidates.Any(x => x.Kind == "Comeback" && x.First.Puuid == c.First.Puuid && c.Start >= x.Start && c.End <= x.End));
             string[] kinds = ["Comeback", "Rivalry", "Streak", "Slump"];
             var sorted = candidates.OrderBy(c => Array.IndexOf(kinds, c.Kind)).ThenByDescending(c => c.Score)
                 .ThenBy(c => c.First.Puuid, StringComparer.Ordinal).ThenBy(c => c.Second?.Puuid, StringComparer.Ordinal).ThenBy(c => c.Start).ToList();
             List<Candidate> chosen = [];
-            bool Eligible(Candidate c) => c.Kind != "Streak" || !chosen.Any(x => x.Kind == "Comeback" && x.First.Puuid == c.First.Puuid && c.Start >= x.Start && c.End <= x.End);
             foreach (string kind in kinds)
             {
-                var candidate = sorted.FirstOrDefault(c => c.Kind == kind && Eligible(c));
+                var candidate = sorted.FirstOrDefault(c => c.Kind == kind);
                 if (candidate != null && chosen.Count < 3) chosen.Add(candidate);
             }
             foreach (var candidate in sorted)
-                if (chosen.Count < 3 && !chosen.Contains(candidate) && Eligible(candidate)) chosen.Add(candidate);
+                if (chosen.Count < 3 && !chosen.Contains(candidate)) chosen.Add(candidate);
             Dictionary<string, int> ordinals = [];
             return chosen.Select(c =>
             {
