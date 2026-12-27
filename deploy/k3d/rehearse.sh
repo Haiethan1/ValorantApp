@@ -23,8 +23,41 @@ CLUSTER_NAME="shamebot-dev"
 
 if k3d cluster get "$CLUSTER_NAME" >/dev/null 2>&1; then
   echo "Reusing existing k3d cluster '${CLUSTER_NAME}'..."
-  k3d cluster start "$CLUSTER_NAME" >/dev/null 2>&1 || true
+  K3D_OUTPUT=""
+  if ! K3D_OUTPUT="$(k3d cluster start "$CLUSTER_NAME" 2>&1)"; then
+    # k3d's leftover tools container can occupy the pinned load balancer IP.
+    if ! STOP_OUTPUT="$(docker stop "k3d-${CLUSTER_NAME}-tools" 2>&1)"; then
+      case "$STOP_OUTPUT" in
+        *"No such container"*) ;;
+        *) printf '%s\n%s\n' "$STOP_OUTPUT" "$K3D_OUTPUT" >&2; exit 1 ;;
+      esac
+    fi
+    if ! docker start "k3d-${CLUSTER_NAME}-server-0" >/dev/null; then
+      printf '%s\n' "$K3D_OUTPUT" >&2
+      exit 1
+    fi
+    if ! docker start "k3d-${CLUSTER_NAME}-serverlb" >/dev/null; then
+      printf '%s\n' "$K3D_OUTPUT" >&2
+      exit 1
+    fi
+  fi
   k3d kubeconfig merge "$CLUSTER_NAME" --kubeconfig-switch-context >/dev/null
+  READY=0
+  READY_OUTPUT=""
+  for _ in $(seq 1 30); do
+    if READY_OUTPUT="$(kubectl --context "k3d-${CLUSTER_NAME}" get --raw /readyz --request-timeout=1s 2>&1)"; then
+      READY=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$READY" -ne 1 ]]; then
+    printf 'Cluster readiness timed out:\n%s\n%s\n' "$READY_OUTPUT" "$K3D_OUTPUT" >&2
+    docker inspect --format '{{.Name}}: {{.State.Status}}' "k3d-${CLUSTER_NAME}-server-0" "k3d-${CLUSTER_NAME}-serverlb" >&2 || true
+    docker logs --tail 20 "k3d-${CLUSTER_NAME}-server-0" >&2 || true
+    docker logs --tail 20 "k3d-${CLUSTER_NAME}-serverlb" >&2 || true
+    exit 1
+  fi
 else
   echo "Creating k3d cluster '${CLUSTER_NAME}'..."
   k3d cluster create "$CLUSTER_NAME" --config deploy/k3d/cluster.yaml
