@@ -178,7 +178,7 @@ namespace ValorantAppTests
         {
             var players = Enumerable.Range(0, 3).Select(i => (Id: User + 800 + (ulong)i, Name: $"Party{i}")).ToArray();
             string[] puuids = Enumerable.Range(0, 3).Select(i => $"party-test-{i}").ToArray();
-            string[] ids = Enumerable.Range(0, 8).Select(i => $"party-game-{i}").ToArray();
+            string[] ids = Enumerable.Range(0, 9).Select(i => $"party-game-{i}").ToArray();
             DateTime now = new(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
             try
             {
@@ -192,13 +192,15 @@ namespace ValorantAppTests
                     var match = MatchCreateFromJsonTests.LoadMatch("Recorded/matches_competitive.json");
                     var all = match.Players!.All_Players!;
                     match.Metadata!.MatchId = ids[game];
-                    DateTime date = game == 7 ? now.AddMonths(-3) : game == 6 ? now.AddDays(-10) : now.AddDays(-1);
+                    DateTime date = game == 5 ? now.AddMonths(-4) : game == 7 ? now.AddMonths(-3) : game == 6 ? now.AddDays(-10) : now.AddDays(-1);
                     match.Metadata.Game_Start = (int)new DateTimeOffset(date).ToUnixTimeSeconds();
                     match.Metadata.Game_Start_Patched = date.ToString("O");
+                    match.Teams!.Blue!.Has_Won = game != 8;
+                    match.Teams.Red!.Has_Won = game == 8;
                     for (int i = 0; i < all.Length; i++) all[i].Party_Id = $"individual-{i}";
                     for (int i = 0; i < 3; i++) { all[i].Puuid = puuids[i]; all[i].Team = "Blue"; }
                     // Duo, trio, larger party, same team but different parties, missing data,
-                    // a blank unrelated ID, a missing requested player's row, and an old game.
+                    // a blank unrelated ID, a missing requested player's row, an old game, and a duo loss.
                     all[0].Party_Id = all[1].Party_Id = "together";
                     if (game is 1 or 2) all[2].Party_Id = "together";
                     if (game == 2) all[3].Party_Id = "together";
@@ -221,14 +223,15 @@ namespace ValorantAppTests
                 var trio = service.GetParty(players, Channel);
                 Assert.IsTrue(duo.Success);
                 Assert.IsTrue(trio.Success);
-                StringAssert.Contains(duo.Data!.Value.Description, "Games: 1 | Wins:");
+                StringAssert.Contains(duo.Data!.Value.Description, "Games: 2 | Wins: 1 | Win rate: 50.00%");
                 StringAssert.Contains(trio.Data!.Value.Description, "Games: 1 | Wins:");
+                StringAssert.Contains(trio.Data.Value.Description, "Games: 1 | Wins: 1 | Win rate: 100.00%");
                 StringAssert.Contains(duo.Data.Value.Description, "Games counted since 2026-09-20 UTC.");
                 StringAssert.Contains(service.GetParty(new[] { players[0], players[2] }, Channel).ErrorMessage!, "No shared competitive games");
                 StringAssert.Contains(service.GetParty(new[] { players[0], players[2] }, Channel).ErrorMessage!, "2026-09-20 UTC");
                 DevToolsExtension.DeleteMatchEverywhere(ids[7]);
-                StringAssert.Contains(service.GetParty(players.Take(2).ToArray(), Channel).Data!.Value.Description, "Games counted since 2026-11-10 UTC.");
-                StringAssert.Contains(service.GetParty(new[] { players[0], players[2] }, Channel).ErrorMessage!, "2026-11-10 UTC");
+                StringAssert.Contains(service.GetParty(players.Take(2).ToArray(), Channel).Data!.Value.Description, "Games counted since 2026-11-19 UTC.");
+                StringAssert.Contains(service.GetParty(new[] { players[0], players[2] }, Channel).ErrorMessage!, "2026-11-19 UTC");
                 StringAssert.Contains(service.GetParty(new[] { players[0], players[0] }, Channel).ErrorMessage!, "twice");
                 StringAssert.Contains(service.GetParty(players, Channel + 1).ErrorMessage!, "connected to this channel");
             }

@@ -409,7 +409,7 @@ namespace ValorantApp.Database.Extensions
             connection.Open();
             using SqliteCommand command = new(@"SELECT MIN(m.game_start_patched_utc) FROM MatchStats ms
                 JOIN Matches m ON ms.match_id = m.match_id
-                WHERE ms.mode = @mode COLLATE NOCASE AND ms.party_id IS NOT NULL", connection);
+                WHERE ms.mode = @mode COLLATE NOCASE AND ms.party_id IS NOT NULL AND ms.party_size IS NOT NULL", connection);
             command.Parameters.AddWithValue("@mode", Modes.Competitive.ToDescriptionString());
             object? value = command.ExecuteScalar();
             return value == null || value == DBNull.Value ? null : DateTime.SpecifyKind(Convert.ToDateTime(value, CultureInfo.InvariantCulture), DateTimeKind.Utc);
