@@ -356,16 +356,19 @@ namespace ValorantApp.Database.Extensions
             return ids;
         }
 
-        public static List<MatchStats> GetLast10Competitive(string puuid)
+        public static List<MatchStats> GetLast10Competitive(string puuid) => GetRecentCompetitive(puuid, 10);
+
+        public static List<MatchStats> GetRecentCompetitive(string puuid, int count)
         {
             using SqliteConnection connection = new(connectionString);
             connection.Open();
             using SqliteCommand command = new(@"SELECT ms.*, m.blue_team_rounds_won, m.red_team_rounds_won, m.blue_team_win FROM MatchStats ms
                 JOIN Matches m ON ms.match_id = m.match_id
                 WHERE ms.val_puuid = @puuid AND ms.mode = @mode COLLATE NOCASE
-                ORDER BY m.game_start DESC LIMIT 10", connection);
+                ORDER BY m.game_start DESC LIMIT @count", connection);
             command.Parameters.AddWithValue("@puuid", puuid);
             command.Parameters.AddWithValue("@mode", Modes.Competitive.ToDescriptionString());
+            command.Parameters.AddWithValue("@count", count);
             using SqliteDataReader reader = command.ExecuteReader();
             List<MatchStats> matches = [];
             while (reader.Read())

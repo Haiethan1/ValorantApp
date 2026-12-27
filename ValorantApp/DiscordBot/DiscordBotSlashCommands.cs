@@ -53,6 +53,19 @@ namespace ValorantApp.DiscordBot
             await RespondSuccessAsync(new EmbedBuilder().WithTitle(result.Title).WithDescription(result.Description));
         }
 
+        [SlashCommand("rrgraph", "Show your recent competitive RR change")]
+        public async Task RrGraph()
+        {
+            await DeferAsync();
+            CommandResult result = RrGraphCommand.Get(Context.User.Id);
+            if (!result.Success)
+            {
+                await RespondErrorAsync(result.Message);
+                return;
+            }
+            await RespondSuccessAsync(new EmbedBuilder().WithTitle("Competitive net RR change").WithDescription(result.Message));
+        }
+
         [SlashCommand("mmr", "Get user's Valorant MMR")]
         public async Task SlashGetMMROfDiscordUser()
         {

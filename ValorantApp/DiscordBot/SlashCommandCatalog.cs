@@ -17,6 +17,10 @@ namespace ValorantApp.DiscordBot
                     .WithDescription("Show your recent competitive games")
                     .WithContextTypes(InteractionContextType.Guild),
                 new SlashCommandBuilder()
+                    .WithName("rrgraph")
+                    .WithDescription("Show your recent competitive RR change")
+                    .WithContextTypes(InteractionContextType.Guild),
+                new SlashCommandBuilder()
                     .WithName("mmr")
                     .WithDescription("Get user's Valorant MMR")
                     .AddOption("username", ApplicationCommandOptionType.User, "The username of the user to get MMR for", isRequired: false)
