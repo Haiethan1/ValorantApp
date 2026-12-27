@@ -76,7 +76,7 @@ Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`. Co
 | Command | Purpose |
 |---|---|
 | `/help` | List available commands and their descriptions |
-| `/stats [act]` | Your competitive averages (including first bloods and first deaths per game, excluding unknown values) and map records for an act (current act by default) |
+| `/stats [act]` | Your competitive averages (including first bloods, first deaths, and clutches per game, excluding unknown values) and map records for an act (current act by default) |
 | `/stack player1 player2 player3 player4 player5` | Competitive win rate together over the last two months |
 | `/mmr` | Current rank/MMR for a tracked player |
 | `/today` | Your competitive stats since 11:00 UTC |

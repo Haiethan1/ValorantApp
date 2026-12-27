@@ -87,6 +87,8 @@ namespace ValorantApp.DiscordBot
             double? firstBloods = matches.Average(m => (double?)m.MatchStats.First_Bloods);
             double? firstDeaths = matches.Average(m => (double?)m.MatchStats.First_Deaths);
             description.AppendLine($"First bloods: {(firstBloods.HasValue ? F(firstBloods.Value) : "N/A")} | First deaths: {(firstDeaths.HasValue ? F(firstDeaths.Value) : "N/A")} per game");
+            double? clutches = matches.Average(m => (double?)m.MatchStats.Clutches);
+            description.AppendLine($"Clutches: {(clutches.HasValue ? F(clutches.Value) : "N/A")} per game");
             description.AppendLine($"Average game length: {F(matches.Average(m => (double)m.Matches.Game_Length) / 60)} min | Rounds: {(averageRounds.HasValue ? F(averageRounds.Value) : "N/A")}");
             description.AppendLine("\n**Maps** (games | wins | win rate)");
             foreach (var map in matches.GroupBy(m => m.Matches.Map ?? "Unknown").OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal))

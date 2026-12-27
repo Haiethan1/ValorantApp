@@ -50,6 +50,7 @@ namespace ValorantApp.Database.Extensions
                     won INTEGER,
                     first_bloods INTEGER,
                     first_deaths INTEGER,
+                    clutches INTEGER,
                     PRIMARY KEY (match_id, val_puuid)
                 );";
 
@@ -74,7 +75,7 @@ namespace ValorantApp.Database.Extensions
                 using SqliteCommand alter = new("ALTER TABLE MatchStats ADD COLUMN won INTEGER;", connection);
                 alter.ExecuteNonQuery();
             }
-            foreach (string column in new[] { "first_bloods", "first_deaths" })
+            foreach (string column in new[] { "first_bloods", "first_deaths", "clutches" })
             {
                 if (!existing.Contains(column))
                 {
@@ -99,14 +100,14 @@ namespace ValorantApp.Database.Extensions
                     rr_change, double_kills, triple_kills, quad_kills, aces, kills, knife_kills, 
                     deaths, knife_deaths, assists, bodyshots, headshots, score, damage,
                     c_casts, q_casts, e_casts, x_casts, damage_to_allies, damage_from_allies, game_length, game_start_patched, 
-                    mvp, current_tier, team, new_tier, won, first_bloods, first_deaths
+                    mvp, current_tier, team, new_tier, won, first_bloods, first_deaths, clutches
                 ) 
                 VALUES (
                     @Match_id, @Val_puuid, @Map, @Mode, @Rounds, @Character, 
                     @Rr_change, @Double_kills, @Triple_kills, @Quad_kills, @Aces, @Kills, @Knife_kills,
                     @Deaths, @Knife_deaths, @Assists, @Bodyshots, @Headshots, @Score, @Damage, 
                     @C_casts, @Q_casts, @E_casts, @X_casts, @Damage_to_allies, @Damage_from_allies, @Game_length, @Game_start_patched, 
-                    @MVP, @Current_tier, @Team, @New_tier, @Won, @First_bloods, @First_deaths
+                    @MVP, @Current_tier, @Team, @New_tier, @Won, @First_bloods, @First_deaths, @Clutches
                 )";
 
             using SqliteCommand command = new SqliteCommand(InsertRowQuery, connection, transaction);
@@ -145,6 +146,7 @@ namespace ValorantApp.Database.Extensions
             command.Parameters.AddWithValue("@Won", (object?)matchStats.Won ?? DBNull.Value);
             command.Parameters.AddWithValue("@First_bloods", (object?)matchStats.First_Bloods ?? DBNull.Value);
             command.Parameters.AddWithValue("@First_deaths", (object?)matchStats.First_Deaths ?? DBNull.Value);
+            command.Parameters.AddWithValue("@Clutches", (object?)matchStats.Clutches ?? DBNull.Value);
 
             command.ExecuteNonQuery();
         }
@@ -161,7 +163,7 @@ namespace ValorantApp.Database.Extensions
                         val_puuid = @Val_puuid,
                         map = @Map,
                         mode = @Mode,
-                        rounds = @Rounds
+                        rounds = @Rounds,
                         character = @Character,
                         rr_change = @Rr_change,
                         double_kills = @Double_kills,
@@ -191,8 +193,9 @@ namespace ValorantApp.Database.Extensions
                         new_tier = @New_tier,
                         won = @Won,
                         first_bloods = @First_bloods,
-                        first_deaths = @First_deaths
-                    WHERE match_id = @Match_id";
+                        first_deaths = @First_deaths,
+                        clutches = @Clutches
+                    WHERE match_id = @Match_id AND val_puuid = @Val_puuid";
 
                 using (SqliteCommand command = new(UpdateRowQuery, connection))
                 {
@@ -231,6 +234,7 @@ namespace ValorantApp.Database.Extensions
                     command.Parameters.AddWithValue("@Won", (object?)matchStats.Won ?? DBNull.Value);
                     command.Parameters.AddWithValue("@First_bloods", (object?)matchStats.First_Bloods ?? DBNull.Value);
                     command.Parameters.AddWithValue("@First_deaths", (object?)matchStats.First_Deaths ?? DBNull.Value);
+                    command.Parameters.AddWithValue("@Clutches", (object?)matchStats.Clutches ?? DBNull.Value);
 
                     command.ExecuteNonQuery();
                 }
@@ -698,8 +702,57 @@ namespace ValorantApp.Database.Extensions
                 metadata.MatchId, puuid, metadata.Map.Safe(), metadata.Mode.Safe(), (byte)metadata.Rounds_Played, player.Character.Safe(), mmr?.Mmr_change_to_last_game ?? 0, doubleKills, tripleKills, quadKills, aces
                 , (byte)(stats?.Kills ?? 0), knifeKills, (byte)(stats?.Deaths ?? 0), knifeDeaths, (byte)(stats?.Assists ?? 0), bodyshot, headshot, (short)score
                 , (short)player.Damage_Made, (byte)(abilities?.C_Cast ?? 0), (byte)(abilities?.Q_Cast ?? 0), (byte)(abilities?.E_Cast ?? 0), (byte)(abilities?.X_Cast ?? 0), damageToAllies, damageFromAllies, gameLength
-                , gameStartPatched, mvp, (byte?)player.CurrentTier, player.Team, (byte)(mmr?.Currenttier ?? 0), won, firstBloods, firstDeaths
+                , gameStartPatched, mvp, (byte?)player.CurrentTier, player.Team, (byte)(mmr?.Currenttier ?? 0), won, firstBloods, firstDeaths, CountClutches(match, player, puuid)
                 );
+        }
+
+        private static int? CountClutches(MatchJson match, MatchPlayerJson player, string puuid)
+        {
+            var mode = ModesExtension.ModeFromString(match.Metadata?.Mode.Safe() ?? "");
+            if (mode is Modes.Deathmatch or Modes.TeamDeathmatch or Modes.Escalation or Modes.SnowBallFight)
+                return null;
+
+            int? count = null;
+            foreach (var round in match.Rounds ?? [])
+            {
+                var allKills = (round.Player_Stats ?? []).Where(p => p != null)
+                    .SelectMany(p => p.Kill_Events ?? []).Where(k => k != null).ToList();
+                if (!allKills.Any(k => k.Player_Locations_On_kill is { Length: > 0 })) continue;
+                count ??= 0;
+                if (string.IsNullOrEmpty(player.Team) || !string.Equals(round.Winning_Team, player.Team, StringComparison.OrdinalIgnoreCase)) continue;
+
+                long cutoff = long.MaxValue;
+                if (round.Bomb_Planted == true && round.Plant_Events?.Plant_Time_In_Round is int plant) cutoff = (long)plant + 45000;
+                else if (round.Bomb_Planted != true && string.Equals(round.End_Type, "Round timer expired", StringComparison.OrdinalIgnoreCase)) cutoff = 100000;
+                if (round.Bomb_Defused == true && round.Defuse_Events?.Defuse_Time_In_Round is int defuse) cutoff = Math.Min(cutoff, defuse);
+                var kills = allKills.Where(k => k.Kill_Time_In_Round.HasValue && k.Kill_Time_In_Round.Value <= cutoff)
+                    .OrderBy(k => k.Kill_Time_In_Round).ToList();
+                var victims = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < kills.Count; i++)
+                {
+                    var kill = kills[i];
+                    if (!string.IsNullOrEmpty(kill.Victim_Puuid)) victims.Add(kill.Victim_Puuid);
+                    var locations = kill.Player_Locations_On_kill ?? [];
+                    if (!locations.Any(p => string.Equals(p.Player_Puuid, puuid, StringComparison.OrdinalIgnoreCase))) continue;
+                    bool teammate = locations.Any(p => !string.Equals(p.Player_Puuid, puuid, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(p.Player_Team, player.Team, StringComparison.OrdinalIgnoreCase));
+                    if (!teammate)
+                        teammate = kills.Skip(i + 1).Any(k =>
+                            (!string.IsNullOrEmpty(k.Victim_Puuid) && !victims.Contains(k.Victim_Puuid)
+                                && !string.Equals(k.Victim_Puuid, puuid, StringComparison.OrdinalIgnoreCase)
+                                && string.Equals(k.Victim_Team, player.Team, StringComparison.OrdinalIgnoreCase))
+                            || (k.Player_Locations_On_kill ?? []).Any(p => !string.IsNullOrEmpty(p.Player_Puuid)
+                                && !victims.Contains(p.Player_Puuid) && !string.Equals(p.Player_Puuid, puuid, StringComparison.OrdinalIgnoreCase)
+                                && string.Equals(p.Player_Team, player.Team, StringComparison.OrdinalIgnoreCase)));
+                    if (!teammate && locations.Count(p => !string.IsNullOrEmpty(p.Player_Team)
+                        && !string.Equals(p.Player_Team, player.Team, StringComparison.OrdinalIgnoreCase)) >= 2)
+                    {
+                        count++;
+                        break;
+                    }
+                }
+            }
+            return count;
         }
     }
 }

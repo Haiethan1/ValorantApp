@@ -160,5 +160,32 @@ namespace ValorantAppTests
                 ValorantUsersExtension.DeleteRow(Puuid, User);
             }
         }
+        [TestMethod]
+        public void Stats_ClutchesIgnoreUnknownMatches()
+        {
+            string[] ids = ["clutch-stats-null", "clutch-stats-two", "clutch-stats-four"];
+            try
+            {
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Stats", "NA1", "na", Puuid, User));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(Puuid, Channel));
+                foreach (string id in ids) Seed(id, Puuid, "Bind", InAct, 20, 13, 5, true, "blue", 1000, 10, 0, 0, 0);
+                var service = Create(new DateTimeOffset(InAct));
+                StringAssert.Contains(service.GetStats(User, "Caller", Channel).Data!.Value.Description, "Clutches: N/A per game");
+                using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(DbSettings.Sqlite))
+                {
+                    connection.Open();
+                    using var command = new Microsoft.Data.Sqlite.SqliteCommand("UPDATE MatchStats SET clutches=CASE match_id WHEN 'clutch-stats-two' THEN 2 ELSE 4 END WHERE match_id IN ('clutch-stats-two','clutch-stats-four')", connection);
+                    command.ExecuteNonQuery();
+                }
+                StringAssert.Contains(service.GetStats(User, "Caller", Channel).Data!.Value.Description, "Clutches: 3.00 per game");
+            }
+            finally
+            {
+                foreach (string id in ids) DevToolsExtension.DeleteMatchEverywhere(id);
+                foreach (ulong channel in ValorantChannelMappingsExtension.GetRowDiscordId(Puuid).ToList())
+                    ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(Puuid, channel));
+                ValorantUsersExtension.DeleteRow(Puuid, User);
+            }
+        }
     }
 }
