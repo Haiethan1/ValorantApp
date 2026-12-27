@@ -137,6 +137,22 @@ namespace ValorantApp.DiscordBot
             await RespondAsync(HeadshotCommand.Get(Context.User.Id, days, nowUtc));
         }
 
+        [SlashCommand("playedwith", "Games played together over the last two months")]
+        public async Task PlayedWith()
+        {
+            await DeferAsync();
+            var options = ((ISlashCommandInteraction)Context.Interaction).Data.Options;
+            var target = (IUser)options.First().Value;
+            StatsCommandResult result = _statsCommands.GetPlayedWith((Context.User.Id, Context.User.Username), (target.Id, target.Username), Context.Channel.Id);
+            if (!result.Success)
+            {
+                await RespondErrorAsync(result.ErrorMessage!);
+                return;
+            }
+            StatsEmbedData data = result.Data!.Value;
+            await RespondSuccessAsync(new EmbedBuilder().WithTitle(data.Title).WithDescription(data.Description));
+        }
+
         [SlashCommand("stack", "Competitive win rate of a five-stack over the last two months")]
         public async Task Stack()
         {

@@ -354,6 +354,22 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public async Task PlayedWith_DefersAndPassesTarget()
+        {
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                var h = CreateHarness(callerId: CallerDiscordId, options: [MockOption(MockUser(CallerDiscordId + 100, "Unlinked target"))]);
+                await h.Module.PlayedWith();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                Assert.AreEqual(0, h.RespondCount);
+                StringAssert.Contains(h.LastEmbed!.Description, "Unlinked target");
+            }
+            finally { CleanupUser(CallerPuuid, CallerDiscordId); }
+        }
+
+        [TestMethod]
         public async Task Stack_PassesAllFiveOptionsToService()
         {
             string[] puuids = Enumerable.Range(0, 5).Select(i => $"stack-handler-{i}").ToArray();
@@ -1023,7 +1039,7 @@ namespace ValorantAppTests
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "headshot", "help", "last10", "mmr", "rrgraph", "stack", "stats", "today" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "headshot", "help", "last10", "mmr", "playedwith", "rrgraph", "stack", "stats", "today" },
                 slashNames);
 
             CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());
