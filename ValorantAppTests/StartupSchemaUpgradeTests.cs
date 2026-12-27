@@ -71,6 +71,8 @@ namespace ValorantAppTests
                 foreach (string column in new[] { "next_poll_at", "last_polled_at", "is_active", "is_main" })
                     CollectionAssert.Contains(Columns(legacy, "ValorantUsers"), column);
                 CollectionAssert.Contains(Columns(legacy, "MatchStats"), "won");
+                CollectionAssert.Contains(Columns(legacy, "MatchStats"), "party_id");
+                CollectionAssert.Contains(Columns(legacy, "MatchStats"), "party_size");
                 CollectionAssert.Contains(Columns(legacy, "outbox"), "message_id");
                 CollectionAssert.AreEquivalent(new[] { "id", "last_success_unix" }, Columns(legacy, "daily_report_status"));
             }

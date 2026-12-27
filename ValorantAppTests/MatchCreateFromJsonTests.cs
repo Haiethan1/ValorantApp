@@ -26,6 +26,26 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public void CreateFromJson_UsesAllRecordedPlayersAndLeavesMissingPartiesUnknown()
+        {
+            var match = LoadMatch("Recorded/matches_competitive.json");
+            var players = match.Players!.All_Players!;
+            foreach (var player in players)
+            {
+                var stats = MatchStatsExtension.CreateFromJson(match, null, player.Puuid!)!;
+                Assert.AreEqual(player.Party_Id, stats.Party_Id);
+                Assert.AreEqual(System.Linq.Enumerable.Count(players, p => p.Party_Id == player.Party_Id), stats.Party_Size);
+            }
+            players[9].Party_Id = " ";
+            var missing = MatchStatsExtension.CreateFromJson(match, null, players[9].Puuid!)!;
+            Assert.IsNull(missing.Party_Id);
+            Assert.IsNull(missing.Party_Size);
+            var incomplete = MatchStatsExtension.CreateFromJson(match, null, players[0].Puuid!)!;
+            Assert.IsNotNull(incomplete.Party_Id);
+            Assert.IsNull(incomplete.Party_Size);
+        }
+
+        [TestMethod]
         public void CreateFromJson_Competitive_Success()
         {
             var matchJson = LoadMatch("Matches_11_4_2023.json");

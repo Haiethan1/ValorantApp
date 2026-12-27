@@ -211,6 +211,13 @@ namespace ValorantAppTests
         {
             DateTime matchTime = new(DateTime.UtcNow.Year, DateTime.UtcNow.Month, DateTime.UtcNow.Day, DateTime.UtcNow.Hour, DateTime.UtcNow.Minute, 0, DateTimeKind.Utc);
             var (fixtureJson, matchId, epoch) = LoadRewrittenFixture(matchTime);
+            var root = JObject.Parse(fixtureJson);
+            var partyPlayers = (JArray)root["data"]![0]!["players"]!["all_players"]!;
+            for (int i = 0; i < partyPlayers.Count; i++) partyPlayers[i]!["party_id"] = $"poll-solo-{i}";
+            var tracked = partyPlayers.Single(player => (string?)player["puuid"] == EthanPuuid);
+            tracked["party_id"] = "poll-party";
+            partyPlayers.First(player => (string?)player["puuid"] != EthanPuuid)["party_id"] = "poll-party";
+            fixtureJson = root.ToString(Newtonsoft.Json.Formatting.None);
 
             try
             {
@@ -225,6 +232,9 @@ namespace ValorantAppTests
                 // DB state assertions
                 Assert.IsTrue(MatchesExtension.MatchIdExists(matchId), "Matches row should exist in SQLite");
                 Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(matchId, EthanPuuid), "MatchStats row should exist for user");
+                var stored = MatchStatsExtension.GetRow(matchId, EthanPuuid)!;
+                Assert.AreEqual("poll-party", stored.Party_Id);
+                Assert.AreEqual(2, stored.Party_Size);
 
                 // Outbound notification assertions
                 Assert.AreEqual(1, notifier.Sent.Count, "Exactly one embed should be sent");

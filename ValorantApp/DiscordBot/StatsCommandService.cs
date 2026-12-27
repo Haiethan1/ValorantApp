@@ -91,6 +91,47 @@ namespace ValorantApp.DiscordBot
             return StatsCommandResult.Ok(new StatsEmbedData("Five-stack competitive win rate", $"{names}\nGames: {games.Count} | Wins: {wins} | Win rate: {rate}%"));
         }
 
+        public StatsCommandResult GetParty(IReadOnlyList<(ulong Id, string Name)> players, ulong channelId)
+        {
+            if (players.Count is < 2 or > 3)
+                return StatsCommandResult.Error("Choose two or three players.");
+            if (players.Select(p => p.Id).Distinct().Count() != players.Count)
+                return StatsCommandResult.Error("The same Discord user cannot be given twice.");
+
+            List<BaseValorantUser> users = [];
+            foreach (var player in players)
+            {
+                ValorantUsers? row = ValorantUsersExtension.GetRowDiscordId(player.Id);
+                BaseValorantUser? user = row == null ? null : program.GetValorantUser(row.Val_puuid);
+                if (user == null)
+                    return StatsCommandResult.Error($"Could not find Valorant User for Discord User {player.Name}");
+                if (!user.IsInChannel(channelId))
+                    return StatsCommandResult.Error($"Valorant user {player.Name} must be connected to this channel to use this command.");
+                users.Add(user);
+            }
+
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            DateTime start = now.AddMonths(-2);
+            DateTime? earliest = MatchStatsExtension.GetEarliestCompetitivePartyDate();
+            string since = earliest.HasValue
+                ? $"Games counted since {(earliest.Value > start ? earliest.Value : start):yyyy-MM-dd} UTC."
+                : "No stored competitive matches have party data yet.";
+            var games = users.SelectMany(user => user.GetBaseValorantMatch(start, now, true))
+                .Where(match => !string.IsNullOrWhiteSpace(match.MatchStats.Party_Id) && match.MatchStats.Party_Size == players.Count)
+                .GroupBy(match => (match.MatchStats.Match_id, match.MatchStats.Party_Id))
+                .Where(group => group.Select(match => match.MatchStats.Val_puuid).Distinct().Count() == players.Count)
+                .ToList();
+            if (games.Count == 0)
+                return StatsCommandResult.Error($"No shared competitive games for this exact party in the last two months.\n{since}");
+
+            int wins = games.Count(group => group.Select(match => MatchStatsExtension.StreakResult(
+                match.MatchStats.Won, match.MatchStats.Team, match.Matches.Blue_Team_Rounds_Won,
+                match.Matches.Red_Team_Rounds_Won, match.Matches.Blue_Team_Win)).FirstOrDefault(result => result.HasValue) == true);
+            string names = string.Join(", ", users.Select(user => $"{user.UserInfo.Val_username}#{user.UserInfo.Val_tagname}"));
+            string rate = (100.0 * wins / games.Count).ToString("0.00", CultureInfo.InvariantCulture);
+            return StatsCommandResult.Ok(new StatsEmbedData("Party competitive win rate", $"{names}\nGames: {games.Count} | Wins: {wins} | Win rate: {rate}%\n{since}"));
+        }
+
         public StatsCommandResult GetDuos(ulong channelId)
         {
             var users = ValorantUsersExtension.GetAllRows()
