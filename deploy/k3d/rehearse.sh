@@ -44,12 +44,12 @@ if k3d cluster get "$CLUSTER_NAME" >/dev/null 2>&1; then
   k3d kubeconfig merge "$CLUSTER_NAME" --kubeconfig-switch-context >/dev/null
   READY=0
   READY_OUTPUT=""
-  for _ in $(seq 1 30); do
+  for _ in $(seq 1 60); do
     if READY_OUTPUT="$(kubectl --context "k3d-${CLUSTER_NAME}" get --raw /readyz --request-timeout=1s 2>&1)"; then
       READY=1
       break
     fi
-    sleep 1
+    sleep 2
   done
   if [[ "$READY" -ne 1 ]]; then
     printf 'Cluster readiness timed out:\n%s\n%s\n' "$READY_OUTPUT" "$K3D_OUTPUT" >&2

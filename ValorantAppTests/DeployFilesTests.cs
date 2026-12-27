@@ -59,7 +59,7 @@ namespace ValorantAppTests
         public void RehearseScript_FallbackStartsContainersInOrderBeforeBuild()
         {
             var result = RunRehearse("fallback");
-            Assert.AreNotEqual(0, result.ExitCode); // The build stub deliberately stops the script.
+            Assert.AreEqual(42, result.ExitCode); // The build stub deliberately stops the script.
             int stop = result.Calls.IndexOf("docker stop k3d-shamebot-dev-tools", StringComparison.Ordinal);
             int server = result.Calls.IndexOf("docker start k3d-shamebot-dev-server-0", StringComparison.Ordinal);
             int lb = result.Calls.IndexOf("docker start k3d-shamebot-dev-serverlb", StringComparison.Ordinal);
@@ -105,7 +105,7 @@ namespace ValorantAppTests
                 foreach (string name in new[] { "docker", "k3d", "kubectl", "sleep" })
                 {
                     string path = Path.Combine(directory, name);
-                    File.WriteAllText(path, stub);
+                    File.WriteAllText(path, stub.Replace("\r\n", "\n"));
                     if (!OperatingSystem.IsWindows())
                         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
                 }
