@@ -1023,7 +1023,7 @@ namespace ValorantAppTests
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "headshot", "help", "last10", "mmr", "stack", "stats", "today" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "headshot", "help", "last10", "mmr", "rrgraph", "stack", "stats", "today" },
                 slashNames);
 
             CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());

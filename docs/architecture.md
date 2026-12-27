@@ -81,6 +81,7 @@ Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`. Co
 | `/mmr` | Current rank/MMR for a tracked player |
 | `/today` | Your competitive stats since 11:00 UTC |
 | `/last10` | Your last 10 competitive games and totals |
+| `/rrgraph` | Net RR change over your last 20 competitive games |
 | `/headshot [days]` | Caller’s competitive headshot percentage overall and per agent (default 30 days) |
 | `/addme` | Link a Riot ID to the caller's Discord account and start tracking |
 | `/addchannel` | Subscribe the current channel to a player's updates |
