@@ -113,6 +113,7 @@ namespace ValorantApp.Valorant
             int failures = _reportChannelFailures;
             await CatchUpReportsAsync(CancellationToken.None);
             await SendDueReports(EpisodeActExtension.GetEpisodeActInfosForEndDate(NowUtc));
+            SendWeeklyStories();
             Logger.LogInformation($"Daily report job: {_reportRowsQueued} row(s) queued, {_reportRowsDuplicate} already queued, {_reportChannelFailures} channel(s) failed.");
             if (_reportChannelFailures == failures)
             {
@@ -125,6 +126,59 @@ namespace ValorantApp.Valorant
         private int _reportRowsQueued;
         private int _reportRowsDuplicate;
         private int _reportChannelFailures;
+
+        private void SendWeeklyStories()
+        {
+            try
+            {
+                DateTime now = NowUtc;
+                DateTime monday = now.Date.AddDays(-((int)now.DayOfWeek + 6) % 7).AddHours(11);
+                if (monday > now) monday = monday.AddDays(-7);
+                DateTime start = monday.AddDays(-7).AddSeconds(1);
+                int week = (int)(monday.Date - DateTime.UnixEpoch).TotalDays / 7;
+                var users = _users();
+                var players = users.Select(entry =>
+                {
+                    var user = entry.Value;
+                    var matches = user.GetBaseValorantMatch(start, monday, false)
+                        .Where(m => ModesExtension.ModeFromString(m.Matches.Mode.Safe()) is not (Modes.Deathmatch or Modes.TeamDeathmatch))
+                        .OrderBy(m => m.Matches.Game_Start_Patched_UTC == null).ThenBy(m => m.Matches.Game_Start_Patched_UTC)
+                        .Select(m => new WeeklyStories.Match(m.Matches.Match_Id, m.MatchStats.Team,
+                            MatchStatsExtension.StreakResult(m.MatchStats.Won, m.MatchStats.Team, m.Matches.Blue_Team_Rounds_Won, m.Matches.Red_Team_Rounds_Won, m.Matches.Blue_Team_Win),
+                            ModesExtension.ModeFromString(m.Matches.Mode.Safe()) == Modes.Competitive)).ToList();
+                    return (User: user, Player: new WeeklyStories.Player(entry.Key, $"{user.UserInfo.Val_username}#{user.UserInfo.Val_tagname}", user.UserInfo.Disc_id, matches));
+                }).ToList();
+                foreach (ulong channel in players.Where(p => p.Player.Matches.Count > 0).SelectMany(p => p.User.ChannelIds).Distinct())
+                {
+                    try
+                    {
+                        var stories = WeeklyStories.Create(players.Where(p => p.User.IsInChannel(channel)).Select(p => p.Player), week);
+                        if (stories.Count == 0) continue;
+                        EmbedBuilder embed = new EmbedBuilder().WithTitle("Weekly Stories").WithColor(Color.DarkBlue);
+                        foreach (var story in stories) embed.AddField(story.Kind, story.Text);
+                        var payload = OutboxEmbedPayload.FromEmbedBuilder(null, embed);
+                        for (int i = 0; i < stories.Count; i++)
+                        {
+                            payload.Fields[i].DiscordUserId = stories[i].DiscordId;
+                            payload.Fields[i].SecondDiscordUserId = stories[i].SecondDiscordId;
+                        }
+                        EnqueueReportPages([payload], channel, $"{monday:yyyy-MM-dd}:weekly");
+                    }
+                    catch (Exception ex)
+                    {
+                        _reportChannelFailures++;
+                        _sendFailures.Add(1, new KeyValuePair<string, object?>("kind", "daily"));
+                        Logger.LogError(ex, $"Weekly report error for channel {channel}: {ex.Message}");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _reportChannelFailures++;
+                _sendFailures.Add(1, new KeyValuePair<string, object?>("kind", "daily"));
+                Logger.LogError(ex, "Weekly report data could not be loaded.");
+            }
+        }
 
         private async Task SendDailyReport(DateTime? reportEnd = null)
         {

@@ -1309,6 +1309,29 @@
     "method": "SendReport"
   },
   {
+    "id": "d6560a97",
+    "level": "ERR",
+    "prefix": "Weekly report data could not be loaded.",
+    "template": "Weekly report data could not be loaded.",
+    "literals": [
+      "Weekly report data could not be loaded."
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "SendWeeklyStories"
+  },
+  {
+    "id": "23af9696",
+    "level": "ERR",
+    "prefix": "Weekly report error for channel ",
+    "template": "Weekly report error for channel {*}: {*}",
+    "literals": [
+      "Weekly report error for channel ",
+      ": "
+    ],
+    "file": "ValorantApp/Valorant/DailyReports.cs",
+    "method": "SendWeeklyStories"
+  },
+  {
     "id": "1b1650e0",
     "level": "ERR",
     "prefix": "Poll watchdog: no poll tick finished in ",
