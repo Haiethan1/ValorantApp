@@ -76,7 +76,6 @@ namespace ValorantApp.DiscordBot
             for (int i = 0; i < users.Count; i++)
             for (int j = i + 1; j < users.Count; j++)
             {
-                if (users[i].Row.Disc_id == users[j].Row.Disc_id) continue;
                 var together = keys[i].Intersect(keys[j]).ToHashSet();
                 if (together.Count < 5)
                 {
