@@ -195,7 +195,7 @@ namespace ValorantApp.Database.Extensions
                         first_bloods = @First_bloods,
                         first_deaths = @First_deaths,
                         clutches = @Clutches
-                    WHERE match_id = @Match_id";
+                    WHERE match_id = @Match_id AND val_puuid = @Val_puuid";
 
                 using (SqliteCommand command = new(UpdateRowQuery, connection))
                 {
@@ -719,7 +719,7 @@ namespace ValorantApp.Database.Extensions
                 if (string.IsNullOrEmpty(player.Team) || !string.Equals(round.Winning_Team, player.Team, StringComparison.OrdinalIgnoreCase)) continue;
 
                 long cutoff = long.MaxValue;
-                if (round.Plant_Events?.Plant_Time_In_Round is int plant) cutoff = (long)plant + 45000;
+                if (round.Bomb_Planted == true && round.Plant_Events?.Plant_Time_In_Round is int plant) cutoff = (long)plant + 45000;
                 else if (round.Bomb_Planted != true && string.Equals(round.End_Type, "Round timer expired", StringComparison.OrdinalIgnoreCase)) cutoff = 100000;
                 if (round.Bomb_Defused == true && round.Defuse_Events?.Defuse_Time_In_Round is int defuse) cutoff = Math.Min(cutoff, defuse);
                 var kills = allKills.Where(k => k.Kill_Time_In_Round.HasValue && k.Kill_Time_In_Round.Value <= cutoff)

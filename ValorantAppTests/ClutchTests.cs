@@ -63,6 +63,29 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public void PlantAndRoundTimerCutoffs()
+        {
+            var match = Match(Kill(60000, "ally", "Blue", Duel()));
+            var round = match.Rounds![0];
+            round.Bomb_Planted = false;
+            round.Plant_Events = new MatchRoundsPlantEventsJson { Plant_Time_In_Round = 0 };
+            Assert.AreEqual(1, Count(match));
+
+            round.Bomb_Planted = true;
+            round.Plant_Events.Plant_Time_In_Round = 10000;
+            round.Player_Stats![0].Kill_Events = [Kill(55000, "ally", "Blue", Duel())];
+            Assert.AreEqual(1, Count(match));
+            round.Player_Stats[0].Kill_Events = [Kill(55001, "ally", "Blue", Duel())];
+            Assert.AreEqual(0, Count(match));
+
+            round.Bomb_Planted = false;
+            round.Plant_Events.Plant_Time_In_Round = 0;
+            round.End_Type = "Round timer expired";
+            round.Player_Stats[0].Kill_Events = [Kill(100001, "ally", "Blue", Duel())];
+            Assert.AreEqual(0, Count(match));
+        }
+
+        [TestMethod]
         public void UpgradePreservesUnknownAndRoundTrips()
         {
             string cs = $"Data Source=clutch-{Guid.NewGuid()};Mode=Memory;Cache=Shared";
