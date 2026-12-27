@@ -200,7 +200,7 @@ namespace ValorantAppTests
                     StringAssert.Contains(field.Name, RankEmojis.Diamond2.Id());
                     Assert.IsFalse(field.Name.Contains(RankEmojis.Radiant.Id()));
                     StringAssert.Contains(field.Name, "+18 RR");
-                    StringAssert.Contains(field.Value, "Matches: 4 | Minutes: 124 | Aces: 3");
+                    StringAssert.Contains(field.Value, "Matches: 4 | Minutes: 124 | Aces: 2");
                     StringAssert.Contains(field.Value, $"K/D/A: 40/20/8 | Most Played: {Agents.Skye.Id()}");
                     StringAssert.Contains(field.Value, "Headshot: 30% | Bodyshot: 60%");
                     Assert.IsFalse(field.Name.Contains(MemeEmojisEnum.ToeShooter.Id()));
@@ -294,6 +294,47 @@ namespace ValorantAppTests
             {
                 foreach (var match in matches) DevToolsExtension.DeleteMatchEverywhere(match.MatchId);
                 CleanUser(); CleanUser(secondPuuid, 222UL); CleanUser(thirdPuuid, 333UL);
+            }
+        }
+
+        [TestMethod]
+        public async Task TeamDeathmatchIsExcludedFromShotsAndAcesInDailyAndActReports()
+        {
+            const string secondPuuid = "aaaaaaaa-0000-4000-8000-000000000505";
+            var time = new DateTime(2023, 11, 4, 20, 0, 0, DateTimeKind.Utc);
+            var matches = new[]
+            {
+                CreateTestMatch(time, "teamdm-mixed", mode: "Team Deathmatch", aces: 7, headshots: 80, bodyshots: 10),
+                CreateTestMatch(time.AddMinutes(1), "teamdm-normal", mode: "Unrated", aces: 2, headshots: 20, bodyshots: 70),
+                CreateTestMatch(time, "teamdm-only", mode: "Team Deathmatch", puuid: secondPuuid, aces: 7, headshots: 80, bodyshots: 10)
+            };
+            try
+            {
+                SeedUser(); SeedUser(secondPuuid, "Player02", discordId: 222UL);
+                foreach (var match in matches) { MatchesExtension.InsertRow(match.Match); MatchStatsExtension.InsertRow(match.Stats); }
+                var users = new ConcurrentDictionary<string, BaseValorantUser>();
+                foreach (string puuid in new[] { EthanPuuid, secondPuuid })
+                    users[puuid] = new BaseValorantUser(ValorantUsersExtension.GetRow(puuid), Mock.Of<IHenrikApi>(), NullLogger<BaseValorantProgram>.Instance);
+                var notifier = new RecordingNotifier();
+                var reports = CreateReports(new DateTimeOffset(2023, 11, 5, 11, 0, 0, TimeSpan.Zero), false, () => true, () => [], users, notifier);
+                await reports.SendDevReport(1);
+                await reports.SendDevReport(1, actReport: true);
+                Assert.AreEqual(2, notifier.Sent.Count);
+                foreach (var sent in notifier.Sent)
+                {
+                    var mixed = sent.Embed.Fields.Single(x => x.Name.StartsWith("Player01#"));
+                    StringAssert.Contains(mixed.Value, "Matches: 2 | Minutes: 62 | Aces: 2");
+                    StringAssert.Contains(mixed.Value, $"K/D/A: 20/10/4 | Most Played: {Agents.Skye.Id()}");
+                    StringAssert.Contains(mixed.Value, "Headshot: 20% | Bodyshot: 70%");
+                    var only = sent.Embed.Fields.Single(x => x.Name.StartsWith("Player02#"));
+                    StringAssert.Contains(only.Value, "Matches: 1 | Minutes: 31 | Aces: 0");
+                    StringAssert.Contains(only.Value, "Headshot: n/a | Bodyshot: n/a");
+                }
+            }
+            finally
+            {
+                foreach (var match in matches) DevToolsExtension.DeleteMatchEverywhere(match.MatchId);
+                CleanUser(); CleanUser(secondPuuid, 222UL);
             }
         }
 

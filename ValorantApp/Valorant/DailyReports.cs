@@ -204,9 +204,9 @@ namespace ValorantApp.Valorant
 
                 List<BaseValorantMatch> competitiveMatches = sortedSeasonMatchStats
                     .Where(x => ModesExtension.ModeFromString(x.Matches.Mode.Safe()) == Modes.Competitive).ToList();
-                List<BaseValorantMatch> nonDeathmatches = sortedSeasonMatchStats
-                    .Where(x => ModesExtension.ModeFromString(x.Matches.Mode.Safe()) != Modes.Deathmatch).ToList();
-                List<BaseValorantMatch> matchesWithShots = nonDeathmatches
+                List<BaseValorantMatch> matchesWithReportStats = sortedSeasonMatchStats
+                    .Where(x => ModesExtension.ModeFromString(x.Matches.Mode.Safe()) is not (Modes.Deathmatch or Modes.TeamDeathmatch)).ToList();
+                List<BaseValorantMatch> matchesWithShots = matchesWithReportStats
                     .Where(x => x.MatchStats.Headshots != 0 || x.MatchStats.Bodyshots != 0).ToList();
 
                 // Field properties
@@ -224,7 +224,7 @@ namespace ValorantApp.Valorant
                 int kills = sortedSeasonMatchStats.Sum(x => x.MatchStats.Kills);
                 int deaths = sortedSeasonMatchStats.Sum(x => x.MatchStats.Deaths);
                 int assists = sortedSeasonMatchStats.Sum(x => x.MatchStats.Assists);
-                int aces = nonDeathmatches.Sum(x => x.MatchStats.Aces);
+                int aces = matchesWithReportStats.Sum(x => x.MatchStats.Aces);
                 int numMatches = sortedSeasonMatchStats.Count();
                 int numMinutes = (int)Math.Floor(TimeSpan.FromSeconds(sortedSeasonMatchStats.Sum(x => x.Matches.Game_Length)).TotalMinutes);
                 string mostSelectedAgent = sortedSeasonMatchStats
