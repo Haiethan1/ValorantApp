@@ -148,6 +148,146 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public void Duos_UsesTeamGamesApartRatesAndChannelMembership()
+        {
+            string[] puuids = Enumerable.Range(0, 4).Select(i => $"duos-rates-{i}").ToArray();
+            ulong[] ids = Enumerable.Range(0, 4).Select(i => User + 500 + (ulong)i).ToArray();
+            string[] games = Enumerable.Range(0, 12).Select(i => $"duos-rates-game-{i}").ToArray();
+            DateTime now = new(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
+            try
+            {
+                for (int i = 0; i < puuids.Length; i++)
+                {
+                    ValorantUsersExtension.InsertRow(new ValorantUsers($"Duo{i}", "TAG", "na", puuids[i], ids[i]));
+                    ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(puuids[i], i == 3 ? Channel + 20 : Channel + 19));
+                }
+                for (int game = 0; game < games.Length; game++)
+                {
+                    DateTime date = now.AddDays(-1);
+                    bool blueWon = game < 3 || game == 5;
+                    MatchesExtension.InsertRow(new Matches(games[game], "Ascent", "Competitive", "Competitive", 1200, new DateTimeOffset(date).ToUnixTimeSeconds(), date, 24, blueWon ? (byte)13 : (byte)5, blueWon ? (byte)5 : (byte)13, 0, 0, blueWon, "season"));
+                    for (int i = 0; i < puuids.Length; i++)
+                    {
+                        bool participates = game < 5 ? i != 2 : game == 5 ? i < 2 : game < 10 ? i == 0 || i == 2 : i == 1;
+                        if (!participates) continue;
+                        string team = game == 5 && i == 1 ? "red" : i == 1 ? "blue" : "Blue";
+                        MatchStatsExtension.InsertRow(new MatchStats(games[game], puuids[i], "Ascent", "Competitive", 0, "Jett", 0, 0, 0, 0, 0, 10, 0, 5, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1200, date, false, 0, team, 0, null));
+                    }
+                }
+                var service = Create(new DateTimeOffset(now));
+                var result = service.GetDuos(Channel + 19);
+                Assert.IsTrue(result.Success);
+                string description = result.Data!.Value.Description;
+                StringAssert.Contains(description, "Duo0#TAG & Duo1#TAG");
+                StringAssert.Contains(description, "Together: 5 games | 60.00% wins");
+                StringAssert.Contains(description, "Apart: Duo0#TAG 20.00% | Duo1#TAG 0.00%");
+                StringAssert.Contains(description, "1 other pair has too few games together (under 5).");
+                Assert.IsFalse(description.Contains("Duo3#TAG"));
+                StringAssert.Contains(service.GetDuos(Channel + 20).ErrorMessage!, "two tracked players");
+                StringAssert.Contains(Create(new DateTimeOffset(now.AddYears(1))).GetDuos(Channel + 19).ErrorMessage!, "needs 5 games together");
+            }
+            finally
+            {
+                foreach (string game in games) DevToolsExtension.DeleteMatchEverywhere(game);
+                for (int i = 0; i < puuids.Length; i++)
+                {
+                    foreach (ulong channel in ValorantChannelMappingsExtension.GetRowDiscordId(puuids[i]).ToList())
+                        ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(puuids[i], channel));
+                    ValorantUsersExtension.DeleteRow(puuids[i], ids[i]);
+                }
+            }
+        }
+
+        [TestMethod]
+        public void Duos_OrdersNumericDifferencesDescending()
+        {
+            string[] puuids = Enumerable.Range(0, 4).Select(i => $"duos-difference-{i}").ToArray();
+            ulong[] ids = Enumerable.Range(0, 4).Select(i => User + 700 + (ulong)i).ToArray();
+            string[] games = Enumerable.Range(0, 15).Select(i => $"duos-difference-game-{i}").ToArray();
+            DateTime now = new(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
+            try
+            {
+                for (int i = 0; i < puuids.Length; i++)
+                {
+                    ValorantUsersExtension.InsertRow(new ValorantUsers($"Difference{i}", "TAG", "na", puuids[i], ids[i]));
+                    ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(puuids[i], Channel + 22));
+                }
+                for (int game = 0; game < games.Length; game++)
+                {
+                    DateTime date = now.AddDays(-1);
+                    bool blueWon = game < 5 || game == 6 || game == 7 || (game >= 8 && game < 11);
+                    MatchesExtension.InsertRow(new Matches(games[game], "Ascent", "Competitive", "Competitive", 1200, new DateTimeOffset(date).ToUnixTimeSeconds(), date, 24, blueWon ? (byte)13 : (byte)5, blueWon ? (byte)5 : (byte)13, 0, 0, blueWon, "season"));
+                    for (int i = 0; i < puuids.Length; i++)
+                    {
+                        bool participates = game < 6 ? i < 2 : game < 8 ? i == game - 6 : game < 13 ? i >= 2 : i == game - 11;
+                        if (!participates) continue;
+                        MatchStatsExtension.InsertRow(new MatchStats(games[game], puuids[i], "Ascent", "Competitive", 0, "Jett", 0, 0, 0, 0, 0, 10, 0, 5, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1200, date, false, 0, "blue", 0, null));
+                    }
+                }
+                var result = Create(new DateTimeOffset(now)).GetDuos(Channel + 22);
+                Assert.IsTrue(result.Success);
+                string description = result.Data!.Value.Description;
+                string higher = "Difference2#TAG & Difference3#TAG";
+                string lower = "Difference0#TAG & Difference1#TAG";
+                StringAssert.Contains(description, $"{higher}**\nTogether: 5 games | 60.00% wins\nApart: Difference2#TAG 0.00% | Difference3#TAG 0.00%");
+                StringAssert.Contains(description, $"{lower}**\nTogether: 6 games | 83.33% wins\nApart: Difference0#TAG 100.00% | Difference1#TAG 100.00%");
+                Assert.IsTrue(description.IndexOf(higher, StringComparison.Ordinal) < description.IndexOf(lower, StringComparison.Ordinal));
+            }
+            finally
+            {
+                foreach (string game in games) DevToolsExtension.DeleteMatchEverywhere(game);
+                for (int i = 0; i < puuids.Length; i++)
+                {
+                    foreach (ulong channel in ValorantChannelMappingsExtension.GetRowDiscordId(puuids[i]).ToList())
+                        ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(puuids[i], channel));
+                    ValorantUsersExtension.DeleteRow(puuids[i], ids[i]);
+                }
+            }
+        }
+
+        [TestMethod]
+        public void Duos_OrdersPairsAndLimitsResultsWithNoApartGames()
+        {
+            string[] puuids = Enumerable.Range(0, 6).Select(i => $"duos-order-{i}").ToArray();
+            ulong[] ids = Enumerable.Range(0, 6).Select(i => User + 600 + (ulong)i).ToArray();
+            string[] games = Enumerable.Range(0, 6).Select(i => $"duos-order-game-{i}").ToArray();
+            DateTime now = new(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
+            try
+            {
+                for (int i = 0; i < puuids.Length; i++)
+                {
+                    ValorantUsersExtension.InsertRow(new ValorantUsers($"Order{i}", "TAG", "na", puuids[i], ids[i]));
+                    ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(puuids[i], Channel + 21));
+                }
+                for (int game = 0; game < games.Length; game++)
+                {
+                    DateTime date = now.AddDays(-1);
+                    MatchesExtension.InsertRow(new Matches(games[game], "Ascent", "Competitive", "Competitive", 1200, new DateTimeOffset(date).ToUnixTimeSeconds(), date, 24, 13, 5, 0, 0, true, "season"));
+                    for (int i = 0; i < puuids.Length; i++)
+                    {
+                        if (game == 5 && i != 0) continue;
+                        MatchStatsExtension.InsertRow(new MatchStats(games[game], puuids[i], "Ascent", "Competitive", 0, "Jett", 0, 0, 0, 0, 0, 10, 0, 5, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1200, date, false, 0, "blue", 0, null));
+                    }
+                }
+                string description = Create(new DateTimeOffset(now)).GetDuos(Channel + 21).Data!.Value.Description;
+                Assert.AreEqual(10, description.Split("**\nTogether:").Length - 1);
+                Assert.IsTrue(description.IndexOf("Order0#TAG & Order1#TAG", StringComparison.Ordinal) < description.IndexOf("Order1#TAG & Order2#TAG", StringComparison.Ordinal));
+                StringAssert.Contains(description, "Order0#TAG 100.00% | Order1#TAG N/A");
+                Assert.IsFalse(description.Contains("Order3#TAG & Order5#TAG"));
+            }
+            finally
+            {
+                foreach (string game in games) DevToolsExtension.DeleteMatchEverywhere(game);
+                for (int i = 0; i < puuids.Length; i++)
+                {
+                    foreach (ulong channel in ValorantChannelMappingsExtension.GetRowDiscordId(puuids[i]).ToList())
+                        ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(puuids[i], channel));
+                    ValorantUsersExtension.DeleteRow(puuids[i], ids[i]);
+                }
+            }
+        }
+
+        [TestMethod]
         public void Stats_UsesStoredCompetitiveActMatchesAndLegacyWins()
         {
             try

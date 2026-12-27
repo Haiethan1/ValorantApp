@@ -391,6 +391,17 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public async Task Duos_DefersAndFollowsUp()
+        {
+            var h = CreateHarness();
+            await h.Module.Duos();
+            Assert.AreEqual(1, h.DeferCount);
+            Assert.AreEqual(1, h.FollowupCount);
+            Assert.AreEqual(0, h.RespondCount);
+            StringAssert.Contains(h.LastEmbed!.Description, "two tracked players");
+        }
+
+        [TestMethod]
         public async Task Stats_UsesActOptionAndFollowsUp()
         {
             const string matchId = "stats-handler-match";
@@ -1039,7 +1050,7 @@ namespace ValorantAppTests
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "headshot", "help", "last10", "mmr", "playedwith", "rrgraph", "stack", "stats", "today" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "duos", "headshot", "help", "last10", "mmr", "playedwith", "rrgraph", "stack", "stats", "today" },
                 slashNames);
 
             CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());

@@ -365,7 +365,7 @@ namespace ValorantApp
 
         private void TouchCommandCounters()
         {
-            foreach (string command in new[] { "mmr", "stats", "stack", "playedwith", "addme", "addchannel", "deletechannel", "deleteuser" })
+            foreach (string command in new[] { "mmr", "stats", "stack", "playedwith", "duos", "addme", "addchannel", "deletechannel", "deleteuser" })
             {
                 _commandCount.Add(0, new KeyValuePair<string, object?>("command", command), new KeyValuePair<string, object?>("outcome", "ok"));
                 _commandCount.Add(0, new KeyValuePair<string, object?>("command", command), new KeyValuePair<string, object?>("outcome", "error"));

@@ -54,6 +54,10 @@ namespace ValorantApp.DiscordBot
                     .AddOption("player5", ApplicationCommandOptionType.User, "Player 5", isRequired: true)
                     .WithContextTypes(InteractionContextType.Guild),
                 new SlashCommandBuilder()
+                    .WithName("duos")
+                    .WithDescription("Compare duo competitive win rates together and apart")
+                    .WithContextTypes(InteractionContextType.Guild),
+                new SlashCommandBuilder()
                     .WithName("addme")
                     .WithDescription("Add your Valorant account to the bot")
                     .AddOption("username", ApplicationCommandOptionType.String, "Your Valorant Riot ID", isRequired: true)

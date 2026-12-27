@@ -16,6 +16,7 @@ A Discord bot that tracks Valorant matches for friends, stores their stats, and 
 - Announce rank promotions and demotions, post daily reports at 11:00 UTC including aces, and provide end-of-act summaries.
 - View your recent competitive games with `/last10`.
 - Plot your recent competitive net RR change with `/rrgraph`.
+- Compare tracked player pairs together and apart with `/duos`.
 - View your competitive act averages and map records with `/stats [act]`.
 - See today's competitive stats with `/today`.
 - Look up rank with `/mmr`, competitive headshot percentage with `/headshot [days]`, and list commands with `/help`.
