@@ -21,6 +21,7 @@ A Discord bot that tracks Valorant matches for friends, stores their stats, and 
 - See today's competitive stats with `/today`.
 - Look up rank with `/mmr`, competitive headshot percentage with `/headshot [days]`, and list commands with `/help`.
 - View a five-stack’s competitive win rate over the last two months with `/stack`.
+- See games and wins and losses with another linked player over the last two months with `/playedwith` (all modes except Deathmatch).
 
 ## Quick start (development)
 
