@@ -54,7 +54,7 @@ namespace ValorantAppTests
                 {
                     DateTime date = game == 5 ? now.AddMonths(-2).AddDays(-1) : now.AddDays(-1);
                     string mode = game == 6 ? "Swiftplay" : "Competitive";
-                    MatchesExtension.InsertRow(new Matches(ids[game], "Ascent", mode, mode, 1200, new DateTimeOffset(date).ToUnixTimeSeconds(), date, 24, 0, 0, 0, 0, null, "season"));
+                    MatchesExtension.InsertRow(new Matches(ids[game], "Ascent", mode, mode, 1200, new DateTimeOffset(date).ToUnixTimeSeconds(), date, 24, 0, 0, 0, 0, false, "season"));
                     for (int i = 0; i < (game == 4 ? 1 : 2); i++)
                     {
                         string team = game == 7 ? "" : game == 3 && i == 1 ? "red" : i == 0 ? "Blue" : "blue";
