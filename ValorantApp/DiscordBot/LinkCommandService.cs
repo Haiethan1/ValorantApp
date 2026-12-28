@@ -36,15 +36,21 @@ namespace ValorantApp.DiscordBot
         }
 
         /// <summary>/addme: link a Riot account to the calling Discord user and subscribe the current channel.</summary>
-        public async Task<CommandResult> AddUser(ulong discordUserId, string? username, string? tagname, ulong channelId)
+        public async Task<CommandResult> AddUser(ulong discordUserId, string? username, string? tagname, ulong channelId, int? days = null)
         {
             if (username.IsNullOrEmpty() || tagname.IsNullOrEmpty())
             {
                 return CommandResult.Error("Riot username or tagname cannot be empty");
             }
 
-            // Keep it to a discord user can only have one account linked for now.
-            if (ValorantUsersExtension.GetRowDiscordId(discordUserId) != null)
+            if (days is < 1 or > 30)
+            {
+                return CommandResult.Error("Days must be between 1 and 30.");
+            }
+
+            await _program.ReloadFromDB();
+            var accounts = ValorantUsersExtension.GetAllRows().Where(row => row.Disc_id == discordUserId).ToList();
+            if (days == null && accounts.Any(row => row.Expires_at == null))
             {
                 return CommandResult.Error("Shamebot only accepts one valorant account per discord user!");
             }
@@ -81,15 +87,30 @@ namespace ValorantApp.DiscordBot
                     : "Something went wrong while adding the user. Please try again.");
             }
 
-            // Keep it to a valorant user can only be added once in shamebot.
-            if (ValorantUsersExtension.GetRow(valorantUser.Puuid) != null)
+            ValorantUsers? existing = ValorantUsersExtension.GetRow(valorantUser.Puuid);
+            if (existing != null && existing.Disc_id != discordUserId)
             {
                 return CommandResult.Error("Shamebot only accepts one instance of a valorant account! Please ensure no one else is using your account.");
             }
+            if (existing != null && existing.Expires_at == null && days != null)
+            {
+                return CommandResult.Error("A permanent account cannot get an expiry.");
+            }
+            if (days != null && accounts.Any(row => row.Val_puuid != valorantUser.Puuid && row.Expires_at != null && row.Is_active))
+            {
+                return CommandResult.Error("You already have an active temporary account.");
+            }
 
-            // The valorant user can be added to shamebot now.
-            // Persist the user info and add the channel id of the current channel.
-            valorantUser.PersistUser();
+            DateTime? expiresAt = days.HasValue ? _program.NowUtc.AddDays(days.Value) : null;
+            if (existing == null)
+            {
+                valorantUser.UserInfo.Expires_at = expiresAt;
+                valorantUser.PersistUser();
+            }
+            else
+            {
+                ValorantUsersExtension.SetDuration(existing.Val_puuid, expiresAt, !existing.Is_active && existing.Expires_at != null);
+            }
             valorantUser.AddChannelId(channelId);
 
             // Reload the program. This will restart the queue of users.
@@ -103,23 +124,34 @@ namespace ValorantApp.DiscordBot
                 return CommandResult.Error("Valorant user was unable to be created after being added to the database. Error.");
             }
 
-            return CommandResult.Ok($"Valorant User {valorantUser.UserInfo.Val_username}#{valorantUser.UserInfo.Val_tagname} created!");
+            string name = $"Valorant User {valorantUser.UserInfo.Val_username}#{valorantUser.UserInfo.Val_tagname}";
+            if (existing != null)
+                return CommandResult.Ok(expiresAt.HasValue
+                    ? $"{name} updated! Expires <t:{new DateTimeOffset(expiresAt.Value).ToUnixTimeSeconds()}:f>."
+                    : $"{name} updated! It is now permanent.");
+            return CommandResult.Ok(expiresAt.HasValue
+                ? $"{name} created! Expires <t:{new DateTimeOffset(expiresAt.Value).ToUnixTimeSeconds()}:f>."
+                : $"{name} created!");
         }
 
         /// <summary>/addchannel: also post this user's updates to the current channel.</summary>
         public CommandResult AddChannel(ulong discordUserId, string discordUsername, ulong channelId)
         {
-            if (!TryGetUser(discordUserId, out BaseValorantUser? valorantUser) || valorantUser == null)
-            {
+            var accounts = ValorantUsersExtension.GetAllRows()
+                .Where(row => row.Disc_id == discordUserId && (row.Expires_at == null || row.Is_active))
+                .ToList();
+            if (accounts.Count == 0)
                 return CommandResult.Error($"Could not find Valorant User for Discord User {discordUsername}");
-            }
 
-            if (!valorantUser.AddChannelId(channelId))
+            bool changed = false;
+            foreach (var account in accounts)
             {
-                return CommandResult.Error($"Channel is already present or could not be added for Discord User {discordUsername}");
+                var user = _program.GetValorantUser(account.Val_puuid);
+                if (user != null && user.AddChannelId(channelId)) changed = true;
             }
-
-            return CommandResult.Ok($"Channel is added for Discord User {discordUsername}");
+            return changed
+                ? CommandResult.Ok($"Channel is added for Discord User {discordUsername}")
+                : CommandResult.Error($"Channel is already present or could not be added for Discord User {discordUsername}");
         }
 
         /// <summary>
@@ -128,39 +160,32 @@ namespace ValorantApp.DiscordBot
         /// </summary>
         public async Task<CommandResult> RemoveChannel(ulong discordUserId, string discordUsername, ulong channelId)
         {
-            if (!TryGetUser(discordUserId, out BaseValorantUser? valorantUser) || valorantUser == null)
-            {
+            var accounts = ValorantUsersExtension.GetAllRows().Where(row => row.Disc_id == discordUserId).ToList();
+            if (accounts.Count == 0)
                 return CommandResult.Error($"Could not find Valorant User for Discord User {discordUsername}");
-            }
 
-            // Remove the channel from the user
-            if (!valorantUser.RemoveChannelId(channelId))
+            bool changed = false;
+            foreach (var account in accounts)
             {
+                bool expired = account.Expires_at != null && !account.Is_active;
+                BaseValorantUser? user = expired ? null : _program.GetValorantUser(account.Val_puuid);
+                bool removed = expired
+                    ? ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(account.Val_puuid, channelId))
+                    : user != null && user.RemoveChannelId(channelId);
+                if (!removed) continue;
+                changed = true;
+                if (!ValorantChannelMappingsExtension.GetRowDiscordId(account.Val_puuid).Any())
+                {
+                    if (expired) ValorantUsersExtension.DeleteRow(account.Val_puuid, discordUserId);
+                    else await _program.DeleteUser(account.Val_puuid);
+                }
+            }
+            if (!changed)
                 return CommandResult.Error($"Channel is not present or could not be removed for Discord User {discordUsername}");
-            }
-
-            // Remove user if this is their only channel.
-            if (valorantUser.ChannelIds.IsNullOrEmpty())
-            {
-                await _program.DeleteUser(valorantUser.Puuid);
-                return CommandResult.Ok($"Discord User {discordUsername} is no longer associated to Shamebot.");
-            }
-
-            return CommandResult.Ok($"Channel is deleted for Discord User {discordUsername}");
-        }
-
-        private bool TryGetUser(ulong discordUserId, out BaseValorantUser? valorantUser)
-        {
-            valorantUser = null;
-
-            ValorantUsers? valorantUserDB = ValorantUsersExtension.GetRowDiscordId(discordUserId);
-            if (valorantUserDB == null)
-            {
-                return false;
-            }
-
-            valorantUser = _program.GetValorantUser(valorantUserDB.Val_puuid);
-            return valorantUser != null;
+            bool hasLive = ValorantUsersExtension.GetAllRows().Any(row => row.Disc_id == discordUserId && (row.Expires_at == null || row.Is_active));
+            return CommandResult.Ok(hasLive
+                ? $"Channel is deleted for Discord User {discordUsername}"
+                : $"Discord User {discordUsername} is no longer associated to Shamebot.");
         }
     }
 }

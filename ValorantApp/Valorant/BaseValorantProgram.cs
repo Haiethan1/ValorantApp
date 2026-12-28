@@ -293,9 +293,10 @@ namespace ValorantApp.Valorant
             {
                 try
                 {
+                    ValorantUsersExtension.ExpireDue(NowUtc);
                     List<ValorantUsers> allValorantUsers = ValorantUsersExtension.GetAllRows();
                     ConcurrentDictionary<string, BaseValorantUser> next = new();
-                    foreach (ValorantUsers user in allValorantUsers)
+                    foreach (ValorantUsers user in allValorantUsers.Where(user => user.Expires_at == null || user.Is_active))
                     {
                         next.TryAdd(user.Val_puuid, new BaseValorantUser(user, _henrikApi, Logger));
                     }
@@ -384,6 +385,9 @@ namespace ValorantApp.Valorant
 
         private async Task SendNewMatches(CancellationToken cancellationToken)
         {
+            if (_users.Values.Any(user => user.UserInfo.Expires_at <= NowUtc))
+                ReloadUsers();
+
             List<ValorantUsers> gaps = GetGapUsers();
             if (gaps.Count > 0)
             {

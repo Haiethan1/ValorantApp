@@ -21,6 +21,7 @@ namespace ValorantApp.Database.Extensions
                     last_polled_at TEXT,
                     is_active INTEGER NOT NULL DEFAULT 1,
                     is_main INTEGER NOT NULL DEFAULT 1,
+                    expires_at TEXT,
                     PRIMARY KEY (val_puuid)
                 );";
 
@@ -50,6 +51,7 @@ namespace ValorantApp.Database.Extensions
                 ("last_polled_at", "TEXT"),
                 ("is_active", "INTEGER NOT NULL DEFAULT 1"),
                 ("is_main", "INTEGER NOT NULL DEFAULT 1"),
+                ("expires_at", "TEXT"),
             ];
 
             foreach ((string name, string definition) in columns)
@@ -69,8 +71,8 @@ namespace ValorantApp.Database.Extensions
             using SqliteConnection connection = new SqliteConnection(connectionString);
             connection.Open();
             string InsertRowQuery =
-                @"INSERT OR IGNORE INTO ValorantUsers (val_username, val_tagname, val_affinity, val_puuid, disc_id, next_poll_at, last_polled_at, is_active, is_main)
-                VALUES (@val_username, @val_tagname, @val_affinity, @val_puuid, @disc_id, @next_poll_at, @last_polled_at, @is_active, @is_main)";
+                @"INSERT OR IGNORE INTO ValorantUsers (val_username, val_tagname, val_affinity, val_puuid, disc_id, next_poll_at, last_polled_at, is_active, is_main, expires_at)
+                VALUES (@val_username, @val_tagname, @val_affinity, @val_puuid, @disc_id, @next_poll_at, @last_polled_at, @is_active, @is_main, @expires_at)";
 
             using SqliteCommand insertCommand = new SqliteCommand(InsertRowQuery, connection);
             insertCommand.Parameters.AddWithValue("@val_username", user.Val_username);
@@ -82,6 +84,7 @@ namespace ValorantApp.Database.Extensions
             insertCommand.Parameters.AddWithValue("@last_polled_at", FormatUtcOrNull(user.Last_polled_at));
             insertCommand.Parameters.AddWithValue("@is_active", user.Is_active ? 1 : 0);
             insertCommand.Parameters.AddWithValue("@is_main", user.Is_main ? 1 : 0);
+            insertCommand.Parameters.AddWithValue("@expires_at", FormatUtcOrNull(user.Expires_at));
             int result = insertCommand.ExecuteNonQuery();
             connection.Close();
 
@@ -115,6 +118,28 @@ namespace ValorantApp.Database.Extensions
             return result > 0;
         }
 
+        public static void ExpireDue(DateTime nowUtc)
+        {
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+            using SqliteCommand command = new("UPDATE ValorantUsers SET is_active = 0 WHERE expires_at IS NOT NULL AND expires_at <= @now", connection);
+            command.Parameters.AddWithValue("@now", FormatUtcOrNull(nowUtc));
+            command.ExecuteNonQuery();
+        }
+
+        public static void SetDuration(string puuid, DateTime? expiresAt, bool resetCursor)
+        {
+            using SqliteConnection connection = new(connectionString);
+            connection.Open();
+            using SqliteCommand command = new(@"UPDATE ValorantUsers SET expires_at = @expires_at, is_active = 1,
+                next_poll_at = CASE WHEN @reset = 1 THEN NULL ELSE next_poll_at END,
+                last_polled_at = CASE WHEN @reset = 1 THEN NULL ELSE last_polled_at END WHERE val_puuid = @puuid", connection);
+            command.Parameters.AddWithValue("@expires_at", FormatUtcOrNull(expiresAt));
+            command.Parameters.AddWithValue("@reset", resetCursor ? 1 : 0);
+            command.Parameters.AddWithValue("@puuid", puuid);
+            command.ExecuteNonQuery();
+        }
+
         public static ValorantUsers? GetRow(string puuid)
         {
             using SqliteConnection connection = new(connectionString);
@@ -138,7 +163,7 @@ namespace ValorantApp.Database.Extensions
         {
             using SqliteConnection connection = new(connectionString);
             connection.Open();
-            string sql = "SELECT * FROM ValorantUsers WHERE disc_id = @disc_id LIMIT 1";
+            string sql = "SELECT * FROM ValorantUsers WHERE disc_id = @disc_id AND (expires_at IS NULL OR is_active = 1) ORDER BY (expires_at IS NOT NULL), rowid LIMIT 1";
 
             using SqliteCommand command = new(sql, connection);
             command.Parameters.AddWithValue("@disc_id", id);

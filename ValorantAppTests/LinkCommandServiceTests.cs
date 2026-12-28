@@ -112,6 +112,165 @@ namespace ValorantAppTests
 
         #endregion
 
+        [TestMethod]
+        public async Task AddUser_TemporaryExpiryAndLimits()
+        {
+            const string first = "temporary-account-74";
+            const string second = "temporary-account-74-other";
+            const ulong discordId = 740001, channel = 740002;
+            var (service, _) = CreateService(new StubHttpMessageHandler(CreateAccountJson(first, "Temp", "NA1")));
+            try
+            {
+                Assert.IsFalse((await service.AddUser(discordId, "Temp", "NA1", channel, 0)).Success);
+                Assert.IsFalse((await service.AddUser(discordId, "Temp", "NA1", channel, 31)).Success);
+                var added = await service.AddUser(discordId, "Temp", "NA1", channel, 3);
+                Assert.IsTrue(added.Success);
+                var row = ValorantUsersExtension.GetRow(first)!;
+                Assert.IsNotNull(row.Expires_at);
+                StringAssert.Contains(added.Message, $"<t:{new DateTimeOffset(row.Expires_at.Value).ToUnixTimeSeconds()}:f>");
+                var (otherService, _) = CreateService(new StubHttpMessageHandler(CreateAccountJson(second, "Other", "NA1")));
+                Assert.IsFalse((await otherService.AddUser(discordId, "Other", "NA1", channel, 2)).Success);
+                Assert.IsTrue((await service.AddUser(discordId, "Temp", "NA1", channel)).Success);
+                Assert.IsNull(ValorantUsersExtension.GetRow(first)!.Expires_at);
+                Assert.IsFalse((await service.AddUser(discordId, "Temp", "NA1", channel, 2)).Success);
+            }
+            finally
+            {
+                CleanupUser(first, discordId);
+                CleanupUser(second, discordId);
+            }
+        }
+
+        [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public async Task AddUser_PermanentAndTemporaryAllowedInEitherOrder(bool permanentFirst)
+        {
+            const string permanent = "limit-permanent-74", temporary = "limit-temporary-74", third = "limit-third-74";
+            const ulong owner = 740050, channel = 740051;
+            var (permanentService, _) = CreateService(new StubHttpMessageHandler(CreateAccountJson(permanent, "Perm", "NA1")));
+            var (temporaryService, _) = CreateService(new StubHttpMessageHandler(CreateAccountJson(temporary, "Temp", "NA1")));
+            var (thirdService, _) = CreateService(new StubHttpMessageHandler(CreateAccountJson(third, "Third", "NA1")));
+            try
+            {
+                if (permanentFirst)
+                {
+                    Assert.IsTrue((await permanentService.AddUser(owner, "Perm", "NA1", channel)).Success);
+                    Assert.IsTrue((await temporaryService.AddUser(owner, "Temp", "NA1", channel, 2)).Success);
+                }
+                else
+                {
+                    Assert.IsTrue((await temporaryService.AddUser(owner, "Temp", "NA1", channel, 2)).Success);
+                    Assert.IsTrue((await permanentService.AddUser(owner, "Perm", "NA1", channel)).Success);
+                }
+                Assert.IsFalse((await thirdService.AddUser(owner, "Third", "NA1", channel)).Success);
+                Assert.IsFalse((await temporaryService.AddUser(owner, "Temp", "NA1", channel)).Success);
+                var permanentRow = ValorantUsersExtension.GetRow(permanent)!;
+                Assert.IsFalse((await permanentService.AddUser(owner, "Perm", "NA1", channel, 2)).Success);
+                Assert.IsNull(ValorantUsersExtension.GetRow(permanent)!.Expires_at);
+                Assert.AreEqual(permanentRow.Is_active, ValorantUsersExtension.GetRow(permanent)!.Is_active);
+                ValorantUsersExtension.SetDuration(temporary, DateTime.UtcNow.AddDays(-1), false);
+                Assert.IsTrue((await thirdService.AddUser(owner, "Third", "NA1", channel, 2)).Success);
+            }
+            finally
+            {
+                CleanupUser(permanent, owner);
+                CleanupUser(temporary, owner);
+                CleanupUser(third, owner);
+            }
+        }
+
+        [TestMethod]
+        public async Task AddUser_ExpiredAccountRequiresOwnerAndResetsCursor()
+        {
+            const string puuid = "expired-owner-74";
+            const ulong owner = 740020, other = 740021, channel = 740022;
+            var old = DateTime.UtcNow.AddDays(-20);
+            ValorantUsersExtension.InsertRow(new ValorantUsers("Temp", "NA1", "na", puuid, owner,
+                next_poll_at: old, last_polled_at: old, is_active: false, expires_at: old));
+            var (service, _) = CreateService(new StubHttpMessageHandler(CreateAccountJson(puuid, "Temp", "NA1")));
+            try
+            {
+                Assert.IsFalse((await service.AddUser(other, "Temp", "NA1", channel, 2)).Success);
+                Assert.IsTrue((await service.AddUser(owner, "Temp", "NA1", channel, 2)).Success);
+                var row = ValorantUsersExtension.GetRow(puuid)!;
+                Assert.IsTrue(row.Is_active);
+                Assert.IsNull(row.Next_poll_at);
+                Assert.IsNull(row.Last_polled_at);
+                var last = DateTime.UtcNow;
+                ValorantUsersExtension.UpdatePollCursor(new[] { puuid }, last, last.AddMinutes(1));
+                var next = ValorantUsersExtension.GetRow(puuid)!.Next_poll_at;
+                Assert.IsTrue((await service.AddUser(owner, "Temp", "NA1", channel, 4)).Success);
+                row = ValorantUsersExtension.GetRow(puuid)!;
+                Assert.AreEqual(last, row.Last_polled_at);
+                Assert.AreEqual(next, row.Next_poll_at);
+            }
+            finally { CleanupUser(puuid, owner); }
+        }
+
+        [TestMethod]
+        public async Task LookupAndChannels_PreferPermanentAndCoverBothAccounts()
+        {
+            const string temp = "temporary-lookup-74", permanent = "permanent-lookup-74";
+            const ulong discordId = 740003, channel = 740004, addedChannel = 740005;
+            ValorantUsersExtension.InsertRow(new ValorantUsers("Temp", "NA1", "na", temp, discordId, expires_at: DateTime.UtcNow.AddDays(1)));
+            SeedUser(permanent, "Permanent", "NA1", discordId, channel);
+            ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(temp, channel));
+            var (service, _) = CreateService();
+            try
+            {
+                Assert.AreEqual(permanent, ValorantUsersExtension.GetRowDiscordId(discordId)!.Val_puuid);
+                Assert.IsTrue(service.AddChannel(discordId, "User", addedChannel).Success);
+                Assert.IsTrue(ValorantChannelMappingsExtension.GetRowDiscordId(temp).Contains(addedChannel));
+                Assert.IsTrue(ValorantChannelMappingsExtension.GetRowDiscordId(permanent).Contains(addedChannel));
+                Assert.IsTrue((await service.RemoveChannel(discordId, "User", addedChannel)).Success);
+                Assert.IsFalse(ValorantChannelMappingsExtension.GetRowDiscordId(temp).Contains(addedChannel));
+                Assert.IsFalse(ValorantChannelMappingsExtension.GetRowDiscordId(permanent).Contains(addedChannel));
+            }
+            finally
+            {
+                CleanupUser(temp, discordId);
+                CleanupUser(permanent, discordId);
+            }
+        }
+
+        [TestMethod]
+        public void Lookup_OnlyTemporaryThenExpired()
+        {
+            const string puuid = "lookup-only-temp-74";
+            const ulong owner = 740060;
+            ValorantUsersExtension.InsertRow(new ValorantUsers("Temp", "NA1", "na", puuid, owner, expires_at: DateTime.UtcNow.AddDays(1)));
+            try
+            {
+                Assert.AreEqual(puuid, ValorantUsersExtension.GetRowDiscordId(owner)!.Val_puuid);
+                ValorantUsersExtension.SetDuration(puuid, DateTime.UtcNow.AddDays(-1), false);
+                var (_, program) = CreateService();
+                Assert.IsFalse(program.ContainsValorantUser(puuid));
+                Assert.IsNull(ValorantUsersExtension.GetRowDiscordId(owner));
+            }
+            finally { CleanupUser(puuid, owner); }
+        }
+
+        [TestMethod]
+        public async Task RemoveChannel_RemovesExpiredAccountMapping()
+        {
+            const string puuid = "expired-channel-74";
+            const ulong owner = 740030, channel = 740031, keep = 740032;
+            ValorantUsersExtension.InsertRow(new ValorantUsers("Temp", "NA1", "na", puuid, owner,
+                is_active: false, expires_at: DateTime.UtcNow.AddDays(-1)));
+            ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(puuid, channel));
+            ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(puuid, keep));
+            var (service, _) = CreateService();
+            try
+            {
+                Assert.IsTrue((await service.RemoveChannel(owner, "User", channel)).Success);
+                Assert.IsFalse(ValorantChannelMappingsExtension.GetRowDiscordId(puuid).Contains(channel));
+                Assert.IsTrue((await service.RemoveChannel(owner, "User", keep)).Success);
+                Assert.IsNull(ValorantUsersExtension.GetRow(puuid));
+            }
+            finally { CleanupUser(puuid, owner); }
+        }
+
         #region AddChannel Tests
 
         [TestMethod]

@@ -36,6 +36,30 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public void Stats_PrefersPermanentEvenWhenTemporaryWasInsertedFirst()
+        {
+            const string temp = "stats-temp-74", permanent = "stats-permanent-74";
+            const ulong discord = 740040, tempChannel = 740041, permanentChannel = 740042;
+            ValorantUsersExtension.InsertRow(new ValorantUsers("Temp", "NA1", "na", temp, discord, expires_at: DateTime.UtcNow.AddDays(1)));
+            ValorantUsersExtension.InsertRow(new ValorantUsers("Permanent", "NA1", "na", permanent, discord));
+            ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(temp, tempChannel));
+            ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(permanent, permanentChannel));
+            try
+            {
+                var service = Create(DateTimeOffset.UtcNow);
+                StringAssert.Contains(service.GetStats(discord, "User", tempChannel).ErrorMessage!, "connected to this channel");
+                Assert.IsFalse(service.GetStats(discord, "User", permanentChannel).ErrorMessage!.Contains("connected to this channel"));
+            }
+            finally
+            {
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(temp, tempChannel));
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(permanent, permanentChannel));
+                ValorantUsersExtension.DeleteRow(temp, discord);
+                ValorantUsersExtension.DeleteRow(permanent, discord);
+            }
+        }
+
+        [TestMethod]
         public void PlayedWith_CountsSharedTeamGamesAndReportsErrors()
         {
             var caller = (Id: User + 200, Name: "Caller");

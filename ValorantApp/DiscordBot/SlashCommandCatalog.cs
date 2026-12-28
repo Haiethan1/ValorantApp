@@ -69,6 +69,8 @@ namespace ValorantApp.DiscordBot
                     .WithDescription("Add your Valorant account to the bot")
                     .AddOption("username", ApplicationCommandOptionType.String, "Your Valorant Riot ID", isRequired: true)
                     .AddOption("tagname", ApplicationCommandOptionType.String, "Your Valorant Riot tag", isRequired: true)
+                    .AddOption(new SlashCommandOptionBuilder().WithName("days").WithType(ApplicationCommandOptionType.Integer)
+                        .WithDescription("Track temporarily for 1 to 30 days").WithRequired(false).WithMinValue(1).WithMaxValue(30))
                     .WithContextTypes(InteractionContextType.Guild),
                 new SlashCommandBuilder()
                     .WithName("addchannel")
