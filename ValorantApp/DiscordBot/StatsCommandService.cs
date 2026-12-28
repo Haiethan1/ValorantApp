@@ -135,6 +135,7 @@ namespace ValorantApp.DiscordBot
         public StatsCommandResult GetDuos(ulong channelId)
         {
             var users = ValorantUsersExtension.GetAllRows()
+                .Where(row => row.Expires_at == null || row.Is_active)
                 .Select(row => (Row: row, User: program.GetValorantUser(row.Val_puuid)))
                 .Where(entry => entry.User != null && entry.User.IsInChannel(channelId))
                 .OrderBy(entry => $"{entry.Row.Val_username}#{entry.Row.Val_tagname}", StringComparer.Ordinal)

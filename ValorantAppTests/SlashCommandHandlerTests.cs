@@ -609,6 +609,35 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public async Task AddUser_PassesNamedDaysOption()
+        {
+            var handler = new StubHttpMessageHandler(accountJson: CreateAccountJson(CallerPuuid, "MyName", "1234"));
+            var days = new Mock<IApplicationCommandInteractionDataOption>();
+            days.SetupGet(o => o.Name).Returns("days");
+            days.SetupGet(o => o.Value).Returns(7L);
+            try
+            {
+                var h = CreateHarness(callerId: CallerDiscordId, channelId: TestChannelId,
+                    options: [MockOption("MyName"), MockOption("1234"), days.Object], handler: handler);
+                await h.Module.AddUser();
+                var row = ValorantUsersExtension.GetRow(CallerPuuid)!;
+                Assert.IsNotNull(row.Expires_at);
+                StringAssert.Contains(h.LastEmbed!.Description, $"<t:{new DateTimeOffset(row.Expires_at.Value).ToUnixTimeSeconds()}:f>");
+            }
+            finally { CleanupUser(CallerPuuid, CallerDiscordId); }
+        }
+
+        [TestMethod]
+        public void AddUser_CatalogHasBoundedOptionalDays()
+        {
+            var option = SlashCommandCatalog.Build(false).Single(c => c.Name == "addme").Options.Single(o => o.Name == "days");
+            Assert.AreEqual(ApplicationCommandOptionType.Integer, option.Type);
+            Assert.AreEqual(false, option.IsRequired);
+            Assert.AreEqual(1d, option.MinValue);
+            Assert.AreEqual(30d, option.MaxValue);
+        }
+
+        [TestMethod]
         public async Task AddUser_MissingOption_ThrowsNullReferenceLikeSocketOptionCast()
         {
             var h = CreateHarness(options: [MockOption("OnlyUsername")]);

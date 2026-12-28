@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Net.Http;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
+using Moq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
@@ -33,6 +35,48 @@ namespace ValorantAppTests
             var stats = new MatchStats(id, puuid, map, mode, 0, "Jett", 0, 0, triples, quads, aces, 10, 0, 5, 0, 2, 0, headshots, score, 0, 0, 0, 0, 0, 0, 0, 1200, date, false, 0, team, 0, won);
             MatchesExtension.InsertRow(match);
             MatchStatsExtension.InsertRow(stats);
+        }
+
+        [TestMethod]
+        public void GetDuos_ExpiredAccountDoesNotLogError()
+        {
+            const string expired = "duos-expired-74";
+            const ulong owner = 740095;
+            ValorantUsersExtension.InsertRow(new ValorantUsers("Expired", "NA1", "na", expired, owner, is_active: false, expires_at: DateTime.UtcNow.AddDays(-1)));
+            try
+            {
+                var logger = new Mock<ILogger<BaseValorantProgram>>();
+                var api = new ValorantApp.HenrikApi(new HttpClient(), logger.Object);
+                using var program = new BaseValorantProgram(new RecordingNotifier(), api, logger.Object);
+                var service = new StatsCommandService(program, new FixedTimeProvider(DateTimeOffset.UtcNow));
+                service.GetDuos(Channel);
+                logger.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()), Times.Never);
+            }
+            finally { ValorantUsersExtension.DeleteRow(expired, owner); }
+        }
+
+        [TestMethod]
+        public void Stats_PrefersPermanentEvenWhenTemporaryWasInsertedFirst()
+        {
+            const string temp = "stats-temp-74", permanent = "stats-permanent-74";
+            const ulong discord = 740040, tempChannel = 740041, permanentChannel = 740042;
+            ValorantUsersExtension.InsertRow(new ValorantUsers("Temp", "NA1", "na", temp, discord, expires_at: DateTime.UtcNow.AddDays(1)));
+            ValorantUsersExtension.InsertRow(new ValorantUsers("Permanent", "NA1", "na", permanent, discord));
+            ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(temp, tempChannel));
+            ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(permanent, permanentChannel));
+            try
+            {
+                var service = Create(DateTimeOffset.UtcNow);
+                StringAssert.Contains(service.GetStats(discord, "User", tempChannel).ErrorMessage!, "connected to this channel");
+                Assert.IsFalse(service.GetStats(discord, "User", permanentChannel).ErrorMessage!.Contains("connected to this channel"));
+            }
+            finally
+            {
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(temp, tempChannel));
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(permanent, permanentChannel));
+                ValorantUsersExtension.DeleteRow(temp, discord);
+                ValorantUsersExtension.DeleteRow(permanent, discord);
+            }
         }
 
         [TestMethod]

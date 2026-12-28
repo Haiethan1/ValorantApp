@@ -207,7 +207,9 @@ namespace ValorantApp.DiscordBot
             string username = slashCommandOptions.FirstOrDefault()!.Value.ToString()!;
             string tagname = slashCommandOptions.ElementAtOrDefault(1)!.Value.ToString()!;
 
-            await RespondAsync(await _linkCommands.AddUser(Context.User.Id, username, tagname, Context.Channel.Id));
+            var daysOption = slashCommandOptions.Skip(2).FirstOrDefault(option => option.Name == "days");
+            int? days = daysOption == null ? null : Convert.ToInt32(daysOption.Value);
+            await RespondAsync(await _linkCommands.AddUser(Context.User.Id, username, tagname, Context.Channel.Id, days));
         }
 
         [SlashCommand("addchannel", "Add this channel to shamebot's send messages for you")]

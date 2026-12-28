@@ -1,4 +1,5 @@
 using Discord;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -62,6 +63,7 @@ namespace ValorantAppTests
         private class StubHttpMessageHandler : HttpMessageHandler
         {
             private readonly string _matchesJson;
+            public string? AccountJson { get; set; }
             // The poller fans out one Task.Run per user, so SendAsync runs concurrently: this must be thread-safe.
             public ConcurrentQueue<string> RequestedUrls { get; } = new();
 
@@ -77,6 +79,9 @@ namespace ValorantAppTests
             {
                 string url = request.RequestUri?.ToString() ?? string.Empty;
                 RequestedUrls.Enqueue(url);
+
+                if (AccountJson != null && url.Contains("v1/account", StringComparison.OrdinalIgnoreCase))
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(AccountJson, System.Text.Encoding.UTF8, "application/json") });
 
                 if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                 {
@@ -429,6 +434,147 @@ namespace ValorantAppTests
             {
                 DevToolsExtension.DeleteMatchEverywhere(matchId);
                 CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+            }
+        }
+
+        [TestMethod]
+        public async Task Reactivation_DoesNotBackfillAndFriendsRecapPostsOnNextTick()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            var (fixture, matchId, _) = LoadRewrittenFixture(clock.GetUtcNow().UtcDateTime);
+            DateTime old = clock.GetUtcNow().UtcDateTime.AddDays(-20);
+            try
+            {
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId,
+                    next_poll_at: old, last_polled_at: old, expires_at: old));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+                SeedUser(OreoZPuuid, "Player02", "TAG02", "na", OreoZDiscordId, TestChannelId);
+                var (program, notifier, handler) = CreateProgram(fixture, clock, outboxEnabled: false);
+                using (program)
+                {
+                    handler.AccountJson = $"{{\"status\":200,\"data\":{{\"puuid\":\"{EthanPuuid}\",\"region\":\"na\",\"account_level\":50,\"name\":\"Player01\",\"tag\":\"NA1\"}}}}";
+                    var api = new ValorantApp.HenrikApi(new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
+                    var services = new ServiceCollection().AddSingleton<ILogger<BaseValorantProgram>>(NullLogger<BaseValorantProgram>.Instance).BuildServiceProvider();
+                    var links = new LinkCommandService(program, api, services, NullLogger<LinkCommandService>.Instance);
+                    Assert.IsTrue((await links.AddUser(EthanDiscordId, "Player01", "NA1", TestChannelId, 2)).Success);
+                    Assert.IsNull(ValorantUsersExtension.GetRow(EthanPuuid)!.Last_polled_at);
+                    Assert.IsNull(ValorantUsersExtension.GetRow(EthanPuuid)!.Next_poll_at);
+                    await program.RunPollTickAsync();
+                    Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(matchId, OreoZPuuid));
+                    Assert.AreEqual(1, notifier.Sent.Count);
+                    StringAssert.Contains(notifier.Sent[0].Text!, $"<@{OreoZDiscordId}>");
+                }
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+                CleanUser(OreoZPuuid, OreoZDiscordId, TestChannelId);
+            }
+        }
+
+        [TestMethod]
+        public async Task Reactivation_SkipsExpiredMatchAfterRestartAndGapButPostsLaterMatch()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            var (expiredMatch, expiredId, _) = LoadRewrittenFixture(clock.GetUtcNow().UtcDateTime.AddHours(-2));
+            string laterId = "reactivated-later-match-74";
+            try
+            {
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId,
+                    expires_at: clock.GetUtcNow().UtcDateTime.AddHours(-3)));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+                SeedUser(OreoZPuuid, "Player02", "TAG02", "na", OreoZDiscordId, TestChannelId);
+                var (program, notifier, handler) = CreateProgram(expiredMatch, clock, outboxEnabled: false);
+                using (program)
+                {
+                    await program.RunPollTickAsync();
+                    Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(expiredId, OreoZPuuid));
+                    Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(expiredId, EthanPuuid));
+                    Assert.AreEqual(1, notifier.Sent.Count);
+                    handler.AccountJson = $"{{\"status\":200,\"data\":{{\"puuid\":\"{EthanPuuid}\",\"region\":\"na\",\"account_level\":50,\"name\":\"Player01\",\"tag\":\"NA1\"}}}}";
+                    var api = new ValorantApp.HenrikApi(new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
+                    var services = new ServiceCollection().AddSingleton<ILogger<BaseValorantProgram>>(NullLogger<BaseValorantProgram>.Instance).BuildServiceProvider();
+                    var links = new LinkCommandService(program, api, services, NullLogger<LinkCommandService>.Instance);
+                    Assert.IsTrue((await links.AddUser(EthanDiscordId, "Player01", "NA1", TestChannelId, 2)).Success);
+                    clock.Set(clock.GetUtcNow().AddMinutes(1));
+                    await program.RunPollTickAsync();
+                    Assert.IsTrue(handler.RequestedUrls.Any(url => url.Contains($"v3/by-puuid/matches/na/{EthanPuuid}")));
+                    Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(expiredId, EthanPuuid));
+                    Assert.AreEqual(1, notifier.Sent.Count);
+                }
+                var (restarted, restartedNotifier, restartedHandler) = CreateProgram(expiredMatch, clock, outboxEnabled: false);
+                using (restarted)
+                {
+                    DateTime gap = clock.GetUtcNow().UtcDateTime.AddHours(-1);
+                    ValorantUsersExtension.UpdatePollCursor(new[] { EthanPuuid }, gap, gap);
+                    await restarted.RunPollTickAsync();
+                    Assert.IsTrue(restartedHandler.RequestedUrls.Any(url => url.Contains($"v3/by-puuid/matches/na/{EthanPuuid}") && url.Contains("size=10")));
+                    Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(expiredId, EthanPuuid));
+                    Assert.AreEqual(0, restartedNotifier.Sent.Count);
+                    var (laterJson, _, _) = LoadRewrittenFixture(clock.GetUtcNow().UtcDateTime.AddMinutes(1));
+                    var root = JObject.Parse(laterJson);
+                    root["data"]![0]!["metadata"]!["matchid"] = laterId;
+                    restartedHandler.MatchesByPuuid[EthanPuuid] = root.ToString(Newtonsoft.Json.Formatting.None);
+                    restartedHandler.MatchesByPuuid[OreoZPuuid] = root.ToString(Newtonsoft.Json.Formatting.None);
+                    clock.Set(clock.GetUtcNow().AddMinutes(30));
+                    DateTime recent = clock.GetUtcNow().UtcDateTime.AddMinutes(-1);
+                    ValorantUsersExtension.UpdatePollCursor(new[] { EthanPuuid, OreoZPuuid }, recent, recent);
+                    await restarted.RunPollTickAsync();
+                    Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(laterId, EthanPuuid));
+                    Assert.AreEqual(1, restartedNotifier.Sent.Count);
+                }
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(expiredId);
+                DevToolsExtension.DeleteMatchEverywhere(laterId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+                CleanUser(OreoZPuuid, OreoZDiscordId, TestChannelId);
+            }
+        }
+
+        [TestMethod]
+        public async Task PollTick_ExpiredPlayerIsExcludedFromFriendsNewMatchButKeepsOldStats()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            var (oldJson, oldId, _) = LoadRewrittenFixture(clock.GetUtcNow().UtcDateTime);
+            string newId = "expiry-friend-match-74";
+            try
+            {
+                ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId,
+                    expires_at: clock.GetUtcNow().UtcDateTime.AddMinutes(1)));
+                ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
+                SeedUser(OreoZPuuid, "Player02", "TAG02", "na", OreoZDiscordId, TestChannelId);
+                var (program, notifier, handler) = CreateProgram(oldJson, clock, outboxEnabled: false);
+                using (program)
+                {
+                    await program.RunPollTickAsync();
+                    Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(oldId, EthanPuuid));
+                    notifier.Sent.Clear();
+                    while (handler.RequestedUrls.TryDequeue(out _)) { }
+                    clock.Set(clock.GetUtcNow().AddMinutes(2));
+                    var (newJson, _, _) = LoadRewrittenFixture(clock.GetUtcNow().UtcDateTime);
+                    var root = JObject.Parse(newJson);
+                    root["data"]![0]!["metadata"]!["matchid"] = newId;
+                    handler.MatchesByPuuid[OreoZPuuid] = root.ToString(Newtonsoft.Json.Formatting.None);
+                    await program.RunPollTickAsync();
+                    Assert.IsFalse(ValorantUsersExtension.GetRow(EthanPuuid)!.Is_active);
+                    Assert.IsFalse(handler.RequestedUrls.Any(url => url.Contains($"v3/by-puuid/matches/na/{EthanPuuid}")));
+                    Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(oldId, EthanPuuid));
+                    Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(newId, EthanPuuid));
+                    Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(newId, OreoZPuuid));
+                    Assert.AreEqual(1, notifier.Sent.Count);
+                    StringAssert.Contains(notifier.Sent[0].Text!, $"<@{OreoZDiscordId}>");
+                    Assert.IsFalse(notifier.Sent[0].Text!.Contains($"<@{EthanDiscordId}>"));
+                }
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(oldId);
+                DevToolsExtension.DeleteMatchEverywhere(newId);
+                CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
+                CleanUser(OreoZPuuid, OreoZDiscordId, TestChannelId);
             }
         }
 
