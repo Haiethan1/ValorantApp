@@ -22,6 +22,7 @@ namespace ValorantApp.DiscordBot
     /// </summary>
     public class LinkCommandService
     {
+        private static readonly object AddUserLock = new();
         private readonly BaseValorantProgram _program;
         private readonly IHenrikApi _henrikApi;
         private readonly IServiceProvider _servicesProvider;
@@ -87,31 +88,35 @@ namespace ValorantApp.DiscordBot
                     : "Something went wrong while adding the user. Please try again.");
             }
 
-            ValorantUsers? existing = ValorantUsersExtension.GetRow(valorantUser.Puuid);
-            if (existing != null && existing.Disc_id != discordUserId)
+            ValorantUsers? existing;
+            DateTime? expiresAt;
+            lock (AddUserLock)
             {
-                return CommandResult.Error("Shamebot only accepts one instance of a valorant account! Please ensure no one else is using your account.");
-            }
-            if (existing != null && existing.Expires_at == null && days != null)
-            {
-                return CommandResult.Error("A permanent account cannot get an expiry.");
-            }
-            if (days != null && accounts.Any(row => row.Val_puuid != valorantUser.Puuid && row.Expires_at != null && row.Is_active))
-            {
-                return CommandResult.Error("You already have an active temporary account.");
-            }
+                _program.ReloadFromDB().GetAwaiter().GetResult();
+                accounts = ValorantUsersExtension.GetAllRows().Where(row => row.Disc_id == discordUserId).ToList();
+                existing = ValorantUsersExtension.GetRow(valorantUser.Puuid);
+                if (existing != null && existing.Disc_id != discordUserId)
+                    return CommandResult.Error("Shamebot only accepts one instance of a valorant account! Please ensure no one else is using your account.");
+                if (days == null && accounts.Any(row => row.Val_puuid != valorantUser.Puuid && row.Expires_at == null))
+                    return CommandResult.Error("Shamebot only accepts one valorant account per discord user!");
+                if (existing != null && existing.Expires_at == null && days != null)
+                    return CommandResult.Error("A permanent account cannot get an expiry.");
+                if (days != null && accounts.Any(row => row.Val_puuid != valorantUser.Puuid && row.Expires_at != null && row.Is_active))
+                    return CommandResult.Error("You already have an active temporary account.");
 
-            DateTime? expiresAt = days.HasValue ? _program.NowUtc.AddDays(days.Value) : null;
-            if (existing == null)
-            {
-                valorantUser.UserInfo.Expires_at = expiresAt;
-                valorantUser.PersistUser();
+                DateTime now = _program.NowUtc;
+                expiresAt = days.HasValue ? now.AddDays(days.Value) : null;
+                if (existing == null)
+                {
+                    valorantUser.UserInfo.Expires_at = expiresAt;
+                    valorantUser.PersistUser();
+                }
+                else
+                {
+                    ValorantUsersExtension.SetDuration(existing.Val_puuid, expiresAt, !existing.Is_active && existing.Expires_at != null, now);
+                }
+                valorantUser.AddChannelId(channelId);
             }
-            else
-            {
-                ValorantUsersExtension.SetDuration(existing.Val_puuid, expiresAt, !existing.Is_active && existing.Expires_at != null);
-            }
-            valorantUser.AddChannelId(channelId);
 
             // Reload the program. This will restart the queue of users.
             // Grab the reloaded user to ensure it created in the valorant program
@@ -182,8 +187,8 @@ namespace ValorantApp.DiscordBot
             }
             if (!changed)
                 return CommandResult.Error($"Channel is not present or could not be removed for Discord User {discordUsername}");
-            bool hasLive = ValorantUsersExtension.GetAllRows().Any(row => row.Disc_id == discordUserId && (row.Expires_at == null || row.Is_active));
-            return CommandResult.Ok(hasLive
+            bool hasAccounts = ValorantUsersExtension.GetAllRows().Any(row => row.Disc_id == discordUserId);
+            return CommandResult.Ok(hasAccounts
                 ? $"Channel is deleted for Discord User {discordUsername}"
                 : $"Discord User {discordUsername} is no longer associated to Shamebot.");
         }

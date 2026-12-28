@@ -30,7 +30,7 @@ runs on SQLite only.
 | Player x/y at each event (heatmap) | (script exists, unused) | `lu_player_locations` | (removed #195) | (removed #195) |
 | Query retry log | `QueryLog`? | `lu_query_log` | n/a | (removed #195) |
 
-`ValorantUsers.expires_at` stores the temporary account expiry in UTC round-trip format; NULL means permanent. Expired accounts remain inactive rather than being pruned so the original Discord user can reactivate them. This retains one small row per account added, removable through `/deletechannel` or `/deleteuser`.
+`ValorantUsers.expires_at` stores the temporary account expiry in UTC round-trip format; NULL means permanent. `ValorantUsers.active_since` stores the UTC round-trip reactivation time; NULL means no match cutoff. Matches ending at or before this time are excluded for that account. Expired accounts remain inactive rather than being pruned so the original Discord user can reactivate them. This retains one small row per account added, removable through `/deletechannel` or `/deleteuser`.
 
 `MatchStats.won` records the player’s win (`1`) or loss (`0`). NULL means unknown, including rows from before this change, draws, deathmatch, and missing data; existing rows are not backfilled.
 
@@ -60,6 +60,6 @@ No migration framework. Scripts in `db/` are applied **by hand** in filename ord
 
 When changing schema:
 1. Add a new dated script under `db/sqlite/`. Never edit applied scripts.
-2. Update the `CREATE TABLE IF NOT EXISTS` DDL in the DAO so fresh databases match, and add idempotent `ALTER TABLE` upgrades in `ITable.CreateTables` when adding columns to existing tables (e.g., `ValorantUsersExtension.EnsureColumns` for `next_poll_at`, `last_polled_at`, `is_active`, `is_main`, `expires_at`).
+2. Update the `CREATE TABLE IF NOT EXISTS` DDL in the DAO so fresh databases match, and add idempotent `ALTER TABLE` upgrades in `ITable.CreateTables` when adding columns to existing tables (e.g., `ValorantUsersExtension.EnsureColumns` for `next_poll_at`, `last_polled_at`, `is_active`, `is_main`, `expires_at`, `active_since`).
 3. Update the model in `Database/Tables/` and the SQLite DAO queries.
 4. Test against a copy of the prod DB (`getValDB`), never the live file.
