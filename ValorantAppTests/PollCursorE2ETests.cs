@@ -121,6 +121,49 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
+        public async Task TemporaryAccount_ExpiresDuringPollingAndAtStartup()
+        {
+            var clock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));
+            var temporary = new ValorantUsers("Temp", "NA1", "na", "expiry-tick-74", 740010, expires_at: clock.GetUtcNow().UtcDateTime.AddMinutes(1));
+            var permanent = new ValorantUsers("Permanent", "NA1", "na", "expiry-permanent-74", 740011);
+            var expiredWhileDown = new ValorantUsers("Old", "NA1", "na", "expiry-down-74", 740012, expires_at: clock.GetUtcNow().UtcDateTime.AddDays(-1));
+            ValorantUsersExtension.InsertRow(expiredWhileDown);
+            ValorantUsersExtension.InsertRow(temporary);
+            ValorantUsersExtension.InsertRow(permanent);
+            try
+            {
+                var (program, handler) = CreateProgram(clock);
+                using (program)
+                {
+                    Assert.IsFalse(program.ContainsValorantUser(expiredWhileDown.Val_puuid));
+                    Assert.IsFalse(ValorantUsersExtension.GetRow(expiredWhileDown.Val_puuid)!.Is_active);
+                    Assert.IsTrue(program.ContainsValorantUser(temporary.Val_puuid));
+                    clock.Set(clock.GetUtcNow().AddMinutes(2));
+                    await program.RunPollTickAsync();
+                    Assert.IsFalse(program.ContainsValorantUser(temporary.Val_puuid));
+                    Assert.IsFalse(ValorantUsersExtension.GetRow(temporary.Val_puuid)!.Is_active);
+                    CollectionAssert.DoesNotContain(TakePolled(handler), temporary.Val_puuid);
+                    Assert.IsTrue(program.ContainsValorantUser(permanent.Val_puuid));
+                    Assert.IsTrue(ValorantUsersExtension.GetRow(permanent.Val_puuid)!.Is_active);
+                    clock.Set(clock.GetUtcNow().AddYears(10));
+                    await program.RunPollTickAsync();
+                    Assert.IsTrue(program.ContainsValorantUser(permanent.Val_puuid));
+                    Assert.IsTrue(ValorantUsersExtension.GetRow(permanent.Val_puuid)!.Is_active);
+                }
+                var (restarted, _) = CreateProgram(clock);
+                using (restarted)
+                {
+                    Assert.IsFalse(restarted.ContainsValorantUser(temporary.Val_puuid));
+                    Assert.IsTrue(restarted.ContainsValorantUser(permanent.Val_puuid));
+                }
+            }
+            finally
+            {
+                CleanupUsers(new[] { temporary, permanent, expiredWhileDown });
+            }
+        }
+
+        [TestMethod]
         public async Task PollCursor_FixedUserSet_MatchesRoundRobinOrderAcrossTicks()
         {
             var users = SeedUsers("cursor-order", 20);

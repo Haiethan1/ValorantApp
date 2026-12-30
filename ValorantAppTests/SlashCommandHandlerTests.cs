@@ -390,6 +390,28 @@ namespace ValorantAppTests
             }
         }
 
+        [DataTestMethod]
+        [DataRow(2)]
+        [DataRow(3)]
+        public async Task Party_PassesAllOptionsToService(int count)
+        {
+            string[] puuids = Enumerable.Range(0, count - 1).Select(i => $"party-handler-{i}").ToArray();
+            ulong[] ids = Enumerable.Range(0, count).Select(i => CallerDiscordId + (ulong)i + 300).ToArray();
+            try
+            {
+                for (int i = 0; i < puuids.Length; i++) SeedUser(puuids[i], $"Player{i}", "TAG", ids[i], TestChannelId);
+                var h = CreateHarness(options: ids.Select((id, i) => MockOption(MockUser(id, $"Discord{i}"))).ToArray());
+                await h.Module.Party();
+                Assert.AreEqual(1, h.DeferCount);
+                Assert.AreEqual(1, h.FollowupCount);
+                StringAssert.Contains(h.LastEmbed!.Description, $"Discord{count - 1}");
+            }
+            finally
+            {
+                for (int i = 0; i < puuids.Length; i++) CleanupUser(puuids[i], ids[i]);
+            }
+        }
+
         [TestMethod]
         public async Task Duos_DefersAndFollowsUp()
         {
@@ -584,6 +606,35 @@ namespace ValorantAppTests
             {
                 CleanupUser(CallerPuuid, CallerDiscordId);
             }
+        }
+
+        [TestMethod]
+        public async Task AddUser_PassesNamedDaysOption()
+        {
+            var handler = new StubHttpMessageHandler(accountJson: CreateAccountJson(CallerPuuid, "MyName", "1234"));
+            var days = new Mock<IApplicationCommandInteractionDataOption>();
+            days.SetupGet(o => o.Name).Returns("days");
+            days.SetupGet(o => o.Value).Returns(7L);
+            try
+            {
+                var h = CreateHarness(callerId: CallerDiscordId, channelId: TestChannelId,
+                    options: [MockOption("MyName"), MockOption("1234"), days.Object], handler: handler);
+                await h.Module.AddUser();
+                var row = ValorantUsersExtension.GetRow(CallerPuuid)!;
+                Assert.IsNotNull(row.Expires_at);
+                StringAssert.Contains(h.LastEmbed!.Description, $"<t:{new DateTimeOffset(row.Expires_at.Value).ToUnixTimeSeconds()}:f>");
+            }
+            finally { CleanupUser(CallerPuuid, CallerDiscordId); }
+        }
+
+        [TestMethod]
+        public void AddUser_CatalogHasBoundedOptionalDays()
+        {
+            var option = SlashCommandCatalog.Build(false).Single(c => c.Name == "addme").Options.Single(o => o.Name == "days");
+            Assert.AreEqual(ApplicationCommandOptionType.Integer, option.Type);
+            Assert.AreEqual(false, option.IsRequired);
+            Assert.AreEqual(1d, option.MinValue);
+            Assert.AreEqual(30d, option.MaxValue);
         }
 
         [TestMethod]
@@ -1050,7 +1101,7 @@ namespace ValorantAppTests
 
             var slashNames = moduleInfo.SlashCommands.Select(c => c.Name).OrderBy(n => n).ToList();
             CollectionAssert.AreEqual(
-                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "duos", "headshot", "help", "last10", "mmr", "playedwith", "rrgraph", "stack", "stats", "today" },
+                new[] { "addchannel", "addme", "deletechannel", "deleteuser", "devdailyreport", "devdeletematch", "duos", "headshot", "help", "last10", "mmr", "party", "playedwith", "rrgraph", "stack", "stats", "today" },
                 slashNames);
 
             CollectionAssert.AreEqual(slashNames, SlashCommandCatalog.Build(false).Select(c => c.Name).OrderBy(n => n).ToList());

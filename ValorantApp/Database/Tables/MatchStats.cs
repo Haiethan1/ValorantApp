@@ -45,6 +45,8 @@ namespace ValorantApp.Database.Tables
         public byte? First_Bloods { get; private set; }
         public byte? First_Deaths { get; private set; }
         public int? Clutches { get; private set; }
+        public string? Party_Id { get; private set; }
+        public int? Party_Size { get; private set; }
 
         public MatchStats(
             string matchId,
@@ -80,7 +82,8 @@ namespace ValorantApp.Database.Tables
             string? team,
             byte? newTier,
             bool? won = null,
-            byte? firstBloods = null, byte? firstDeaths = null, int? clutches = null
+            byte? firstBloods = null, byte? firstDeaths = null, int? clutches = null,
+            string? partyId = null, int? partySize = null
             )
         {
             Match_id = matchId;
@@ -119,6 +122,8 @@ namespace ValorantApp.Database.Tables
             First_Bloods = firstBloods;
             First_Deaths = firstDeaths;
             Clutches = clutches;
+            Party_Id = partyId;
+            Party_Size = partySize;
         }
 
         public static MatchStats CreateFromRow(SqliteDataReader reader)
@@ -159,7 +164,9 @@ namespace ValorantApp.Database.Tables
                 reader.IsDBNull(reader.GetOrdinal("won")) ? null : reader.GetBoolean(reader.GetOrdinal("won")),
                 reader.IsDBNull(reader.GetOrdinal("first_bloods")) ? null : reader.GetByte(reader.GetOrdinal("first_bloods")),
                 reader.IsDBNull(reader.GetOrdinal("first_deaths")) ? null : reader.GetByte(reader.GetOrdinal("first_deaths")),
-                reader.IsDBNull(reader.GetOrdinal("clutches")) ? null : reader.GetInt32(reader.GetOrdinal("clutches"))
+                reader.IsDBNull(reader.GetOrdinal("clutches")) ? null : reader.GetInt32(reader.GetOrdinal("clutches")),
+                reader.IsDBNull(reader.GetOrdinal("party_id")) ? null : reader.GetString(reader.GetOrdinal("party_id")),
+                reader.IsDBNull(reader.GetOrdinal("party_size")) ? null : reader.GetInt32(reader.GetOrdinal("party_size"))
             );
         }
 

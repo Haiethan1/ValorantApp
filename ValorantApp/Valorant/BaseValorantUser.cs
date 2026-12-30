@@ -204,7 +204,7 @@ namespace ValorantApp.Valorant
         /// <returns></returns>
         public bool PersistUser()
         {
-            ValorantUsers userDb = new ValorantUsers(UserInfo.Val_username, UserInfo.Val_tagname, UserInfo.Val_affinity, UserInfo.Val_puuid, UserInfo.Disc_id);
+            ValorantUsers userDb = new ValorantUsers(UserInfo.Val_username, UserInfo.Val_tagname, UserInfo.Val_affinity, UserInfo.Val_puuid, UserInfo.Disc_id, expires_at: UserInfo.Expires_at);
 
             return ValorantUsersExtension.InsertRow(userDb);
         }

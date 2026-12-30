@@ -29,6 +29,7 @@ The poll loop, its deadlines, health tracking and watchdog live in `Valorant/Pol
 Daily and act report scheduling and building live in `Valorant/DailyReports.cs`.
 Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`. Competitive recaps show each tracked player’s current win or loss streak when it reaches three; draws end the streak and other modes are ignored.
 
+- Expired temporary accounts are deactivated and unloaded at startup and before polling; their stored matches remain.
 - **Match poll loop.** Starts after 1 min, then waits 30 s after each tick finishes. A per-instance non-overlapping
   tick guard (`_tickGuard`) skips a tick with a warning if one is still running. Each tick enforces a 5-minute
   deadline on HenrikDev calls (linked to the shutdown token); if the deadline trips it logs one error, counts
@@ -80,6 +81,7 @@ Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`. Co
 |---|---|
 | `/help` | List available commands and their descriptions |
 | `/stats [act]` | Your competitive averages (including first bloods, first deaths, and clutches per game, excluding unknown values) and map records for an act (current act by default) |
+| `/party player1 player2 [player3]` | Exact duo or trio competitive party win rate over the last two months |
 | `/stack player1 player2 player3 player4 player5` | Competitive win rate together over the last two months |
 | `/playedwith player` | Games and wins and losses on the same team over the last two months (all modes except Deathmatch) |
 | `/mmr` | Current rank/MMR for a tracked player |
@@ -88,7 +90,7 @@ Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`. Co
 | `/rrgraph` | Net RR change over your last 20 competitive games |
 | `/duos` | Compare tracked pairs’ competitive win rates together and apart over the last two months |
 | `/headshot [days]` | Caller’s competitive headshot percentage overall and per agent (default 30 days) |
-| `/addme` | Link a Riot ID to the caller's Discord account and start tracking |
+| `/addme` | Link a permanent Riot ID or use optional `days` (1–30) for a temporary account; rerun to update or reactivate it |
 | `/addchannel` | Subscribe the current channel to a player's updates |
 | `/deletechannel` | Unsubscribe a channel (or delete the account) |
 | `/deleteuser` | Admin (KickMembers): unlink a user |

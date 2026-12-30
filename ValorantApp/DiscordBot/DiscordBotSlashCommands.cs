@@ -169,6 +169,22 @@ namespace ValorantApp.DiscordBot
             await RespondSuccessAsync(new EmbedBuilder().WithTitle(data.Title).WithDescription(data.Description));
         }
 
+        [SlashCommand("party", "Competitive win rate of a duo or trio over the last two months")]
+        public async Task Party()
+        {
+            await DeferAsync();
+            var options = ((ISlashCommandInteraction)Context.Interaction).Data.Options;
+            var players = options.Select(option => (IUser)option.Value).Select(user => (user.Id, user.Username)).ToList();
+            StatsCommandResult result = _statsCommands.GetParty(players, Context.Channel.Id);
+            if (!result.Success)
+            {
+                await RespondErrorAsync(result.ErrorMessage!);
+                return;
+            }
+            StatsEmbedData data = result.Data!.Value;
+            await RespondSuccessAsync(new EmbedBuilder().WithTitle(data.Title).WithDescription(data.Description));
+        }
+
         [SlashCommand("duos", "Compare duo competitive win rates together and apart")]
         public async Task Duos()
         {
@@ -191,7 +207,9 @@ namespace ValorantApp.DiscordBot
             string username = slashCommandOptions.FirstOrDefault()!.Value.ToString()!;
             string tagname = slashCommandOptions.ElementAtOrDefault(1)!.Value.ToString()!;
 
-            await RespondAsync(await _linkCommands.AddUser(Context.User.Id, username, tagname, Context.Channel.Id));
+            var daysOption = slashCommandOptions.Skip(2).FirstOrDefault(option => option.Name == "days");
+            int? days = daysOption == null ? null : Convert.ToInt32(daysOption.Value);
+            await RespondAsync(await _linkCommands.AddUser(Context.User.Id, username, tagname, Context.Channel.Id, days));
         }
 
         [SlashCommand("addchannel", "Add this channel to shamebot's send messages for you")]

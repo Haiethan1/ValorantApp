@@ -54,6 +54,13 @@ namespace ValorantApp.DiscordBot
                     .AddOption("player5", ApplicationCommandOptionType.User, "Player 5", isRequired: true)
                     .WithContextTypes(InteractionContextType.Guild),
                 new SlashCommandBuilder()
+                    .WithName("party")
+                    .WithDescription("Competitive win rate of a duo or trio over the last two months")
+                    .AddOption("player1", ApplicationCommandOptionType.User, "Player 1", isRequired: true)
+                    .AddOption("player2", ApplicationCommandOptionType.User, "Player 2", isRequired: true)
+                    .AddOption("player3", ApplicationCommandOptionType.User, "Player 3", isRequired: false)
+                    .WithContextTypes(InteractionContextType.Guild),
+                new SlashCommandBuilder()
                     .WithName("duos")
                     .WithDescription("Compare duo competitive win rates together and apart")
                     .WithContextTypes(InteractionContextType.Guild),
@@ -62,6 +69,8 @@ namespace ValorantApp.DiscordBot
                     .WithDescription("Add your Valorant account to the bot")
                     .AddOption("username", ApplicationCommandOptionType.String, "Your Valorant Riot ID", isRequired: true)
                     .AddOption("tagname", ApplicationCommandOptionType.String, "Your Valorant Riot tag", isRequired: true)
+                    .AddOption(new SlashCommandOptionBuilder().WithName("days").WithType(ApplicationCommandOptionType.Integer)
+                        .WithDescription("Track temporarily for 1 to 30 days").WithRequired(false).WithMinValue(1).WithMaxValue(30))
                     .WithContextTypes(InteractionContextType.Guild),
                 new SlashCommandBuilder()
                     .WithName("addchannel")

@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Net.Http;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
+using Moq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
@@ -33,6 +35,48 @@ namespace ValorantAppTests
             var stats = new MatchStats(id, puuid, map, mode, 0, "Jett", 0, 0, triples, quads, aces, 10, 0, 5, 0, 2, 0, headshots, score, 0, 0, 0, 0, 0, 0, 0, 1200, date, false, 0, team, 0, won);
             MatchesExtension.InsertRow(match);
             MatchStatsExtension.InsertRow(stats);
+        }
+
+        [TestMethod]
+        public void GetDuos_ExpiredAccountDoesNotLogError()
+        {
+            const string expired = "duos-expired-74";
+            const ulong owner = 740095;
+            ValorantUsersExtension.InsertRow(new ValorantUsers("Expired", "NA1", "na", expired, owner, is_active: false, expires_at: DateTime.UtcNow.AddDays(-1)));
+            try
+            {
+                var logger = new Mock<ILogger<BaseValorantProgram>>();
+                var api = new ValorantApp.HenrikApi(new HttpClient(), logger.Object);
+                using var program = new BaseValorantProgram(new RecordingNotifier(), api, logger.Object);
+                var service = new StatsCommandService(program, new FixedTimeProvider(DateTimeOffset.UtcNow));
+                service.GetDuos(Channel);
+                logger.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()), Times.Never);
+            }
+            finally { ValorantUsersExtension.DeleteRow(expired, owner); }
+        }
+
+        [TestMethod]
+        public void Stats_PrefersPermanentEvenWhenTemporaryWasInsertedFirst()
+        {
+            const string temp = "stats-temp-74", permanent = "stats-permanent-74";
+            const ulong discord = 740040, tempChannel = 740041, permanentChannel = 740042;
+            ValorantUsersExtension.InsertRow(new ValorantUsers("Temp", "NA1", "na", temp, discord, expires_at: DateTime.UtcNow.AddDays(1)));
+            ValorantUsersExtension.InsertRow(new ValorantUsers("Permanent", "NA1", "na", permanent, discord));
+            ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(temp, tempChannel));
+            ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(permanent, permanentChannel));
+            try
+            {
+                var service = Create(DateTimeOffset.UtcNow);
+                StringAssert.Contains(service.GetStats(discord, "User", tempChannel).ErrorMessage!, "connected to this channel");
+                Assert.IsFalse(service.GetStats(discord, "User", permanentChannel).ErrorMessage!.Contains("connected to this channel"));
+            }
+            finally
+            {
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(temp, tempChannel));
+                ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(permanent, permanentChannel));
+                ValorantUsersExtension.DeleteRow(temp, discord);
+                ValorantUsersExtension.DeleteRow(permanent, discord);
+            }
         }
 
         [TestMethod]
@@ -142,6 +186,105 @@ namespace ValorantAppTests
                 {
                     foreach (ulong channel in ValorantChannelMappingsExtension.GetRowDiscordId(puuids[i]).ToList())
                         ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(puuids[i], channel));
+                    ValorantUsersExtension.DeleteRow(puuids[i], players[i].Id);
+                }
+            }
+        }
+
+        [TestMethod]
+        public void Party_NoStoredPartyDataExplainsCoverage()
+        {
+            string previous = DbSettings.Sqlite;
+            string isolated = $"Data Source=party-empty-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
+            using var connection = new Microsoft.Data.Sqlite.SqliteConnection(isolated);
+            connection.Open();
+            try
+            {
+                DbSettings.Sqlite = isolated;
+                Assert.IsTrue(ITable.CreateTables(isolated));
+                var players = new[] { (Id: User + 900, Name: "First"), (Id: User + 901, Name: "Second") };
+                for (int i = 0; i < players.Length; i++)
+                {
+                    string puuid = $"empty-party-{i}";
+                    ValorantUsersExtension.InsertRow(new ValorantUsers($"Empty{i}", "TAG", "na", puuid, players[i].Id));
+                    ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(puuid, Channel));
+                }
+                var result = Create(new DateTimeOffset(InAct)).GetParty(players, Channel);
+                Assert.IsFalse(result.Success);
+                StringAssert.Contains(result.ErrorMessage!, "No shared competitive games");
+                StringAssert.Contains(result.ErrorMessage!, "No stored competitive matches have party data yet");
+            }
+            finally { DbSettings.Sqlite = previous; }
+        }
+
+        [TestMethod]
+        public void Party_CountsOnlyExactRecordedPartiesAndReportsCoverage()
+        {
+            var players = Enumerable.Range(0, 3).Select(i => (Id: User + 800 + (ulong)i, Name: $"Party{i}")).ToArray();
+            string[] puuids = Enumerable.Range(0, 3).Select(i => $"party-test-{i}").ToArray();
+            string[] ids = Enumerable.Range(0, 9).Select(i => $"party-game-{i}").ToArray();
+            DateTime now = new(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
+            try
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    ValorantUsersExtension.InsertRow(new ValorantUsers($"Party{i}", "TAG", "na", puuids[i], players[i].Id));
+                    ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(puuids[i], Channel));
+                }
+                for (int game = 0; game < ids.Length; game++)
+                {
+                    var match = MatchCreateFromJsonTests.LoadMatch("Recorded/matches_competitive.json");
+                    var all = match.Players!.All_Players!;
+                    match.Metadata!.MatchId = ids[game];
+                    DateTime date = game == 5 ? now.AddMonths(-4) : game == 7 ? now.AddMonths(-3) : game == 6 ? now.AddDays(-10) : now.AddDays(-1);
+                    match.Metadata.Game_Start = (int)new DateTimeOffset(date).ToUnixTimeSeconds();
+                    match.Metadata.Game_Start_Patched = date.ToString("O");
+                    match.Teams!.Blue!.Has_Won = game != 8;
+                    match.Teams.Red!.Has_Won = game == 8;
+                    for (int i = 0; i < all.Length; i++) all[i].Party_Id = $"individual-{i}";
+                    for (int i = 0; i < 3; i++) { all[i].Puuid = puuids[i]; all[i].Team = "Blue"; }
+                    // Duo, trio, larger party, same team but different parties, missing data,
+                    // a blank unrelated ID, a missing requested player's row, an old game, and a duo loss.
+                    all[0].Party_Id = all[1].Party_Id = "together";
+                    if (game is 1 or 2) all[2].Party_Id = "together";
+                    if (game == 2) all[3].Party_Id = "together";
+                    if (game == 3) all[1].Party_Id = "separate";
+                    if (game == 4) all[0].Party_Id = null;
+                    if (game == 5) all[9].Party_Id = " ";
+                    if (game == 6) all[1].Party_Id = null;
+                    MatchesExtension.InsertRow(MatchesExtension.CreateFromJson(match)!);
+                    for (int i = 0; i < 3; i++)
+                        MatchStatsExtension.InsertRow(MatchStatsExtension.CreateFromJson(match, null, puuids[i])!);
+                    if (game == 5)
+                    {
+                        var unknown = MatchStatsExtension.GetRow(ids[game], puuids[0])!;
+                        Assert.IsNotNull(unknown.Party_Id);
+                        Assert.IsNull(unknown.Party_Size);
+                    }
+                }
+                var service = Create(new DateTimeOffset(now));
+                var duo = service.GetParty(players.Take(2).ToArray(), Channel);
+                var trio = service.GetParty(players, Channel);
+                Assert.IsTrue(duo.Success);
+                Assert.IsTrue(trio.Success);
+                StringAssert.Contains(duo.Data!.Value.Description, "Games: 2 | Wins: 1 | Win rate: 50.00%");
+                StringAssert.Contains(trio.Data!.Value.Description, "Games: 1 | Wins:");
+                StringAssert.Contains(trio.Data.Value.Description, "Games: 1 | Wins: 1 | Win rate: 100.00%");
+                StringAssert.Contains(duo.Data.Value.Description, "Games counted since 2026-09-20 UTC.");
+                StringAssert.Contains(service.GetParty(new[] { players[0], players[2] }, Channel).ErrorMessage!, "No shared competitive games");
+                StringAssert.Contains(service.GetParty(new[] { players[0], players[2] }, Channel).ErrorMessage!, "2026-09-20 UTC");
+                DevToolsExtension.DeleteMatchEverywhere(ids[7]);
+                StringAssert.Contains(service.GetParty(players.Take(2).ToArray(), Channel).Data!.Value.Description, "Games counted since 2026-11-19 UTC.");
+                StringAssert.Contains(service.GetParty(new[] { players[0], players[2] }, Channel).ErrorMessage!, "2026-11-19 UTC");
+                StringAssert.Contains(service.GetParty(new[] { players[0], players[0] }, Channel).ErrorMessage!, "twice");
+                StringAssert.Contains(service.GetParty(players, Channel + 1).ErrorMessage!, "connected to this channel");
+            }
+            finally
+            {
+                foreach (string id in ids) DevToolsExtension.DeleteMatchEverywhere(id);
+                for (int i = 0; i < 3; i++)
+                {
+                    ValorantChannelMappingsExtension.RemoveRow(new ValorantChannelMappings(puuids[i], Channel));
                     ValorantUsersExtension.DeleteRow(puuids[i], players[i].Id);
                 }
             }

@@ -10,7 +10,7 @@ A Discord bot that tracks Valorant matches for friends, stores their stats, and 
 
 ## Features
 
-- Link a Riot ID with `/addme` and manage recap channels with `/addchannel` and `/deletechannel`.
+- Link a Riot ID with `/addme` (optional `days` from 1 to 30 for a temporary account) and manage recap channels with `/addchannel` and `/deletechannel`.
 - Track any number of Discord servers and channels per player, with one combined recap when several tracked players share a match.
 - Poll for matches and post recaps with combat score, K/D/A, headshot percentage, RR, match details, and MVP and "toe shooter" (high legshot percentage) markers.
 - Announce rank promotions and demotions, post daily reports at 11:00 UTC including aces, and provide end-of-act summaries.
@@ -20,6 +20,7 @@ A Discord bot that tracks Valorant matches for friends, stores their stats, and 
 - View your competitive act averages and map records with `/stats [act]`.
 - See today's competitive stats with `/today`.
 - Look up rank with `/mmr`, competitive headshot percentage with `/headshot [days]`, and list commands with `/help`.
+- View an exact duo or trio party’s competitive win rate with `/party`.
 - View a five-stack’s competitive win rate over the last two months with `/stack`.
 - See games and wins and losses with another linked player over the last two months with `/playedwith` (all modes except Deathmatch).
 

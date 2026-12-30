@@ -293,9 +293,10 @@ namespace ValorantApp.Valorant
             {
                 try
                 {
+                    ValorantUsersExtension.ExpireDue(NowUtc);
                     List<ValorantUsers> allValorantUsers = ValorantUsersExtension.GetAllRows();
                     ConcurrentDictionary<string, BaseValorantUser> next = new();
-                    foreach (ValorantUsers user in allValorantUsers)
+                    foreach (ValorantUsers user in allValorantUsers.Where(user => user.Expires_at == null || user.Is_active))
                     {
                         next.TryAdd(user.Val_puuid, new BaseValorantUser(user, _henrikApi, Logger));
                     }
@@ -384,6 +385,9 @@ namespace ValorantApp.Valorant
 
         private async Task SendNewMatches(CancellationToken cancellationToken)
         {
+            if (_users.Values.Any(user => user.UserInfo.Expires_at <= NowUtc))
+                ReloadUsers();
+
             List<ValorantUsers> gaps = GetGapUsers();
             if (gaps.Count > 0)
             {
@@ -531,6 +535,13 @@ namespace ValorantApp.Valorant
             .Where(u => u.Is_active && u.Last_polled_at.HasValue && u.Last_polled_at.Value < NowUtc.AddMinutes(-15))
             .OrderBy(u => u.Last_polled_at).ToList();
 
+        private static bool EndedBeforeActivation(MatchJson match, ValorantUsers user)
+        {
+            var metadata = match.Metadata;
+            return user.Active_since.HasValue && metadata != null && metadata.Game_Start > 0
+                && DateTimeOffset.FromUnixTimeSeconds((long)metadata.Game_Start + metadata.Game_Length).UtcDateTime <= user.Active_since.Value;
+        }
+
         private async Task BackfillAsync(IEnumerable<ValorantUsers> users, CancellationToken cancellationToken)
         {
             if (!_usersLoaded) return;
@@ -547,6 +558,7 @@ namespace ValorantApp.Valorant
                     reached = true;
                     if (result.Status != HenrikStatus.Ok) Logger.LogWarning("Backfill match request returned {Status}.", result.Status);
                     var missing = (result.Data ?? []).Where(m => m.Metadata?.MatchId != null
+                        && !EndedBeforeActivation(m, user)
                         && !MatchStatsExtension.MatchIdExistsForUser(m.Metadata.MatchId, user.Val_puuid)).ToList();
                     List<MmrHistoryJson> history = [];
                     if (missing.Any(m => ModesExtension.ModeFromString(m.Metadata?.Mode ?? "") == Modes.Competitive))
@@ -784,7 +796,8 @@ namespace ValorantApp.Valorant
             bool isComp = ModesExtension.ModeFromString(match.Metadata?.Mode ?? "") == Modes.Competitive;
             foreach (BaseValorantUser userInMatch in CheckValorantUsersInMatch(match, null))
             {
-                if (MatchStatsExtension.MatchIdExistsForUser(match.Metadata.MatchId, userInMatch.UserInfo.Val_puuid)
+                if (EndedBeforeActivation(match, userInMatch.UserInfo)
+                    || MatchStatsExtension.MatchIdExistsForUser(match.Metadata.MatchId, userInMatch.UserInfo.Val_puuid)
                     || (_outboxEnabled && userMatchStats.ContainsKey($"{userInMatch.UserInfo.Val_puuid}:{match.Metadata.MatchId}")))
                 {
                     continue;
