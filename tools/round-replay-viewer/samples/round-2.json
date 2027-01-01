@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "map": "Synthetic",
+  "roundNumber": 2,
+  "players": [
+    {
+      "ref": "p0",
+      "team": "blue",
+      "agent": "Aster"
+    },
+    {
+      "ref": "p1",
+      "team": "blue",
+      "agent": "Bramble"
+    },
+    {
+      "ref": "p2",
+      "team": "blue",
+      "agent": "Cinder"
+    },
+    {
+      "ref": "p3",
+      "team": "red",
+      "agent": "Dapple"
+    },
+    {
+      "ref": "p4",
+      "team": "red",
+      "agent": "Echolet"
+    },
+    {
+      "ref": "p5",
+      "team": "red",
+      "agent": "Fable"
+    }
+  ],
+  "outcome": {
+    "winningTeam": "red",
+    "endType": "detonated",
+    "bombPlanted": true,
+    "bombDefused": false
+  },
+  "economy": [
+    {
+      "player": "p0",
+      "loadoutValue": 0,
+      "spent": 0,
+      "remaining": 0,
+      "weaponId": "toy",
+      "weaponName": "Imaginary",
+      "armorId": null,
+      "armorName": null
+    },
+    {
+      "player": "p1",
+      "loadoutValue": null,
+      "spent": null,
+      "remaining": null,
+      "weaponId": null,
+      "weaponName": null,
+      "armorId": null,
+      "armorName": null
+    },
+    {
+      "player": "p2",
+      "loadoutValue": null,
+      "spent": null,
+      "remaining": null,
+      "weaponId": null,
+      "weaponName": null,
+      "armorId": null,
+      "armorName": null
+    },
+    {
+      "player": "p3",
+      "loadoutValue": 2000,
+      "spent": 1600,
+      "remaining": 400,
+      "weaponId": "synthetic-rifle",
+      "weaponName": "Paper Rifle",
+      "armorId": "synthetic-armor",
+      "armorName": "Cardboard Armor"
+    },
+    {
+      "player": "p4",
+      "loadoutValue": 2100,
+      "spent": 1700,
+      "remaining": 500,
+      "weaponId": "synthetic-rifle",
+      "weaponName": "Paper Rifle",
+      "armorId": "synthetic-armor",
+      "armorName": "Cardboard Armor"
+    },
+    {
+      "player": "p5",
+      "loadoutValue": 2200,
+      "spent": 1800,
+      "remaining": 600,
+      "weaponId": "synthetic-rifle",
+      "weaponName": "Paper Rifle",
+      "armorId": "synthetic-armor",
+      "armorName": "Cardboard Armor"
+    }
+  ],
+  "events": [
+    {
+      "type": "kill",
+      "timeMs": 25000,
+      "actor": "p3",
+      "victim": "p0",
+      "assistants": [],
+      "weapon": {
+        "id": null,
+        "name": null
+      },
+      "secondaryFire": null,
+      "site": null,
+      "position": null,
+      "snapshots": null
+    },
+    {
+      "type": "plant",
+      "timeMs": 25000,
+      "actor": "p4",
+      "victim": null,
+      "assistants": [],
+      "weapon": null,
+      "secondaryFire": null,
+      "site": "B",
+      "position": null,
+      "snapshots": null
+    }
+  ]
+}

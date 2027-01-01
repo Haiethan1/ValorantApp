@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Round replay viewer</title><link rel="stylesheet" href="style.css"><script defer src="replay.js"></script><script defer src="app.js"></script></head>
+<body><main>
+<header><p class="eyebrow">LOCAL MATCH REVIEW</p><h1>Round replay</h1><p id="match-summary">Choose round files to begin.</p><label for="files">Load round files</label> <input id="files" type="file" accept=".json,application/json" multiple><p id="alert" role="alert"></p></header>
+<section><h2>Rounds</h2><div id="rounds" class="rounds"></div></section>
+<section><h2 id="round-title">Playback</h2><p id="outcome"></p><div class="controls"><button id="play" disabled>Play</button><button id="previous" disabled>Previous event</button><button id="next" disabled>Next event</button><label for="speed">Speed</label><select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></div><div class="seek"><label for="seek">Seek</label><input id="seek" type="range" min="-1" max="0" step="any" value="-1" disabled><output id="time" aria-live="off">Before start</output></div><p id="timeline-note">Load a round to use playback.</p></section>
+<div class="columns"><section><h2>Kill feed</h2><ul id="kills"></ul></section><section><h2>Spike</h2><p id="spike">unknown</p><ul id="spike-events"></ul></section></div>
+<section><h2>Time unknown</h2><ul id="unknown-events"></ul></section>
+<section><h2>Round economy</h2><div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th>Loadout value</th><th>Spent</th><th>Remaining</th><th>Weapon</th><th>Armor</th></tr></thead><tbody id="economy"></tbody></table></div></section>
+<section><h2>Scoreboard <small>from loaded rounds</small></h2><div class="table-wrap"><table><thead><tr><th>Ref</th><th>Agent</th><th>Team</th><th>K</th><th>D</th><th>A</th></tr></thead><tbody id="scoreboard"></tbody></table></div></section>
+</main></body></html>
