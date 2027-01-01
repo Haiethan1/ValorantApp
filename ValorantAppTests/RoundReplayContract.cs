@@ -17,6 +17,7 @@ internal static class RoundReplayContract
     private static void Text(JsonElement e, bool nullable = false)
     {
         Require(e.ValueKind == JsonValueKind.String || nullable && e.ValueKind == JsonValueKind.Null);
+        if (e.ValueKind == JsonValueKind.String) _ = e.GetString();
     }
     private static void Number(JsonElement e, bool nullable = false, bool nonnegative = false)
     {

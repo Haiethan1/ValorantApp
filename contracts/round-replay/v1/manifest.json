@@ -72,6 +72,24 @@
         "round": 1
       },
       "error": "unknown_player"
+    },
+    {
+      "id": "invalid-winning-team",
+      "input": {
+        "path": "contracts/round-replay/v1/invalid-winning-team.input.json",
+        "matchIndex": 0,
+        "round": 1
+      },
+      "error": "invalid_input"
+    },
+    {
+      "id": "assistant-missing-puuid",
+      "input": {
+        "path": "contracts/round-replay/v1/assistant-missing-puuid.input.json",
+        "matchIndex": 0,
+        "round": 1
+      },
+      "error": "invalid_input"
     }
   ],
   "readCases": [

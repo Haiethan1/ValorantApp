@@ -30,6 +30,16 @@ public class RoundReplayContractTests
     }
 
     [TestMethod]
+    public void UnpairedSurrogateIsInvalidReplayAndDoesNotCompare()
+    {
+        var valid = Expected("synthetic-ties-and-missing-time");
+        var invalid = valid.Replace("Synthetic", "\\ud800", StringComparison.Ordinal);
+        Assert.AreEqual("invalid_replay", RoundReplayContract.Validate(invalid));
+        Assert.IsFalse(RoundReplayContract.Compare(valid, invalid));
+        Assert.IsFalse(RoundReplayContract.Compare(invalid, valid));
+    }
+
+    [TestMethod]
     public void ComparisonCannotHideMutations()
     {
         var expected = Expected("lotus-r5-clutch");
