@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../ValorantApp/Valorant/Helpers/RoundRules.cs" Link="RoundRules.cs" />
+    <Compile Include="../ValorantApp/Valorant/Enums/ModesEnum.cs" Link="ModesEnum.cs" />
+    <Compile Include="../ValorantApp/HenrikJson/MatchRoundsJson.cs" Link="MatchRoundsJson.cs" />
+    <Compile Include="../ValorantApp/HenrikJson/MatchPlayerJson.cs" Link="MatchPlayerJson.cs" />
+    <Compile Include="../ValorantAppTests/RoundReplayContract.cs" Link="RoundReplayContract.cs" />
+  </ItemGroup>
+</Project>

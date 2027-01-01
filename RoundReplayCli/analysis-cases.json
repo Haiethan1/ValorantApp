@@ -1,0 +1,50 @@
+[
+  {
+    "input": "ValorantAppTests/MockJsonResponse/Matches_10_31_2023.json",
+    "matchIndex": 3,
+    "round": 5,
+    "expected": "{\"clutches\":[\"p3\"],\"openingDuel\":{\"actor\":\"p7\",\"timeMs\":16168,\"victim\":\"p0\"},\"roundNumber\":5,\"schemaVersion\":1}"
+  },
+  {
+    "input": "ValorantAppTests/MockJsonResponse/Matches_10_31_2023.json",
+    "matchIndex": 2,
+    "round": 1,
+    "expected": "{\"clutches\":null,\"openingDuel\":{\"actor\":\"p1\",\"timeMs\":5803,\"victim\":\"p6\"},\"roundNumber\":1,\"schemaVersion\":1}"
+  },
+  {
+    "input": "contracts/round-replay/v1/synthetic-partial-positions.input.json",
+    "matchIndex": 0,
+    "round": 1,
+    "expected": "{\"clutches\":[],\"openingDuel\":null,\"roundNumber\":1,\"schemaVersion\":1}"
+  },
+  {
+    "input": "RoundReplayCli/analysis-tied.input.json",
+    "matchIndex": 0,
+    "round": 1,
+    "expected": "{\"clutches\":null,\"openingDuel\":{\"actor\":\"p1\",\"timeMs\":5,\"victim\":\"p0\"},\"roundNumber\":1,\"schemaVersion\":1}"
+  },
+  {
+    "input": "RoundReplayCli/analysis-teamkill.input.json",
+    "matchIndex": 0,
+    "round": 1,
+    "expected": "{\"clutches\":null,\"openingDuel\":{\"actor\":\"p2\",\"timeMs\":5,\"victim\":\"p0\"},\"roundNumber\":1,\"schemaVersion\":1}"
+  },
+  {
+    "input": "RoundReplayCli/analysis-modes.input.json",
+    "matchIndex": 0,
+    "round": 1,
+    "expected": "{\"clutches\":[\"p0\"],\"openingDuel\":{\"actor\":\"p2\",\"timeMs\":5,\"victim\":\"p1\"},\"roundNumber\":1,\"schemaVersion\":1}"
+  },
+  {
+    "input": "RoundReplayCli/analysis-modes.input.json",
+    "matchIndex": 1,
+    "round": 1,
+    "expected": "{\"clutches\":null,\"openingDuel\":{\"actor\":\"p2\",\"timeMs\":5,\"victim\":\"p1\"},\"roundNumber\":1,\"schemaVersion\":1}"
+  },
+  {
+    "input": "RoundReplayCli/analysis-modes.input.json",
+    "matchIndex": 2,
+    "round": 1,
+    "expected": "{\"clutches\":null,\"openingDuel\":null,\"roundNumber\":1,\"schemaVersion\":1}"
+  }
+]
