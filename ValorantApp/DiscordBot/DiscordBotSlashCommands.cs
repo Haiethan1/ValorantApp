@@ -97,6 +97,9 @@ namespace ValorantApp.DiscordBot
                 }
                 );
 
+            if (!string.IsNullOrWhiteSpace(data.PeakRank))
+                embed.AddField("Peak rank", data.PeakRank);
+
             await RespondSuccessAsync(embed);
         }
 

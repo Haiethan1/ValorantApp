@@ -500,6 +500,34 @@ namespace ValorantAppTests
             }
         }
 
+        [DataTestMethod]
+        [DataRow("{\"tier\":18,\"patched_tier\":\"Diamond 3\",\"season\":\"e10a6\"}", true)]
+        [DataRow("", false)]
+        public async Task Mmr_PeakRankField_OnlyAppearsWhenAvailable(string peak, bool present)
+        {
+            string peakProperty = peak.Length == 0 ? "" : $",\"highest_rank\":{peak}";
+            string json = $"{{\"status\":200,\"data\":{{\"name\":\"FakePlayer\",\"tag\":\"NA1\",\"current_data\":{{\"currenttier\":18,\"currenttierpatched\":\"Diamond 3\"}}{peakProperty}}}}}";
+            try
+            {
+                SeedUser(CallerPuuid, "CallerVal", "NA1", CallerDiscordId, TestChannelId);
+                var h = CreateHarness(callerId: CallerDiscordId, handler: new StubHttpMessageHandler(mmrJson: json));
+
+                await h.Module.SlashGetMMROfDiscordUser();
+
+                Assert.IsNotNull(h.LastEmbed);
+                Assert.AreEqual(present ? 1 : 0, h.LastEmbed.Fields.Length);
+                if (present)
+                {
+                    Assert.AreEqual("Peak rank", h.LastEmbed.Fields[0].Name);
+                    Assert.AreEqual("Diamond 3 (Episode 25 Act 6)", h.LastEmbed.Fields[0].Value);
+                }
+            }
+            finally
+            {
+                CleanupUser(CallerPuuid, CallerDiscordId);
+            }
+        }
+
         [TestMethod]
         public async Task Mmr_OptionUser_QueriesTargetInsteadOfCaller()
         {
