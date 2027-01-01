@@ -1,0 +1,7 @@
+[
+  {"input": "ValorantAppTests/MockJsonResponse/Matches_10_31_2023.json", "matchIndex": 3, "round": 5, "opener": "p7", "victim": "p0", "clutchers": ["p3"], "note": "1v2 won after a defuse"},
+  {"input": "ValorantAppTests/MockJsonResponse/Matches_11_2_2023.json", "matchIndex": 1, "round": 3, "opener": "p8", "victim": "p1", "clutchers": ["p8"], "note": "opener also clutches"},
+  {"input": "ValorantAppTests/MockJsonResponse/Matches_10_31_2023.json", "matchIndex": 3, "round": 1, "opener": "p0", "victim": "p9", "clutchers": [], "note": "no clutch"},
+  {"input": "ValorantAppTests/MockJsonResponse/Matches_10_31_2023.json", "matchIndex": 2, "round": 1, "opener": "p1", "victim": "p6", "clutchers": null, "note": "no snapshots: clutch unknown"},
+  {"input": "tools/round-replay-blood/cases/defuse-cutoff.input.json", "matchIndex": 0, "round": 1, "opener": "p0", "victim": "p4", "clutchers": [], "note": "1v2 only after the defuse, so not a clutch"}
+]

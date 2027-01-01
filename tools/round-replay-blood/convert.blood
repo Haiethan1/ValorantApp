@@ -1,0 +1,382 @@
+namespace round_replay
+
+// Converts one round of a raw HenrikDev v3 document. Contract: docs/round-replay-format.md.
+@derive(Copy)
+pub enum ConvertError { InvalidJson, InvalidInput, RoundNotFound, UnknownPlayer }
+
+pub fn code_name(e: ConvertError) -> str {
+    match e {
+        .InvalidJson => "invalid_json",
+        .InvalidInput => "invalid_input",
+        .RoundNotFound => "round_not_found",
+        .UnknownPlayer => "unknown_player"
+    }
+}
+
+priv struct Player { id: str, team: u64, agent: Option<str> }
+
+priv struct Event {
+    untimed: bool,
+    time: i64,
+    rank: u64,
+    actor: u64,
+    victim: u64,
+    json: str
+}
+
+// Absent and null are the same thing everywhere in the source.
+priv fn opt(n: std.json.DocNode, k: str) -> Option<std.json.DocNode> from { n } {
+    let .Some(v) = n.get(k) else { return .None }
+    if v.is_null() { .None } else { .Some(v) }
+}
+
+priv fn opt_obj(n: std.json.DocNode, k: str) -> Option<std.json.DocNode> from { n } fails { ConvertError } {
+    let .Some(v) = opt(n, k) else { return .None }
+    if !v.is_object() { fail .InvalidInput }
+    .Some(v)
+}
+
+priv fn need_array(n: std.json.DocNode, k: str) -> std.json.DocNode from { n } fails { ConvertError } {
+    let .Some(v) = n.get(k) else { fail .InvalidInput }
+    if !v.is_array() { fail .InvalidInput }
+    v
+}
+
+priv fn at(n: std.json.DocNode, i: u64) -> std.json.DocNode from { n } fails { ConvertError } {
+    let .Some(v) = n.at(i) else { fail .InvalidInput }
+    v
+}
+
+priv fn object_at(n: std.json.DocNode, i: u64) -> std.json.DocNode from { n } fails { ConvertError } {
+    let v = at(n, i)?
+    if !v.is_object() { fail .InvalidInput }
+    v
+}
+
+priv fn opt_str(n: std.json.DocNode, k: str) -> Option<str> fails { ConvertError } {
+    let .Some(v) = opt(n, k) else { return .None }
+    let .Some(s) = v.as_str() else { fail .InvalidInput }
+    .Some(s)
+}
+
+priv fn opt_int(n: std.json.DocNode, k: str) -> Option<i64> fails { ConvertError } {
+    let .Some(v) = opt(n, k) else { return .None }
+    // None for floats, exponents and anything outside Int64.
+    let .Some(x) = v.as_i64() else { fail .InvalidInput }
+    .Some(x)
+}
+
+priv fn opt_time(n: std.json.DocNode, k: str) -> Option<i64> fails { ConvertError } {
+    let t = opt_int(n, k)?
+    if t is .Some(x) && x < 0 { fail .InvalidInput }
+    t
+}
+
+priv fn opt_flag(n: std.json.DocNode, k: str) -> Option<bool> fails { ConvertError } {
+    let .Some(v) = opt(n, k) else { return .None }
+    let .Some(b) = v.as_bool() else { fail .InvalidInput }
+    .Some(b)
+}
+
+priv fn quote(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    std.json.push_str(mut out, s)
+    out.to_str() catch { std.Malformed { .. } => "null" }
+}
+
+priv fn js(s: Option<str>) -> str {
+    if s is .Some(v) { quote(v) } else { "null" }
+}
+
+priv fn jn(n: Option<i64>) -> str {
+    if n is .Some(v) { "$v" } else { "null" }
+}
+
+priv fn jb(b: Option<bool>) -> str {
+    if b is .Some(v) { if v { "true" } else { "false" } } else { "null" }
+}
+
+priv fn jref(i: u64) -> str {
+    if i == std.u64.MAX { "null" } else { "\"p$i\"" }
+}
+
+priv fn array(items: Vec<str>) -> str {
+    let body = std.text.join(items, ",")
+    "[$body]"
+}
+
+// Weapon and armor text: empty means null; ids are ASCII-lowercased.
+priv fn name_of(n: std.json.DocNode, k: str, lower: bool) -> str fails { ConvertError } {
+    let .Some(s) = opt_str(n, k)? else { return "null" }
+    if s.is_empty() { return "null" }
+    if lower { quote(std.text.ascii_lower_str(s)) } else { quote(s) }
+}
+
+priv fn source_position(n: Option<std.json.DocNode>) -> str fails { ConvertError } {
+    let .Some(p) = n else { return "null" }
+    if p.is_null() { return "null" }
+    if !p.is_object() { fail .InvalidInput }
+    let .Some(x) = opt_int(p, "x")? else { fail .InvalidInput }
+    let .Some(y) = opt_int(p, "y")? else { fail .InvalidInput }
+    "{\"x\":$x,\"y\":$y}"
+}
+
+// std.u64.MAX stands for "no player"; it also sorts null refs last.
+priv fn known(ids: Map<str, u64>, id: Option<str>) -> u64 fails { ConvertError } {
+    let .Some(s) = id else { return std.u64.MAX }
+    if s.is_empty() { return std.u64.MAX }
+    let .Some(i) = ids.lookup(s) else { fail .UnknownPlayer }
+    i
+}
+
+priv fn required(ids: Map<str, u64>, id: Option<str>) -> u64 fails { ConvertError } {
+    let i = known(ids, id)?
+    if i == std.u64.MAX { fail .InvalidInput }
+    i
+}
+
+priv fn nested_ref(ids: Map<str, u64>, n: std.json.DocNode, k: str) -> u64 fails { ConvertError } {
+    let .Some(who) = opt_obj(n, k)? else { return std.u64.MAX }
+    known(ids, opt_str(who, "puuid")?)?
+}
+
+priv fn by_ref(items: Vec<str>, refs: Vec<u64>, count: u64) -> str {
+    let out: Vec<str> = []
+    for r in 0..count {
+        for i in 0..refs.len() {
+            if refs[i] == r { out.push(items[i].clone()) }
+        }
+    }
+    array(out)
+}
+
+priv fn snapshots(ids: Map<str, u64>, n: std.json.DocNode, k: str) -> str fails { ConvertError } {
+    let .Some(list) = opt(n, k) else { return "null" }
+    if !list.is_array() { fail .InvalidInput }
+    let items: Vec<str> = []
+    let refs: Vec<u64> = []
+    for i in 0..list.len() {
+        let s = object_at(list, i)?
+        let r = required(ids, opt_str(s, "player_puuid")?)?
+        let facing: Option<i64> = .None
+        if opt(s, "view_radians") is .Some(v) {
+            let .Some(radians) = v.as_f64() else { fail .InvalidInput }
+            let milli = (radians * 1000.0).round()
+            if !(milli > -9.0e18 && milli < 9.0e18) { fail .InvalidInput }
+            facing = .Some(milli.to_i64())
+        }
+        let pos = source_position(opt(s, "location"))?
+        let face = jn(facing)
+        items.push("{\"player\":\"p$r\",\"position\":$pos,\"facingMilliRad\":$face}")
+        refs.push(r)
+    }
+    by_ref(items, refs, ids.len())
+}
+
+priv fn roster(m: std.json.DocNode) -> Vec<Player> fails { ConvertError } {
+    let .Some(players) = opt_obj(m, "players")? else { fail .InvalidInput }
+    let list = need_array(players, "all_players")?
+    let out: Vec<Player> = []
+    let seen: Set<str> = []
+    for i in 0..list.len() {
+        let p = object_at(list, i)?
+        let .Some(id) = opt_str(p, "puuid")? else { fail .InvalidInput }
+        if id.is_empty() || !seen.insert(id.clone()) { fail .InvalidInput }
+        let .Some(team) = opt_str(p, "team")? else { fail .InvalidInput }
+        let t = std.text.ascii_lower_str(team)
+        if t != "blue" && t != "red" { fail .InvalidInput }
+        out.push(Player { id: id, team: if t == "blue" { 0 } else { 1 }, agent: opt_str(p, "character")? })
+    }
+    // Blue first, then character ordinal (null last), then puuid ordinal.
+    out.sort_by() { a, b =>
+        if a.team != b.team { return if a.team < b.team { .Less } else { .Greater } }
+        let an = a.agent.is_none()
+        let bn = b.agent.is_none()
+        if an != bn { return if bn { .Less } else { .Greater } }
+        let x = if a.agent is .Some(s) { s.clone() } else { "" }
+        let y = if b.agent is .Some(s) { s.clone() } else { "" }
+        let c = key_order(x, y)
+        if c is .Equal { key_order(a.id, b.id) } else { c }
+    }
+    out
+}
+
+priv fn compare_u64(a: u64, b: u64) -> Ordering {
+    if a < b { .Less } else if a > b { .Greater } else { .Equal }
+}
+
+// Time (null last), type, actor, victim. The sort is stable, so source order breaks ties.
+priv fn event_order(a: Event, b: Event) -> Ordering {
+    if a.untimed != b.untimed { return if b.untimed { .Less } else { .Greater } }
+    if a.time != b.time { return if a.time < b.time { .Less } else { .Greater } }
+    if a.rank != b.rank { return compare_u64(a.rank, b.rank) }
+    if a.actor != b.actor { return compare_u64(a.actor, b.actor) }
+    compare_u64(a.victim, b.victim)
+}
+
+priv fn kill_event(ids: Map<str, u64>, k: std.json.DocNode) -> Event fails { ConvertError } {
+    let time = opt_time(k, "kill_time_in_round")?
+    let actor = known(ids, opt_str(k, "killer_puuid")?)?
+    let victim = known(ids, opt_str(k, "victim_puuid")?)?
+    let items: Vec<str> = []
+    let refs: Vec<u64> = []
+    if opt(k, "assistants") is .Some(list) {
+        if !list.is_array() { fail .InvalidInput }
+        for i in 0..list.len() {
+            let a = object_at(list, i)?
+            let r = required(ids, opt_str(a, "assistant_puuid")?)?
+            items.push("\"p$r\"")
+            refs.push(r)
+        }
+    }
+    let assistants = by_ref(items, refs, ids.len())
+    let weapon_id = name_of(k, "damage_weapon_id", true)?
+    let weapon_name = name_of(k, "damage_weapon_name", false)?
+    let secondary = jb(opt_flag(k, "secondary_fire_mode")?)
+    let pos = source_position(opt(k, "victim_death_location"))?
+    let snaps = snapshots(ids, k, "player_locations_on_kill")?
+    let at_time = jn(time)
+    let who = jref(actor)
+    let whom = jref(victim)
+    let json = "{\"type\":\"kill\",\"timeMs\":$at_time,\"actor\":$who,\"victim\":$whom,\"assistants\":$assistants,\"weapon\":{\"id\":$weapon_id,\"name\":$weapon_name},\"secondaryFire\":$secondary,\"site\":null,\"position\":$pos,\"snapshots\":$snaps}"
+    Event { untimed: time.is_none(), time: time ?? 0, rank: 0, actor: actor, victim: victim, json: json }
+}
+
+// Plant and defuse share a shape; only the source key names differ.
+priv fn spike_event(
+    ids: Map<str, u64>,
+    round: std.json.DocNode,
+    flag: Option<bool>,
+    plant: bool,
+    mut events: Vec<Event>
+) fails { ConvertError } {
+    let kind = if plant { "plant" } else { "defuse" }
+    let source = opt_obj(round, "${kind}_events")?
+    let time: Option<i64> = .None
+    let actor: u64 = std.u64.MAX
+    let site: Option<str> = .None
+    let pos = "null"
+    let snaps = "null"
+    let present = flag ?? false
+    if source is .Some(s) {
+        let time_key = "${kind}_time_in_round"
+        let who_key = if plant { "planted_by" } else { "defused_by" }
+        let where_key = "${kind}_location"
+        time = opt_time(s, time_key)?
+        actor = nested_ref(ids, s, who_key)?
+        if plant { site = opt_str(s, "plant_site")? }
+        pos = source_position(opt(s, where_key))?
+        snaps = snapshots(ids, s, "player_locations_on_${kind}")?
+        present = present || time.is_some() || site.is_some() || opt(s, who_key).is_some() || opt(s, where_key).is_some()
+    }
+    if !present { return }
+    let at_time = jn(time)
+    let who = jref(actor)
+    let where_site = js(site)
+    let json = "{\"type\":\"$kind\",\"timeMs\":$at_time,\"actor\":$who,\"victim\":null,\"assistants\":[],\"weapon\":null,\"secondaryFire\":null,\"site\":$where_site,\"position\":$pos,\"snapshots\":$snaps}"
+    events.push(Event { untimed: time.is_none(), time: time ?? 0, rank: if plant { 1 } else { 2 }, actor: actor, victim: std.u64.MAX, json: json })
+}
+
+priv fn economy_row(i: u64, stat: Option<std.json.DocNode>) -> str fails { ConvertError } {
+    let loadout = "null"
+    let spent = "null"
+    let remaining = "null"
+    let weapon_id = "null"
+    let weapon_name = "null"
+    let armor_id = "null"
+    let armor_name = "null"
+    if stat is .Some(s) {
+        if opt_obj(s, "economy")? is .Some(e) {
+            loadout = jn(opt_int(e, "loadout_value")?)
+            spent = jn(opt_int(e, "spent")?)
+            remaining = jn(opt_int(e, "remaining")?)
+            if opt_obj(e, "weapon")? is .Some(w) {
+                weapon_id = name_of(w, "id", true)?
+                weapon_name = name_of(w, "name", false)?
+            }
+            if opt_obj(e, "armor")? is .Some(a) {
+                armor_id = name_of(a, "id", true)?
+                armor_name = name_of(a, "name", false)?
+            }
+        }
+    }
+    "{\"player\":\"p$i\",\"loadoutValue\":$loadout,\"spent\":$spent,\"remaining\":$remaining,\"weaponId\":$weapon_id,\"weaponName\":$weapon_name,\"armorId\":$armor_id,\"armorName\":$armor_name}"
+}
+
+pub fn convert_node(root: std.json.DocNode, match_index: i64, round_number: i64) -> str fails { ConvertError } {
+    let data = need_array(root, "data")?
+    if match_index < 0 { fail .InvalidInput }
+    let m = object_at(data, match_index.to_u64())?
+    let players = roster(m)?
+    let rounds = need_array(m, "rounds")?
+    if round_number < 1 || round_number.to_u64() > rounds.len() { fail .RoundNotFound }
+    let round = object_at(rounds, round_number.to_u64() - 1)?
+
+    let map: Option<str> = .None
+    if opt_obj(m, "metadata")? is .Some(meta) { map = opt_str(meta, "map")? }
+
+    let ids: Map<str, u64> = Map.new()
+    let player_rows: Vec<str> = []
+    for i in 0..players.len() {
+        let .Some(p) = players.get_view(i) else { fail .InvalidInput }
+        ids.insert(p.id.clone(), i)
+        let team = if p.team == 0 { "blue" } else { "red" }
+        let agent = js(p.agent.clone())
+        player_rows.push("{\"ref\":\"p$i\",\"team\":\"$team\",\"agent\":$agent}")
+    }
+
+    let winner = "null"
+    if opt_str(round, "winning_team")? is .Some(w) {
+        let t = std.text.ascii_lower_str(w)
+        if t != "blue" && t != "red" { fail .InvalidInput }
+        winner = quote(t)
+    }
+    let end = "null"
+    if opt_str(round, "end_type")? is .Some(raw) {
+        let mapped = if raw == "Eliminated" { "eliminated" } else if raw == "Bomb defused" { "defused" } else if raw == "Bomb detonated" { "detonated" } else if raw == "Round timer expired" { "time_expired" } else { "unknown" }
+        end = quote(mapped)
+    }
+    let planted = opt_flag(round, "bomb_planted")?
+    let defused = opt_flag(round, "bomb_defused")?
+
+    let stats = need_array(round, "player_stats")?
+    let stat_index: Map<u64, u64> = Map.new()
+    let events: Vec<Event> = []
+    for i in 0..stats.len() {
+        let stat = object_at(stats, i)?
+        let r = required(ids, opt_str(stat, "player_puuid")?)?
+        if stat_index.contains(r) { fail .InvalidInput }
+        stat_index.insert(r, i)
+        if opt(stat, "kill_events") is .Some(kills) {
+            if !kills.is_array() { fail .InvalidInput }
+            for j in 0..kills.len() { events.push(kill_event(ids, object_at(kills, j)?)?) }
+        }
+    }
+    spike_event(ids, round, planted, true, mut events)?
+    spike_event(ids, round, defused, false, mut events)?
+    events.sort_by(event_order)
+
+    let economy: Vec<str> = []
+    for i in 0..players.len() {
+        let stat: Option<std.json.DocNode> = .None
+        if stat_index.lookup(i) is .Some(at_index) { stat = .Some(at(stats, at_index)?) }
+        economy.push(economy_row(i, stat)?)
+    }
+    let event_rows: Vec<str> = []
+    for e in events { event_rows.push(e.json.clone()) }
+
+    let map_json = js(map)
+    let plant_json = jb(planted)
+    let defuse_json = jb(defused)
+    let player_json = array(player_rows)
+    let economy_json = array(economy)
+    let events_json = array(event_rows)
+    let text = "{\"schemaVersion\":1,\"map\":$map_json,\"roundNumber\":$round_number,\"players\":$player_json,\"outcome\":{\"winningTeam\":$winner,\"endType\":$end,\"bombPlanted\":$plant_json,\"bombDefused\":$defuse_json},\"economy\":$economy_json,\"events\":$events_json}"
+    let doc = parse_json(std.bytes.of_str(text)) catch { std.json.Bad { .. } => fail .InvalidInput }
+    canonical_json(doc.root()) catch { CanonicalError.Invalid => fail .InvalidInput }
+}
+
+pub fn convert_bytes(bytes: [u8], match_index: i64, round_number: i64) -> str fails { ConvertError } {
+    let doc = parse_json(bytes) catch { std.json.Bad { .. } => fail .InvalidJson }
+    convert_node(doc.root(), match_index, round_number)?
+}

@@ -1,0 +1,6 @@
+namespace round_replay
+
+// Reject unpaired UTF-16 surrogates instead of using std.json's replacement default.
+pub fn parse_json(bytes: [u8]) -> std.json.Doc fails { std.json.Bad } {
+    std.json.Doc.parse_bytes_with(bytes, std.json.ParseOptions { max_depth: 64, surrogates: .Reject })?
+}

@@ -1,0 +1,75 @@
+namespace round_replay
+
+// Size and position coverage over every round of every match in one source file.
+priv struct Totals {
+    rounds: u64,
+    converted: u64,
+    canonical_bytes: u64,
+    gzip_bytes: u64,
+    events: u64,
+    positioned_events: u64,
+    snapshots: u64,
+    positioned_snapshots: u64,
+    failures: Map<str, u64>
+}
+
+priv fn measure(replay: str, mut t: Totals) {
+    t.converted += 1
+    t.canonical_bytes += replay.len()
+    t.gzip_bytes += std.compress.gzip.compress(std.bytes.of_str(replay).view_of()).len()
+    let doc = parse_json(std.bytes.of_str(replay)) catch { std.json.Bad { .. } => return }
+    let .Some(events) = doc.root().get("events") else { return }
+    for i in 0..events.len() {
+        let .Some(e) = events.at(i) else { return }
+        t.events += 1
+        if e.get("position") is .Some(p) && !p.is_null() { t.positioned_events += 1 }
+        if e.get("snapshots") is .Some(snaps) {
+            for j in 0..snaps.len() {
+                let .Some(s) = snaps.at(j) else { return }
+                t.snapshots += 1
+                if s.get("position") is .Some(p) && !p.is_null() { t.positioned_snapshots += 1 }
+            }
+        }
+    }
+}
+
+priv fn line(file: str, match_index: u64, t: Totals) -> str {
+    let failures: Vec<str> = []
+    for name in ["invalid_input", "round_not_found", "unknown_player"] {
+        if t.failures.lookup(name) is .Some(n) { failures.push("\"$name\":$n") }
+    }
+    let failed = std.text.join(failures, ",")
+    let out = std.bytes.Bytes.new()
+    std.json.push_str(mut out, file)
+    let quoted = out.to_str() catch { std.Malformed { .. } => "null" }
+    "{\"file\":$quoted,\"matchIndex\":$match_index,\"rounds\":${t.rounds},\"converted\":${t.converted},\"failures\":{$failed},\"canonicalBytes\":${t.canonical_bytes},\"gzipBytes\":${t.gzip_bytes},\"events\":${t.events},\"eventsWithPosition\":${t.positioned_events},\"snapshots\":${t.snapshots},\"snapshotsWithPosition\":${t.positioned_snapshots}}\n"
+}
+
+// One JSON line per match. An unusable document fails as a whole.
+pub fn report_lines(file: str, bytes: [u8]) -> str fails { ConvertError } {
+    let doc = parse_json(bytes) catch { std.json.Bad { .. } => fail .InvalidJson }
+    let .Some(data) = doc.root().get("data") else { fail .InvalidInput }
+    if !data.is_array() { fail .InvalidInput }
+    let text = ""
+    for m in 0..data.len() {
+        let t = Totals { rounds: 0, converted: 0, canonical_bytes: 0, gzip_bytes: 0, events: 0, positioned_events: 0, snapshots: 0, positioned_snapshots: 0, failures: Map.new() }
+        if data.at(m) is .Some(one) && one.get("rounds") is .Some(rounds) { t.rounds = rounds.len() }
+        for r in 0..t.rounds {
+            let replay = convert_node(doc.root(), m.to_i64(), (r + 1).to_i64()) catch {
+                ConvertError.InvalidJson => "invalid_input",
+                ConvertError.InvalidInput => "invalid_input",
+                ConvertError.RoundNotFound => "round_not_found",
+                ConvertError.UnknownPlayer => "unknown_player"
+            }
+            // A replay is an object; anything else is an error code.
+            if replay.starts_with("{") {
+                measure(replay, mut t)
+            } else {
+                let n = t.failures.lookup(replay) ?? 0
+                t.failures.insert(replay.clone(), n + 1)
+            }
+        }
+        text.push(line(file, m, t))
+    }
+    text
+}

@@ -1,0 +1,27 @@
+namespace round_replay
+
+priv fn json_of(n: std.json.DocNode, k: str) -> str {
+    let .Some(v) = n.get(k) else { return "missing" }
+    if v.is_null() { "null" } else { v.encode() }
+}
+
+test "hand-checked opening duels and clutches" {
+    provide { std.sys.Host } {
+        let table = parse_json(std.sys.Fs.read("cases/analysis.json")?)?
+        assert table.root().len() == 5
+        for i in 0..table.root().len() {
+            let .Some(c) = table.root().at(i) else { assert false; return }
+            let .Some(input) = c.get("input") else { assert false; return }
+            let path = input.as_str() ?? ""
+            let .Some(m) = c.get("matchIndex") else { assert false; return }
+            let .Some(r) = c.get("round") else { assert false; return }
+            let replay = convert_bytes(std.sys.Fs.read("../../$path")?, m.as_i64() ?? -1, r.as_i64() ?? -1)?
+            assert validate_json(std.bytes.of_str(replay)) == ""
+            let doc = parse_json(std.bytes.of_str(replay))?
+            let clutchers = json_of(c, "clutchers")
+            let opener = json_of(c, "opener")
+            let victim = json_of(c, "victim")
+            assert analyze_node(doc.root())? == "{\"clutchers\":$clutchers,\"opener\":$opener,\"victim\":$victim}"
+        }
+    }
+}

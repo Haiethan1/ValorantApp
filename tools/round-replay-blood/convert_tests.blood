@@ -1,0 +1,60 @@
+namespace round_replay
+
+priv fn result(path: str, match_index: i64, round: i64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read("../../$path")?
+    convert_bytes(bytes, match_index, round) catch { ConvertError.InvalidJson => "invalid_json", ConvertError.InvalidInput => "invalid_input", ConvertError.RoundNotFound => "round_not_found", ConvertError.UnknownPlayer => "unknown_player" }
+}
+
+priv fn str_field(n: std.json.DocNode, k: str) -> str {
+    let .Some(v) = n.get(k) else { return "" }
+    v.as_str() ?? ""
+}
+
+test "every manifest convert case" {
+    provide { std.sys.Host } {
+        let manifest = parse_json(std.sys.Fs.read("../../contracts/round-replay/v1/manifest.json")?)?
+        let .Some(cases) = manifest.root().get("convertCases") else { assert false; return }
+        assert cases.len() > 0
+        for i in 0..cases.len() {
+            let .Some(c) = cases.at(i) else { assert false; return }
+            let .Some(input) = c.get("input") else { assert false; return }
+            let .Some(m) = input.get("matchIndex") else { assert false; return }
+            let .Some(r) = input.get("round") else { assert false; return }
+            let actual = result(str_field(input, "path"), m.as_i64() ?? -1, r.as_i64() ?? -1)?
+            let error = str_field(c, "error")
+            if error != "" {
+                let _ = dbg(str_field(c, "id"))
+                assert actual == error
+            } else {
+                let path = str_field(c, "expected")
+                let expected = parse_json(std.sys.Fs.read("../../$path")?)?
+                let _ = dbg(str_field(c, "id"))
+                assert actual == canonical_json(expected.root())?
+                assert actual == result(str_field(input, "path"), m.as_i64() ?? -1, r.as_i64() ?? -1)?
+            }
+        }
+    }
+}
+
+priv fn code_of(input: str, match_index: i64, round: i64) -> str {
+    convert_bytes(std.bytes.of_str(input), match_index, round) catch { ConvertError.InvalidJson => "invalid_json", ConvertError.InvalidInput => "invalid_input", ConvertError.RoundNotFound => "round_not_found", ConvertError.UnknownPlayer => "unknown_player" }
+}
+
+test "error order and corrupt input" {
+    assert code_of("{", 0, 0) == "invalid_json"
+    assert code_of("{\"data\":[", 0, 1) == "invalid_json"
+    assert code_of("{}", 0, 0) == "invalid_input"
+    let empty = "{\"data\":[{\"players\":{\"all_players\":[]},\"rounds\":[]}]}"
+    assert code_of(empty, 0, 0) == "round_not_found"
+    assert code_of(empty, 0, -9223372036854775807) == "round_not_found"
+    assert code_of(empty, -1, 1) == "invalid_input"
+    assert code_of(empty, 9223372036854775807, 1) == "invalid_input"
+    let head = "{\"data\":[{\"players\":{\"all_players\":[{\"puuid\":\"a\",\"team\":\"Red\"}]},\"rounds\":[{\"player_stats\":[{\"player_puuid\":\"a\",\"kill_events\":[{"
+    let tail = "}]}]}]}]}"
+    assert code_of("$head\"kill_time_in_round\":-1$tail", 0, 1) == "invalid_input"
+    assert code_of("$head\"kill_time_in_round\":1.0$tail", 0, 1) == "invalid_input"
+    assert code_of("$head\"victim_death_location\":{\"x\":1}$tail", 0, 1) == "invalid_input"
+    assert code_of("$head\"player_locations_on_kill\":[{\"player_puuid\":\"a\",\"view_radians\":1e300}]$tail", 0, 1) == "invalid_input"
+    assert code_of("$head\"killer_puuid\":\"b\"$tail", 0, 1) == "unknown_player"
+    assert code_of("$head\"player_locations_on_kill\":[{\"player_puuid\":\"a\",\"view_radians\":-1.0625}]$tail", 0, 1).contains("\"facingMilliRad\":-1063")
+}

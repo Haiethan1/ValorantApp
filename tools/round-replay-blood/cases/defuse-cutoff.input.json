@@ -1,0 +1,149 @@
+{
+  "data": [
+    {
+      "metadata": {
+        "map": "Synthetic",
+        "mode": "Competitive",
+        "matchid": "synthetic-cutoff"
+      },
+      "players": {
+        "all_players": [
+          {
+            "puuid": "synthetic-a",
+            "team": "Blue",
+            "character": "A"
+          },
+          {
+            "puuid": "synthetic-b",
+            "team": "Blue",
+            "character": "B"
+          },
+          {
+            "puuid": "synthetic-c",
+            "team": "Red",
+            "character": "C"
+          },
+          {
+            "puuid": "synthetic-d",
+            "team": "Red",
+            "character": "D"
+          },
+          {
+            "puuid": "synthetic-e",
+            "team": "Red",
+            "character": "E"
+          }
+        ]
+      },
+      "rounds": [
+        {
+          "winning_team": "Blue",
+          "end_type": "Bomb defused",
+          "bomb_planted": true,
+          "bomb_defused": true,
+          "plant_events": {
+            "plant_time_in_round": 10
+          },
+          "defuse_events": {
+            "defuse_time_in_round": 100
+          },
+          "player_stats": [
+            {
+              "player_puuid": "synthetic-a",
+              "kill_events": [
+                {
+                  "kill_time_in_round": 50,
+                  "killer_puuid": "synthetic-a",
+                  "victim_puuid": "synthetic-e",
+                  "assistants": [],
+                  "player_locations_on_kill": [
+                    {
+                      "player_puuid": "synthetic-a",
+                      "location": {
+                        "x": 0,
+                        "y": 0
+                      },
+                      "view_radians": 0,
+                      "player_team": "Blue"
+                    },
+                    {
+                      "player_puuid": "synthetic-b",
+                      "location": {
+                        "x": 0,
+                        "y": 0
+                      },
+                      "view_radians": 0,
+                      "player_team": "Blue"
+                    },
+                    {
+                      "player_puuid": "synthetic-c",
+                      "location": {
+                        "x": 0,
+                        "y": 0
+                      },
+                      "view_radians": 0,
+                      "player_team": "Red"
+                    },
+                    {
+                      "player_puuid": "synthetic-d",
+                      "location": {
+                        "x": 0,
+                        "y": 0
+                      },
+                      "view_radians": 0,
+                      "player_team": "Red"
+                    }
+                  ],
+                  "killer_team": "Blue",
+                  "victim_team": "Red"
+                }
+              ]
+            },
+            {
+              "player_puuid": "synthetic-c",
+              "kill_events": [
+                {
+                  "kill_time_in_round": 200,
+                  "killer_puuid": "synthetic-c",
+                  "victim_puuid": "synthetic-b",
+                  "assistants": [],
+                  "player_locations_on_kill": [
+                    {
+                      "player_puuid": "synthetic-a",
+                      "location": {
+                        "x": 0,
+                        "y": 0
+                      },
+                      "view_radians": 0,
+                      "player_team": "Blue"
+                    },
+                    {
+                      "player_puuid": "synthetic-c",
+                      "location": {
+                        "x": 0,
+                        "y": 0
+                      },
+                      "view_radians": 0,
+                      "player_team": "Red"
+                    },
+                    {
+                      "player_puuid": "synthetic-d",
+                      "location": {
+                        "x": 0,
+                        "y": 0
+                      },
+                      "view_radians": 0,
+                      "player_team": "Red"
+                    }
+                  ],
+                  "killer_team": "Red",
+                  "victim_team": "Blue"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
