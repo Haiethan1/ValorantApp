@@ -630,72 +630,6 @@
     "method": "LogMatch"
   },
   {
-    "id": "26054ede",
-    "level": "WRN",
-    "prefix": "Backfill MMR request returned {Status}.",
-    "template": "Backfill MMR request returned {Status}.",
-    "literals": [
-      "Backfill MMR request returned {Status}."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "BackfillAsync"
-  },
-  {
-    "id": "f7d1b640",
-    "level": "WRN",
-    "prefix": "Backfill MMR unavailable ({ErrorType}); RR remains unknown.",
-    "template": "Backfill MMR unavailable ({ErrorType}); RR remains unknown.",
-    "literals": [
-      "Backfill MMR unavailable ({ErrorType}); RR remains unknown."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "BackfillAsync"
-  },
-  {
-    "id": "f4a4ed46",
-    "level": "WRN",
-    "prefix": "Backfill deferred: HenrikDev could not be reached.",
-    "template": "Backfill deferred: HenrikDev could not be reached.",
-    "literals": [
-      "Backfill deferred: HenrikDev could not be reached."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "BackfillAsync"
-  },
-  {
-    "id": "d38ae880",
-    "level": "WRN",
-    "prefix": "Backfill failed ({ErrorType}).",
-    "template": "Backfill failed ({ErrorType}).",
-    "literals": [
-      "Backfill failed ({ErrorType})."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "BackfillAsync"
-  },
-  {
-    "id": "b004f9d0",
-    "level": "WRN",
-    "prefix": "Backfill match failed ({ErrorType}).",
-    "template": "Backfill match failed ({ErrorType}).",
-    "literals": [
-      "Backfill match failed ({ErrorType})."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "BackfillAsync"
-  },
-  {
-    "id": "0f333def",
-    "level": "WRN",
-    "prefix": "Backfill match request returned {Status}.",
-    "template": "Backfill match request returned {Status}.",
-    "literals": [
-      "Backfill match request returned {Status}."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "BackfillAsync"
-  },
-  {
     "id": "ececc990",
     "level": "WRN",
     "prefix": "Could not read daily_report_status.",
@@ -718,53 +652,6 @@
     "method": "BaseValorantProgram"
   },
   {
-    "id": "a22fbfa0",
-    "level": "ERR",
-    "prefix": "Failed to get the last match (",
-    "template": "Failed to get the last match ({*}). See the API log (apilogs.txt) for details.",
-    "literals": [
-      "Failed to get the last match (",
-      "). See the API log (apilogs.txt) for details."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "GetLastMatchOrNull"
-  },
-  {
-    "id": "3451c962",
-    "level": "ERR",
-    "prefix": "Failed to get the last match for PUUID: ",
-    "template": "Failed to get the last match for PUUID: {*}. The request timed out.",
-    "literals": [
-      "Failed to get the last match for PUUID: ",
-      ". The request timed out."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "GetLastMatchOrNull"
-  },
-  {
-    "id": "2466271a",
-    "level": "ERR",
-    "prefix": "Failed to get the last match for PUUID: ",
-    "template": "Failed to get the last match for PUUID: {*}. {*}",
-    "literals": [
-      "Failed to get the last match for PUUID: ",
-      ". "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "GetLastMatchOrNull"
-  },
-  {
-    "id": "3c824e43",
-    "level": "WRN",
-    "prefix": "Failed to get the last match: ",
-    "template": "Failed to get the last match: {*}",
-    "literals": [
-      "Failed to get the last match: "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "GetLastMatchOrNull"
-  },
-  {
     "id": "9a2048ed",
     "level": "ERR",
     "prefix": "Could not find Valorant user with PUUID: ",
@@ -774,72 +661,6 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "GetValorantUser"
-  },
-  {
-    "id": "a5d3ca1f",
-    "level": "INF",
-    "prefix": "Match stats updated for ",
-    "template": "Match stats updated for {*}#{*}. Match ID: {*}, Match Date: {*}",
-    "literals": [
-      "Match stats updated for ",
-      "#",
-      ". Match ID: ",
-      ", Match Date: "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "ProcessPolledMatch"
-  },
-  {
-    "id": "bf60505f",
-    "level": "WRN",
-    "prefix": "MMR history unavailable for match ",
-    "template": "MMR history unavailable for match {*}; saving as pending ({*}).",
-    "literals": [
-      "MMR history unavailable for match ",
-      "; saving as pending (",
-      ")."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "ProcessPolledMatch"
-  },
-  {
-    "id": "2f0cd8ce",
-    "level": "WRN",
-    "prefix": "Match stats did not update for ",
-    "template": "Match stats did not update for {*}#{*}.\n{*}",
-    "literals": [
-      "Match stats did not update for ",
-      "#",
-      ".\n"
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "ProcessPolledMatch"
-  },
-  {
-    "id": "950a8a7e",
-    "level": "ERR",
-    "prefix": "Failed to save match id ",
-    "template": "Failed to save match id {*}; nothing was stored, so it is tried again on a later tick. {*}",
-    "literals": [
-      "Failed to save match id ",
-      "; nothing was stored, so it is tried again on a later tick. "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "QueueRecaps"
-  },
-  {
-    "id": "cc4112ec",
-    "level": "ERR",
-    "prefix": "",
-    "template": "{*}: Failed to send recap for match id {*} to channel {*} (Discord code {*}). {*}",
-    "literals": [
-      ": Failed to send recap for match id ",
-      " to channel ",
-      " (Discord code ",
-      "). "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "QueueRecaps"
   },
   {
     "id": "7d390a59",
@@ -865,71 +686,12 @@
     "method": "RunDailyStatusTimer"
   },
   {
-    "id": "c6fc23a0",
-    "level": "INF",
-    "prefix": "",
-    "template": "{*}: Successfully sending users data for match id {*}",
-    "literals": [
-      ": Successfully sending users data for match id "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendMatchRecap"
-  },
-  {
-    "id": "97308b4d",
-    "level": "ERR",
-    "prefix": "",
-    "template": "{*}: Failed to send recap for match id {*} to channel {*} (Discord code {*}). {*}",
-    "literals": [
-      ": Failed to send recap for match id ",
-      " to channel ",
-      " (Discord code ",
-      "). "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendNewMatches"
-  },
-  {
-    "id": "88277e32",
-    "level": "ERR",
-    "prefix": "",
-    "template": "{*}: Found 0 match stats for match id - {*}. Should never get to this.",
-    "literals": [
-      ": Found 0 match stats for match id - ",
-      ". Should never get to this."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendNewMatches"
-  },
-  {
     "id": "13e04114",
     "level": "WRN",
     "prefix": "Report catch-up failed ({ErrorType}).",
     "template": "Report catch-up failed ({ErrorType}).",
     "literals": [
       "Report catch-up failed ({ErrorType})."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendNewMatches"
-  },
-  {
-    "id": "7acd53d7",
-    "level": "WRN",
-    "prefix": "Silent match storage failed ({ErrorType}).",
-    "template": "Silent match storage failed ({ErrorType}).",
-    "literals": [
-      "Silent match storage failed ({ErrorType})."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "SendNewMatches"
-  },
-  {
-    "id": "a3cce6df",
-    "level": "WRN",
-    "prefix": "Streak lookup failed ({ErrorType}).",
-    "template": "Streak lookup failed ({ErrorType}).",
-    "literals": [
-      "Streak lookup failed ({ErrorType})."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "SendNewMatches"
@@ -1032,161 +794,6 @@
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateCurrentTierAllUsers"
-  },
-  {
-    "id": "9f454881",
-    "level": "DBG",
-    "prefix": "No matches returned. PUUID: ",
-    "template": "No matches returned. PUUID: {*}",
-    "literals": [
-      "No matches returned. PUUID: "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
-    "id": "23359443",
-    "level": "ERR",
-    "prefix": "API request failed in ",
-    "template": "API request failed in {*} ({*}). See the API log (apilogs.txt) for details.",
-    "literals": [
-      "API request failed in ",
-      " (",
-      "). See the API log (apilogs.txt) for details."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
-    "id": "ce7a722a",
-    "level": "ERR",
-    "prefix": "API request failed when updating user (",
-    "template": "API request failed when updating user ({*}). See the API log (apilogs.txt) for details.",
-    "literals": [
-      "API request failed when updating user (",
-      "). See the API log (apilogs.txt) for details."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
-    "id": "fe3e37c3",
-    "level": "ERR",
-    "prefix": "Error in ",
-    "template": "Error in {*}: {*}",
-    "literals": [
-      "Error in ",
-      ": "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
-    "id": "3d15979b",
-    "level": "ERR",
-    "prefix": "Error updating user: ",
-    "template": "Error updating user: {*}",
-    "literals": [
-      "Error updating user: "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
-    "id": "2dd07e40",
-    "level": "ERR",
-    "prefix": "Error: ",
-    "template": "Error: {*} - in {*}",
-    "literals": [
-      "Error: ",
-      " - in "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
-    "id": "0fbd63d4",
-    "level": "ERR",
-    "prefix": "Error: ",
-    "template": "Error: {*} - updating poll cursor in {*}",
-    "literals": [
-      "Error: ",
-      " - updating poll cursor in "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
-    "id": "e65c69e0",
-    "level": "ERR",
-    "prefix": "Error: ",
-    "template": "Error: {*} - when updating user {*}",
-    "literals": [
-      "Error: ",
-      " - when updating user "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
-    "id": "23895e92",
-    "level": "ERR",
-    "prefix": "Poll tick exceeded ",
-    "template": "Poll tick exceeded {*}s deadline: {*} of {*} players were not finished.",
-    "literals": [
-      "Poll tick exceeded ",
-      "s deadline: ",
-      " of ",
-      " players were not finished."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
-    "id": "5fe99ba9",
-    "level": "WRN",
-    "prefix": "Competitive match recovery failed (",
-    "template": "Competitive match recovery failed ({*}).",
-    "literals": [
-      "Competitive match recovery failed (",
-      ")."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
-    "id": "eafbd42a",
-    "level": "WRN",
-    "prefix": "Competitive recovery did not return the match from MMR history.",
-    "template": "Competitive recovery did not return the match from MMR history.",
-    "literals": [
-      "Competitive recovery did not return the match from MMR history."
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
-    "id": "c348c265",
-    "level": "WRN",
-    "prefix": "MatchJson is null or incorrect. PUUID: ",
-    "template": "MatchJson is null or incorrect. PUUID: {*}, status: {*}",
-    "literals": [
-      "MatchJson is null or incorrect. PUUID: ",
-      ", status: "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
-    "id": "337e87e7",
-    "level": "WRN",
-    "prefix": "MatchTasks not found for PUUID: ",
-    "template": "MatchTasks not found for PUUID: {*}",
-    "literals": [
-      "MatchTasks not found for PUUID: "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
   },
   {
     "id": "fd7338ba",
@@ -1353,6 +960,399 @@
     ],
     "file": "ValorantApp/Valorant/DailyReports.cs",
     "method": "SendWeeklyStories"
+  },
+  {
+    "id": "761bcc09",
+    "level": "WRN",
+    "prefix": "Backfill MMR request returned {Status}.",
+    "template": "Backfill MMR request returned {Status}.",
+    "literals": [
+      "Backfill MMR request returned {Status}."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "2a40cf1f",
+    "level": "WRN",
+    "prefix": "Backfill MMR unavailable ({ErrorType}); RR remains unknown.",
+    "template": "Backfill MMR unavailable ({ErrorType}); RR remains unknown.",
+    "literals": [
+      "Backfill MMR unavailable ({ErrorType}); RR remains unknown."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "c47c39cb",
+    "level": "WRN",
+    "prefix": "Backfill deferred: HenrikDev could not be reached.",
+    "template": "Backfill deferred: HenrikDev could not be reached.",
+    "literals": [
+      "Backfill deferred: HenrikDev could not be reached."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "efa028e8",
+    "level": "WRN",
+    "prefix": "Backfill failed ({ErrorType}).",
+    "template": "Backfill failed ({ErrorType}).",
+    "literals": [
+      "Backfill failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "14cbaa8c",
+    "level": "WRN",
+    "prefix": "Backfill match failed ({ErrorType}).",
+    "template": "Backfill match failed ({ErrorType}).",
+    "literals": [
+      "Backfill match failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "6dd240b6",
+    "level": "WRN",
+    "prefix": "Backfill match request returned {Status}.",
+    "template": "Backfill match request returned {Status}.",
+    "literals": [
+      "Backfill match request returned {Status}."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "BackfillAsync"
+  },
+  {
+    "id": "f657b361",
+    "level": "ERR",
+    "prefix": "Failed to get the last match (",
+    "template": "Failed to get the last match ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "Failed to get the last match (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "GetLastMatchOrNull"
+  },
+  {
+    "id": "5b29ee7b",
+    "level": "ERR",
+    "prefix": "Failed to get the last match for PUUID: ",
+    "template": "Failed to get the last match for PUUID: {*}. The request timed out.",
+    "literals": [
+      "Failed to get the last match for PUUID: ",
+      ". The request timed out."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "GetLastMatchOrNull"
+  },
+  {
+    "id": "63bbf9b9",
+    "level": "ERR",
+    "prefix": "Failed to get the last match for PUUID: ",
+    "template": "Failed to get the last match for PUUID: {*}. {*}",
+    "literals": [
+      "Failed to get the last match for PUUID: ",
+      ". "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "GetLastMatchOrNull"
+  },
+  {
+    "id": "50ec6b68",
+    "level": "WRN",
+    "prefix": "Failed to get the last match: ",
+    "template": "Failed to get the last match: {*}",
+    "literals": [
+      "Failed to get the last match: "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "GetLastMatchOrNull"
+  },
+  {
+    "id": "6dea53f5",
+    "level": "INF",
+    "prefix": "Match stats updated for ",
+    "template": "Match stats updated for {*}#{*}. Match ID: {*}, Match Date: {*}",
+    "literals": [
+      "Match stats updated for ",
+      "#",
+      ". Match ID: ",
+      ", Match Date: "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "ProcessPolledMatch"
+  },
+  {
+    "id": "4d35bb8b",
+    "level": "WRN",
+    "prefix": "MMR history unavailable for match ",
+    "template": "MMR history unavailable for match {*}; saving as pending ({*}).",
+    "literals": [
+      "MMR history unavailable for match ",
+      "; saving as pending (",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "ProcessPolledMatch"
+  },
+  {
+    "id": "7a0c98ed",
+    "level": "WRN",
+    "prefix": "Match stats did not update for ",
+    "template": "Match stats did not update for {*}#{*}.\n{*}",
+    "literals": [
+      "Match stats did not update for ",
+      "#",
+      ".\n"
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "ProcessPolledMatch"
+  },
+  {
+    "id": "f92aed04",
+    "level": "ERR",
+    "prefix": "Failed to save match id ",
+    "template": "Failed to save match id {*}; nothing was stored, so it is tried again on a later tick. {*}",
+    "literals": [
+      "Failed to save match id ",
+      "; nothing was stored, so it is tried again on a later tick. "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "QueueRecaps"
+  },
+  {
+    "id": "e9663f80",
+    "level": "ERR",
+    "prefix": "",
+    "template": "{*}: Failed to send recap for match id {*} to channel {*} (Discord code {*}). {*}",
+    "literals": [
+      ": Failed to send recap for match id ",
+      " to channel ",
+      " (Discord code ",
+      "). "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "QueueRecaps"
+  },
+  {
+    "id": "f038e2f3",
+    "level": "INF",
+    "prefix": "",
+    "template": "{*}: Successfully sending users data for match id {*}",
+    "literals": [
+      ": Successfully sending users data for match id "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "SendMatchRecap"
+  },
+  {
+    "id": "c19ea082",
+    "level": "ERR",
+    "prefix": "",
+    "template": "{*}: Failed to send recap for match id {*} to channel {*} (Discord code {*}). {*}",
+    "literals": [
+      ": Failed to send recap for match id ",
+      " to channel ",
+      " (Discord code ",
+      "). "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "SendNewMatches"
+  },
+  {
+    "id": "c10d0c9d",
+    "level": "ERR",
+    "prefix": "",
+    "template": "{*}: Found 0 match stats for match id - {*}. Should never get to this.",
+    "literals": [
+      ": Found 0 match stats for match id - ",
+      ". Should never get to this."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "SendNewMatches"
+  },
+  {
+    "id": "d77de5b2",
+    "level": "WRN",
+    "prefix": "Silent match storage failed ({ErrorType}).",
+    "template": "Silent match storage failed ({ErrorType}).",
+    "literals": [
+      "Silent match storage failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "SendNewMatches"
+  },
+  {
+    "id": "517ec809",
+    "level": "WRN",
+    "prefix": "Streak lookup failed ({ErrorType}).",
+    "template": "Streak lookup failed ({ErrorType}).",
+    "literals": [
+      "Streak lookup failed ({ErrorType})."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "SendNewMatches"
+  },
+  {
+    "id": "0e4e47f5",
+    "level": "DBG",
+    "prefix": "No matches returned. PUUID: ",
+    "template": "No matches returned. PUUID: {*}",
+    "literals": [
+      "No matches returned. PUUID: "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "c7dfd840",
+    "level": "ERR",
+    "prefix": "API request failed in ",
+    "template": "API request failed in {*} ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "API request failed in ",
+      " (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "3d7a2913",
+    "level": "ERR",
+    "prefix": "API request failed when updating user (",
+    "template": "API request failed when updating user ({*}). See the API log (apilogs.txt) for details.",
+    "literals": [
+      "API request failed when updating user (",
+      "). See the API log (apilogs.txt) for details."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "708753a6",
+    "level": "ERR",
+    "prefix": "Error in ",
+    "template": "Error in {*}: {*}",
+    "literals": [
+      "Error in ",
+      ": "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "e97acc1e",
+    "level": "ERR",
+    "prefix": "Error updating user: ",
+    "template": "Error updating user: {*}",
+    "literals": [
+      "Error updating user: "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "9b42678f",
+    "level": "ERR",
+    "prefix": "Error: ",
+    "template": "Error: {*} - in {*}",
+    "literals": [
+      "Error: ",
+      " - in "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "c5f5846d",
+    "level": "ERR",
+    "prefix": "Error: ",
+    "template": "Error: {*} - updating poll cursor in {*}",
+    "literals": [
+      "Error: ",
+      " - updating poll cursor in "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "9e0d8750",
+    "level": "ERR",
+    "prefix": "Error: ",
+    "template": "Error: {*} - when updating user {*}",
+    "literals": [
+      "Error: ",
+      " - when updating user "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "2f3b11d3",
+    "level": "ERR",
+    "prefix": "Poll tick exceeded ",
+    "template": "Poll tick exceeded {*}s deadline: {*} of {*} players were not finished.",
+    "literals": [
+      "Poll tick exceeded ",
+      "s deadline: ",
+      " of ",
+      " players were not finished."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "63eecd40",
+    "level": "WRN",
+    "prefix": "Competitive match recovery failed (",
+    "template": "Competitive match recovery failed ({*}).",
+    "literals": [
+      "Competitive match recovery failed (",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "c19cd153",
+    "level": "WRN",
+    "prefix": "Competitive recovery did not return the match from MMR history.",
+    "template": "Competitive recovery did not return the match from MMR history.",
+    "literals": [
+      "Competitive recovery did not return the match from MMR history."
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "5db191b1",
+    "level": "WRN",
+    "prefix": "MatchJson is null or incorrect. PUUID: ",
+    "template": "MatchJson is null or incorrect. PUUID: {*}, status: {*}",
+    "literals": [
+      "MatchJson is null or incorrect. PUUID: ",
+      ", status: "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "UpdateMatchQueueUsers"
+  },
+  {
+    "id": "d933dc24",
+    "level": "WRN",
+    "prefix": "MatchTasks not found for PUUID: ",
+    "template": "MatchTasks not found for PUUID: {*}",
+    "literals": [
+      "MatchTasks not found for PUUID: "
+    ],
+    "file": "ValorantApp/Valorant/MatchProcessor.cs",
+    "method": "UpdateMatchQueueUsers"
   },
   {
     "id": "1b1650e0",
