@@ -46,4 +46,15 @@ cmp "$out/first" "$out/second"
 [ "$(tail -c 1 "$out/first")" = "}" ]
 expect 0 "" compare "$out/first" $c/lotus-r5-clutch.expected.json
 
+# Coverage counted by hand from the raw file: 3 kills, all with a death location; 2 snapshots, 1 with a location.
+expect 0 '{"file":"synthetic-partial-positions.input.json","matchIndex":0,"rounds":1,"converted":1,"failures":{},"canonicalBytes":1196,"gzipBytes":394,"events":3,"eventsWithPosition":3,"snapshots":2,"snapshotsWithPosition":1}
+' report $c/synthetic-partial-positions.input.json
+expect 0 '{"clutchers":["p3"],"opener":"p7","victim":"p0"}' analyze $c/lotus-r5-clutch.expected.json
+
+# A leading byte order mark is rejected; U+FEFF inside a string is ordinary text.
+printf '\357\273\277{"data":[]}' >"$out/bom.json"
+expect 10 "$(error invalid_json)" convert "$out/bom.json" 0 1
+printf '{"data":[{"metadata":{"map":"\357\273\277"},"players":{"all_players":[]},"rounds":[{"player_stats":[]}]}]}' >"$out/feff.json"
+"$out/rr" convert "$out/feff.json" 0 1 >/dev/null
+
 [ "$fail" = 0 ] && echo "CLI checks passed"

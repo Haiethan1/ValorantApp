@@ -64,3 +64,12 @@ test "validation checks every committed replay and reject case" {
 test "an unpaired surrogate is an invalid replay, as in C#" {
     assert validate_json(std.bytes.of_str("{\"map\":\"\\ud800\"}")) == "invalid_replay"
 }
+
+test "nesting past the limit is invalid JSON, not a bad replay" {
+    let open = "["
+    let close = "]"
+    let deep = ""
+    for i in 0..65 { deep.push(open) }
+    for i in 0..65 { deep.push(close) }
+    assert validate_json(std.bytes.of_str(deep)) == "invalid_json"
+}

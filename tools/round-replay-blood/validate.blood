@@ -119,7 +119,7 @@ priv fn valid_events(events: std.json.DocNode, count: u64) -> bool {
 pub fn validate_json(bytes: [u8]) -> str {
     let doc = parse_json(bytes) catch {
         // Like the C# validator, an unpaired surrogate escape is a bad replay, not bad JSON.
-        std.json.Bad { .. } => return if (try std.json.Doc.parse_bytes(bytes)).is_ok() { "invalid_replay" } else { "invalid_json" }
+        std.json.Bad { .. } => return if (try std.json.Doc.parse_bytes_with(bytes, std.json.ParseOptions { max_depth: 64, surrogates: .Replace })).is_ok() { "invalid_replay" } else { "invalid_json" }
     }
     let root = doc.root()
     if !root.is_object() { return "invalid_replay" }

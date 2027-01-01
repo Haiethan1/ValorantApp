@@ -84,7 +84,9 @@ own with Blood's `std.compress.gzip` at its default level (6). "Positions" count
 | `Matches_11_2_2023.json` | 3 | 23/23 | 175755 | 34372 | 186/186 | 1064/1064 |
 | `Matches_11_2_2023.json` | 4 | 23/23 | 173090 | 33616 | 179/179 | 1042/1042 |
 | `Matches_11_4_2023.json` | 0 | 21/21 | 161496 | 31876 | 171/171 | 980/980 |
+| `synthetic-partial-positions.input.json` | 0 | 1/1 | 1196 | 394 | 3/3 | 1/2 |
 
+- The synthetic contract input is the one case with a missing position (hand-counted in `test.sh`).
 - Match 2 of `Matches_10_31_2023.json` (Spike Rush) has no snapshots in the source, so there are none to place.
 - The Deathmatch fixture converts nothing (`invalid_input`): its players are not on Red or Blue, which the contract rejects.
 - macOS arm64 and Linux x86-64 produced byte-identical `report` output for the `Matches_*` fixtures.
@@ -111,6 +113,6 @@ The C# candidate (#474) may choose differently; #476 should compare.
 - A `player_stats` entry with no or an empty `player_puuid` is `invalid_input`. An empty killer, victim, planter or
   defuser puuid is null.
 - A wrong JSON type in a field the converter reads is `invalid_input`. Fields it does not read are not checked.
-- An unpaired surrogate escape or a byte order mark anywhere in a source file is `invalid_json`. Nesting is limited to 64.
+- An unpaired surrogate escape or a leading byte order mark is `invalid_json`. Nesting is limited to 64.
 - With a duplicate key in the source, the last one wins, as in .NET.
 - `report` stops with an error on a file that is not a match list, and counts per-round failures otherwise.

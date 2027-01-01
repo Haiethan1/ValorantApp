@@ -26,7 +26,7 @@ priv fn diagnose(text: str) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("round-replay: $text")
 }
 
-// stdout carries only the error object; the exit code survives a failed write.
+// stdout carries only the error object; if that cannot be written, the exit code is 3.
 priv fn refuse(code: str) -> u8 needs { std.sys.Stdio } {
     diagnose(code)
     let written = write("{\"error\":\"$code\"}")
