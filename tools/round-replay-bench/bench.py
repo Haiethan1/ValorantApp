@@ -150,7 +150,7 @@ def main():
     parser.add_argument('--skip-build', action='store_true')
     parser.add_argument('--impl', action='append', default=[])
     parser.add_argument('--repetitions', type=int, default=5)
-    parser.add_argument('--warmups', type=int, default=1)
+    parser.add_argument('--warmups', type=int, default=6)  # .NET needs about 5 passes of 100 matches to finish tiering up
     parser.add_argument('--passes', type=int, default=3)
     parser.add_argument('--timeout', type=float, default=3600)
     parser.add_argument('--out', type=pathlib.Path, default=ROOT/'tools/bin/round-replay-bench')
