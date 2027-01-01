@@ -7,6 +7,7 @@ dotnet run --project RoundReplayCli -- convert input.json 0 1
 dotnet run --project RoundReplayCli -- analyze input.json 0 1
 dotnet run --project RoundReplayCli -- validate replay.json
 dotnet run --project RoundReplayCli -- compare expected.json actual.json
+dotnet run --project RoundReplayCli -- batch <passes> <listfile>
 ```
 
 Conversion and analysis write canonical UTF-8 JSON without a newline. Validate and compare are silent on success; compare also returns 1 for unequal replays. Contract errors return 1 with `{"error":"code"}` on stdout; usage and file errors return 2 and a diagnostic on stderr.
@@ -31,7 +32,7 @@ python3 -I RoundReplayCli/conformance.py \
 
 The release output is framework-dependent; AOT is self-contained. Both target linux-x64, so run these commands on Linux x64 or invoke each through a compatible Linux runtime container with `--network none`, mounting the repository and output read-only at the same paths. Build uses a read-only source mount and copies only linked source files; host build artifacts cannot affect it.
 
-Conversion uses `JsonDocument` and explicit JSON writing, with the shared contract validator/canonicalizer; no reflection serializer is used. Native AOT and trimming are enabled for the AOT publish, with invariant globalization in both builds. Only integer replay numbers are supported; angle conversion uses double precision. The CLI supports one selected round and does not implement historical aggregation, heatmaps or timings; aggregation and heatmaps are deferred because equivalent algorithms do not exist yet. Managed MSTest coverage runs in CI; AOT parity is a separate manual conformance check.
+Conversion uses `JsonDocument` and explicit JSON writing, with the shared contract validator/canonicalizer; no reflection serializer is used. Native AOT and trimming are enabled for the AOT publish, with invariant globalization in both builds. Only integer replay numbers are supported; angle conversion uses double precision. `convert` and `analyze` handle one selected round (`batch` converts all of them and times each pass). The CLI does not implement historical aggregation or heatmaps; aggregation and heatmaps are deferred because equivalent algorithms do not exist yet. Managed MSTest coverage runs in CI; AOT parity is a separate manual conformance check.
 
 Unsupported features:
 

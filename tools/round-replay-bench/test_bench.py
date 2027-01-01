@@ -29,17 +29,18 @@ if a[0] == 'convert':
     sys.exit(3)
 if os.environ.get('BENCH_TEST_LOG'):
     with open(os.environ['BENCH_TEST_LOG'], 'a') as f: f.write(pathlib.Path(sys.argv[0]).stem + '\n')
-if %r == 'timeout': time.sleep(5)
-if %r == 'fail': sys.exit(5)
+# misbehave only on the dataset, so the scored runs (not the cold launch) are what must catch it
+scored = pathlib.Path(a[2]).parent.name != 'cold'
+if %r == 'timeout' and scored: time.sleep(30)
 paths = pathlib.Path(a[2]).read_text().splitlines()
 for n in range(int(a[1])):
     if n == int(a[1])-1:
         for path in paths:
             for match in json.loads(pathlib.Path(path).read_text())['data']:
                 for r in match['rounds']:
-                    # differ only on the dataset, so the cold-start comparison cannot be what catches it
-                    print('same' if pathlib.Path(a[2]).parent.name == 'cold' else %r)
+                    print(%r if scored else 'same')
     print('pass_ns 1000', file=sys.stderr)
+if %r == 'fail' and scored: sys.exit(5)
 '''
 
 class BenchTests(unittest.TestCase):
@@ -56,7 +57,7 @@ class BenchTests(unittest.TestCase):
         for name in ('blood','dotnet','aot'):
             mode = variant if name == 'blood' else 'ok'
             script = self.dir/(name+'.py')
-            script.write_text(FAKE % (str(bench.ROOT), mode, mode, 'different' if mode == 'mismatch' else 'same'))
+            script.write_text(FAKE % (str(bench.ROOT), mode, 'different' if mode == 'mismatch' else 'same', mode))
             impl += ['--impl', name+'='+sys.executable+' '+str(script)]
         args = [sys.executable, '-I', str(HERE/'bench.py'), '--skip-build', '--sizes', '1', '--repetitions', repetitions, '--warmups', '0', '--passes', '1', '--timeout', timeout, '--out', str(self.out)] + impl
         return subprocess.run(args, capture_output=True, text=True, env=env)
@@ -67,13 +68,13 @@ class BenchTests(unittest.TestCase):
         latest = (self.out/'latest.json').read_bytes()
         self.assertIsNotNone(json.loads(latest)['ratios'])
         self.assertFalse(list(self.out.glob('tmp-*')))
-        for mode, timeout in [('mismatch','10'), ('fail','10'), ('timeout','0.2')]:
+        for mode, timeout in [('mismatch','10'), ('fail','10'), ('timeout','5')]:
             p = self.run_bench(mode, timeout)
             self.assertNotEqual(0, p.returncode, mode)
             failed = json.loads((self.out/'latest-failed.json').read_text())
             self.assertEqual('failed', failed['status'])
             self.assertIsNone(failed['ratios'])
-            if mode == 'mismatch': self.assertIn('output mismatch', failed['failures'][0])
+            self.assertIn('output mismatch' if mode == 'mismatch' else 'blood warm failed', failed['failures'][0])
             self.assertNotIn('ratios vs dotnet', p.stdout)
             self.assertEqual(latest, (self.out/'latest.json').read_bytes())
             self.assertFalse(list(self.out.glob('tmp-*')))
@@ -102,7 +103,7 @@ class BenchTests(unittest.TestCase):
         for name in ('blood', 'dotnet', 'aot'):
             mode = 'timeout' if name == 'blood' else 'ok'
             script = self.dir/(name+'.py')
-            script.write_text(FAKE % (str(bench.ROOT), mode, mode, 'same'))
+            script.write_text(FAKE % (str(bench.ROOT), mode, 'same', mode))
             impl += ['--impl', name+'='+sys.executable+' '+str(script)]
         args = [sys.executable, '-I', str(HERE/'bench.py'), '--skip-build', '--sizes', '1', '--repetitions', '1', '--out', str(self.out)] + impl
         proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, BENCH_TEST_LOG=str(log)))

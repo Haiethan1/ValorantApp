@@ -46,6 +46,7 @@ bot's own rules.
 | `compare <expected> <actual>` | nothing; exit 1 if unequal or either is invalid |
 | `analyze <replay>` | `{"clutchers":[refs]\|null,"opener":ref\|null,"victim":ref\|null}` |
 | `report <input>...` | one JSON line per match (see below) |
+| `batch <passes> <listfile>` | every round of every listed file, one replay per line; `pass_ns <n>` per pass on stderr |
 
 Exit codes are stable:
 
@@ -117,4 +118,4 @@ The C# candidate (#474) may choose differently; #476 should compare.
 - With a duplicate key in the source, the last one wins, as in .NET.
 - `report` stops with an error on a file that is not a match list, and counts per-round failures otherwise.
 
-`batch <passes> <listfile>` converts every round in each listed input, reporting pass timings on stderr. See [benchmark](../round-replay-bench/README.md).
+`batch` is what the [benchmark](../round-replay-bench/README.md) times.

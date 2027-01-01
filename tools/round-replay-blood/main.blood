@@ -40,7 +40,7 @@ priv fn cannot_read() -> u8 needs { std.sys.Stdio } {
 }
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
-    diagnose("usage: convert <input> <matchIndex> <round> | validate <replay> | compare <expected> <actual> | analyze <replay> | report <input>...")
+    diagnose("usage: convert <input> <matchIndex> <round> | validate <replay> | compare <expected> <actual> | analyze <replay> | report <input>... | batch <passes> <listfile>")
     2
 }
 

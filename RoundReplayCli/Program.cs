@@ -119,7 +119,7 @@ namespace RoundReplayCli
 
         private static void Usage(TextWriter stderr)
         {
-            stderr.WriteLine("Usage: validate <replay.json> | compare <expected.json> <actual.json> | " + "convert <input.json> <matchIndex> <round> | analyze <input.json> <matchIndex> <round>");
+            stderr.WriteLine("Usage: validate <replay.json> | compare <expected.json> <actual.json> | " + "convert <input.json> <matchIndex> <round> | analyze <input.json> <matchIndex> <round> | " + "batch <passes> <listfile>");
         }
 
         private static string Read(string path)
