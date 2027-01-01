@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "map": "Synthetic",
+  "roundNumber": 1,
+  "players": [
+    {
+      "ref": "p0",
+      "team": "blue",
+      "agent": "Alpha"
+    },
+    {
+      "ref": "p1",
+      "team": "red",
+      "agent": "Beta"
+    }
+  ],
+  "outcome": {
+    "winningTeam": "blue",
+    "endType": "eliminated",
+    "bombPlanted": true,
+    "bombDefused": false
+  },
+  "economy": [
+    {
+      "player": "p0",
+      "loadoutValue": 0,
+      "spent": null,
+      "remaining": null,
+      "weaponId": null,
+      "weaponName": null,
+      "armorId": null,
+      "armorName": null
+    },
+    {
+      "player": "p1",
+      "loadoutValue": null,
+      "spent": null,
+      "remaining": null,
+      "weaponId": null,
+      "weaponName": null,
+      "armorId": null,
+      "armorName": null
+    }
+  ],
+  "events": [
+    {
+      "type": "kill",
+      "timeMs": 5,
+      "actor": "p0",
+      "victim": "p1",
+      "assistants": [],
+      "weapon": {
+        "id": "ultimate",
+        "name": null
+      },
+      "secondaryFire": false,
+      "site": null,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "snapshots": [
+        {
+          "player": "p0",
+          "position": null,
+          "facingMilliRad": 1063
+        }
+      ]
+    },
+    {
+      "type": "kill",
+      "timeMs": 5,
+      "actor": "p0",
+      "victim": "p1",
+      "assistants": [],
+      "weapon": {
+        "id": "ultimate",
+        "name": null
+      },
+      "secondaryFire": false,
+      "site": null,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "snapshots": null
+    },
+    {
+      "type": "kill",
+      "timeMs": null,
+      "actor": "p0",
+      "victim": "p1",
+      "assistants": [],
+      "weapon": {
+        "id": "ultimate",
+        "name": null
+      },
+      "secondaryFire": false,
+      "site": null,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "snapshots": null
+    },
+    {
+      "type": "plant",
+      "timeMs": null,
+      "actor": "p0",
+      "victim": null,
+      "assistants": [],
+      "weapon": null,
+      "secondaryFire": null,
+      "site": "A",
+      "position": null,
+      "snapshots": null
+    }
+  ]
+}

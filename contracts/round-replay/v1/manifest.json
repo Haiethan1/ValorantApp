@@ -1,0 +1,101 @@
+{
+  "caseSetVersion": 1,
+  "convertCases": [
+    {
+      "id": "lotus-r5-clutch",
+      "input": {
+        "path": "ValorantAppTests/MockJsonResponse/Matches_10_31_2023.json",
+        "matchIndex": 3,
+        "round": 5
+      },
+      "expected": "contracts/round-replay/v1/lotus-r5-clutch.expected.json"
+    },
+    {
+      "id": "sunset-spike-rush",
+      "input": {
+        "path": "ValorantAppTests/MockJsonResponse/Matches_10_31_2023.json",
+        "matchIndex": 2,
+        "round": 1
+      },
+      "expected": "contracts/round-replay/v1/sunset-spike-rush.expected.json"
+    },
+    {
+      "id": "synthetic-partial-positions",
+      "input": {
+        "path": "contracts/round-replay/v1/synthetic-partial-positions.input.json",
+        "matchIndex": 0,
+        "round": 1
+      },
+      "expected": "contracts/round-replay/v1/synthetic-partial-positions.expected.json"
+    },
+    {
+      "id": "synthetic-ties-and-missing-time",
+      "input": {
+        "path": "contracts/round-replay/v1/synthetic-ties-and-missing-time.input.json",
+        "matchIndex": 0,
+        "round": 1
+      },
+      "expected": "contracts/round-replay/v1/synthetic-ties-and-missing-time.expected.json"
+    },
+    {
+      "id": "invalid-json",
+      "input": {
+        "path": "contracts/round-replay/v1/invalid-json.input.json",
+        "matchIndex": 0,
+        "round": 1
+      },
+      "error": "invalid_json"
+    },
+    {
+      "id": "invalid-input",
+      "input": {
+        "path": "contracts/round-replay/v1/invalid-input.input.json",
+        "matchIndex": 0,
+        "round": 1
+      },
+      "error": "invalid_input"
+    },
+    {
+      "id": "round-not-found",
+      "input": {
+        "path": "contracts/round-replay/v1/round-not-found.input.json",
+        "matchIndex": 0,
+        "round": 99
+      },
+      "error": "round_not_found"
+    },
+    {
+      "id": "unknown-player",
+      "input": {
+        "path": "contracts/round-replay/v1/unknown-player.input.json",
+        "matchIndex": 0,
+        "round": 1
+      },
+      "error": "unknown_player"
+    }
+  ],
+  "readCases": [
+    {
+      "id": "unsupported-version",
+      "replay": "contracts/round-replay/v1/unsupported-version.replay.json",
+      "error": "unsupported_schema_version"
+    },
+    {
+      "id": "missing-version",
+      "replay": "contracts/round-replay/v1/missing-version.replay.json",
+      "error": "invalid_replay"
+    }
+  ],
+  "rejectCases": [
+    {
+      "id": "lotus-swapped",
+      "convertCase": "lotus-r5-clutch",
+      "actual": "contracts/round-replay/v1/lotus-swapped.actual.json"
+    },
+    {
+      "id": "ties-swapped",
+      "convertCase": "synthetic-ties-and-missing-time",
+      "actual": "contracts/round-replay/v1/ties-swapped.actual.json"
+    }
+  ]
+}

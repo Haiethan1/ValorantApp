@@ -2,6 +2,8 @@
 
 How to prove a change works in this repo. Design and rationale: [plans/e2e-validation.md](plans/e2e-validation.md).
 
+Round replay converter fixtures and comparison: [round replay format](round-replay-format.md).
+
 ## Prerequisites
 .NET 10 SDK, Python 3.10+ (stdlib only, for `tools/`), git.
 

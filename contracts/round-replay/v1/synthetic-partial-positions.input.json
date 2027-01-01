@@ -1,0 +1,108 @@
+{
+  "data": [
+    {
+      "metadata": {
+        "map": "Synthetic",
+        "matchid": "invented-match-463"
+      },
+      "players": {
+        "all_players": [
+          {
+            "puuid": "synthetic-aaa",
+            "team": "Blue",
+            "character": "Alpha",
+            "name": "Invented Replay Name",
+            "tag": "FAKE463",
+            "card": {
+              "small": "https://assets.example.invalid/card-463.png"
+            }
+          },
+          {
+            "puuid": "synthetic-bbb",
+            "team": "Red",
+            "character": "Beta"
+          }
+        ]
+      },
+      "rounds": [
+        {
+          "winning_team": "Blue",
+          "end_type": "Eliminated",
+          "bomb_planted": false,
+          "bomb_defused": false,
+          "plant_events": null,
+          "defuse_events": null,
+          "player_stats": [
+            {
+              "player_puuid": "synthetic-aaa",
+              "economy": {
+                "loadout_value": 0
+              },
+              "kill_events": [
+                {
+                  "kill_time_in_round": 10,
+                  "killer_puuid": "synthetic-aaa",
+                  "victim_puuid": "synthetic-bbb",
+                  "assistants": [],
+                  "damage_weapon_id": "ULTIMATE",
+                  "damage_weapon_name": null,
+                  "secondary_fire_mode": false,
+                  "victim_death_location": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "player_locations_on_kill": [
+                    {
+                      "player_puuid": "synthetic-aaa",
+                      "location": null,
+                      "view_radians": 0
+                    },
+                    {
+                      "player_puuid": "synthetic-bbb",
+                      "location": {
+                        "x": 0,
+                        "y": 0
+                      },
+                      "view_radians": null
+                    }
+                  ],
+                  "damage_weapon_assets": {
+                    "display_icon": "https://assets.example.invalid/weapon-463.png"
+                  }
+                },
+                {
+                  "kill_time_in_round": 20,
+                  "killer_puuid": "synthetic-aaa",
+                  "victim_puuid": "synthetic-bbb",
+                  "assistants": [],
+                  "damage_weapon_id": "ULTIMATE",
+                  "damage_weapon_name": null,
+                  "secondary_fire_mode": false,
+                  "victim_death_location": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "player_locations_on_kill": []
+                },
+                {
+                  "kill_time_in_round": 30,
+                  "killer_puuid": "synthetic-aaa",
+                  "victim_puuid": "synthetic-bbb",
+                  "assistants": [],
+                  "damage_weapon_id": "ULTIMATE",
+                  "damage_weapon_name": null,
+                  "secondary_fire_mode": false,
+                  "victim_death_location": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "player_locations_on_kill": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
