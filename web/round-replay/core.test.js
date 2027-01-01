@@ -138,3 +138,9 @@ test('players who died earlier are not reported as missing', () => {
   assert.deepEqual([...deadBefore(replay, 0)], []);
   assert.deepEqual([...deadBefore(replay, 2)], ['b1', 'r2']);
 });
+
+test('an event without snapshots still resolves both cameras', () => {
+  const bare = {killerId: 'a', victimId: 'b', victimPosition: {x: 100, y: 0}};
+  assert.equal(resolveCamera(map, bare, 'killer').position, null);
+  assert.equal(resolveCamera(map, bare, 'victim').label, 'Facing unknown · victim death position');
+});

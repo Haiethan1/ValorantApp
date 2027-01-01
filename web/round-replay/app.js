@@ -1,6 +1,6 @@
 import {
   deadBefore, facingYaw, forward, HORIZONTAL_FOV, playerPosition, project, projectScreen, resolveCamera,
-  sceneBoxes, step, transform, validate, visible
+  sceneBoxes, snapshotFor, step, transform, validate, visible
 } from './core.js';
 
 const $ = id => document.getElementById(id), canvas = $('scene'), mini = $('minimap'), view = $('view');
@@ -174,7 +174,7 @@ void main() {
     const dead = deadBefore(replay, state.index);
     for (const p of replay.players) {
       if (dead.has(p.id)) continue;
-      const s = event.snapshots.find(s => s.playerId === p.id),
+      const s = snapshotFor(event, p.id),
             parts = !s ?
           ['snapshot'] :
           [s.position == null ? 'position' : null, s.facing == null ? 'facing' : null].filter(Boolean);
@@ -220,7 +220,7 @@ void main() {
       ctx.fillText(String(i + 1), p.x - 3, p.y + 4)
     });
     for (const p of replay.players) {
-      const s = event.snapshots.find(s => s.playerId === p.id), pos = playerPosition(event, p.id).position;
+      const s = snapshotFor(event, p.id), pos = playerPosition(event, p.id).position;
       if (!pos) continue;
       const a = project(map, transform(map, pos), w, h);
       ctx.fillStyle = p.team === 'red' ? '#ff7770' : '#70c2ff';
@@ -266,7 +266,7 @@ void main() {
           up = {x: -Math.cos(yaw) * Math.sin(pitch), y: Math.cos(pitch), z: -Math.sin(yaw) * Math.sin(pitch)},
           centre = transform(
               map, {x: (map.bounds.minX + map.bounds.maxX) / 2, y: (map.bounds.minY + map.bounds.maxY) / 2}),
-          eye = overhead ? {x: centre.x - f.x * 18, y: map.floorHeight - f.y * 18, z: centre.z - f.z * 18} :
+          eye = overhead ? {x: centre.x - f.x * 22, y: map.floorHeight - f.y * 22, z: centre.z - f.z * 22} :
                            {x: c.position.x, y: map.floorHeight + map.eyeHeight, z: c.position.z};
     const width = Math.max(1, Math.round(canvas.clientWidth * devicePixelRatio)),
           height = Math.max(1, Math.round(canvas.clientHeight * devicePixelRatio));
@@ -333,7 +333,7 @@ void main() {
       const labels = $('labels');
       labels.replaceChildren();
       for (const p of replay.players) {
-        const s = event.snapshots.find(s => s.playerId === p.id),
+        const s = snapshotFor(event, p.id),
               position = playerPosition(event, p.id).position;
         if (!position || (!overhead && p.id === (state.mode === 'killer' ? event.killerId : event.victimId)))
           continue;

@@ -19,8 +19,12 @@ export function forward(yaw) {
   return { x: Math.cos(yaw), z: Math.sin(yaw) };
 }
 
+export function snapshotFor(event, id) {
+  return event.snapshots?.find(snapshot => snapshot.playerId === id);
+}
+
 export function playerPosition(event, id) {
-  const snapshot = event.snapshots.find(snapshot => snapshot.playerId === id);
+  const snapshot = snapshotFor(event, id);
   if (snapshot?.position != null) return { position: snapshot.position, death: false };
   if (id === event.victimId && event.victimPosition != null) {
     return { position: event.victimPosition, death: true };
@@ -32,7 +36,7 @@ export function resolveCamera(map, event, mode) {
   const id = mode === 'killer' ? event.killerId : event.victimId;
   const other = mode === 'killer' ? event.victimId : event.killerId;
   const source = playerPosition(event, id);
-  const snapshot = event.snapshots.find(snapshot => snapshot.playerId === id);
+  const snapshot = snapshotFor(event, id);
   if (source.position == null) return { position: null, yaw: 0, label: 'Position unavailable' };
   const position = transform(map, source.position);
   const target = playerPosition(event, other).position;
