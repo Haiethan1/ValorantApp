@@ -44,7 +44,7 @@ async function main() {
     });
     const evalJS = async expression => { const r = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text); return r.result.value; };
     const check = async (expression, message) => assert.ok(await evalJS(expression), message);
-    const key = async (key, code = key, extra = {}) => { const codes = { Enter: 13, Space: 32, Tab: 9, ArrowRight: 39, End: 35 }; const texts = { Enter: '\r', Space: ' ' }; const base = { key, code, windowsVirtualKeyCode: codes[code], ...(texts[code] ? { text: texts[code] } : {}), ...extra }; await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...base }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...base }); };
+    const key = async (key, code = key, extra = {}) => { const codes = { Enter: 13, Space: 32, Tab: 9, ArrowRight: 39, ArrowDown: 40, Digit2: 50, End: 35 }; const texts = { Enter: '\r', Space: ' ', Digit2: '2' }; const base = { key, code, windowsVirtualKeyCode: codes[code], ...(texts[code] ? { text: texts[code] } : {}), ...extra }; await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...base }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...base }); };
     const tab = () => key('Tab');
     const focusByTab = async selector => {
       for (let i = 0; i < 40; i++) { if (await evalJS(`document.activeElement.matches(${JSON.stringify(selector)})`)) return; await tab(); }
@@ -69,13 +69,38 @@ async function main() {
     await check("document.querySelectorAll('[data-round]').length === 5", 'sample rounds did not load');
     await check("document.querySelector('[data-round=\"3\"]').textContent.includes('winner unknown') && document.querySelector('#economy').textContent.includes('p0 Aster')", 'winner or player labels incorrect');
     await check("document.querySelectorAll('#unknown-events li').length === 1 && document.querySelector('#unknown-events li').textContent === 'None' && !document.querySelector('#spike').textContent.includes('defuse time unknown')", 'empty unknown events or timed defuse incorrect');
+    const economyCell = (label, column) => `Array.from(document.querySelectorAll('#economy tr')).find(row => row.cells[0].textContent === ${JSON.stringify(label)}).cells[${column}].textContent`;
+    await check(`${economyCell('p0 Aster', 3)} === '0' && ${economyCell('p1 Bramble', 3)} === 'unknown'`, 'spent cells did not distinguish zero from unknown');
+    await check(`${economyCell('red total', 3)} === '2700'`, 'red team spent total incorrect');
+    const roundOneSpent = await evalJS(economyCell('p3 Dapple', 3));
+    await focusByTab('[data-round="2"]'); await key('Enter');
+    await check(`document.querySelector('[data-round="2"]').getAttribute('aria-pressed') === 'true' && ${economyCell('p3 Dapple', 3)} !== ${JSON.stringify(roundOneSpent)} && ${economyCell('p3 Dapple', 3)} === '1600'`, 'keyboard round selection or economy update failed');
     await focusByTab('[data-round="1"]'); await key('Enter');
+    await check(`document.querySelector('[data-round="1"]').getAttribute('aria-pressed') === 'true' && ${economyCell('p3 Dapple', 3)} === ${JSON.stringify(roundOneSpent)}`, 'keyboard did not return to round 1');
     await focusByTab('#play'); await key('Enter'); await check("document.querySelector('#play').textContent === 'Pause'", 'Enter did not play');
-    await key(' ', 'Space'); await check("document.querySelector('#play').textContent === 'Play'", 'Space did not pause');
-    await focusByTab('#previous'); await key('Enter');
+    await delay(200); await check("document.querySelectorAll('#kills li').length === 1 && document.querySelector('#kills').textContent.includes('Paper Rifle')", 'playback did not fill kill feed with weapon');
+    await focusByTab('#speed');
+    const beforeSpeed = await evalJS("Number(document.querySelector('#seek').value)");
+    await key('2', 'Digit2');
+    const afterSpeed = await evalJS("Number(document.querySelector('#seek').value)");
+    await check("document.querySelector('#speed').value === '2' && document.querySelector('#play').textContent === 'Pause'", 'keyboard speed change stopped playback or did not change speed');
+    assert.ok(afterSpeed >= beforeSpeed && afterSpeed - beforeSpeed < 1000, 'speed change caused a time jump');
+    await delay(250); await check(`Number(document.querySelector('#seek').value) > ${afterSpeed} + 100`, 'playback did not continue after speed change');
+    await focusByTab('#play'); await key(' ', 'Space'); await check("document.querySelector('#play').textContent === 'Play'", 'Space did not pause');
+    await focusByTab('#previous'); await key('Enter'); await key('Enter'); await check("document.querySelector('#time').textContent === 'Before start'", 'previous did not reach the start');
     await focusByTab('#next'); await key(' ', 'Space'); await check("document.querySelectorAll('#kills li').length === 1", 'Space did not step');
     await check("document.querySelector('#kills').textContent.includes('p0 Aster') && document.querySelector('#kills').textContent.includes('p1 Bramble')", 'kill feed player labels incorrect');
     await check("document.querySelector('#kills').textContent.match(/p1 Bramble/g).length === 1", 'duplicate assistant in kill feed');
+    await key(' ', 'Space');
+    const previousView = await evalJS("JSON.stringify([document.querySelector('#kills').textContent, document.querySelector('#spike').textContent, document.querySelector('#time').textContent])");
+    await check("document.querySelector('#spike').textContent.includes('planted') && document.querySelector('#time').textContent === '10.0 s'", 'second step did not reach plant');
+    await key(' ', 'Space');
+    await check("document.querySelector('#spike').textContent.includes('defused') && document.querySelector('#time').textContent === '20.0 s'", 'third step did not reach defuse');
+    await focusByTab('#previous'); await key('Enter');
+    await check(`JSON.stringify([document.querySelector('#kills').textContent, document.querySelector('#spike').textContent, document.querySelector('#time').textContent]) === ${JSON.stringify(previousView)}`, 'previous did not restore kill feed, spike state and time');
+    await key('Enter'); await key('Enter');
+    await check("!document.querySelector('#kills li') && document.querySelector('#spike').textContent === 'not planted' && document.querySelector('#time').textContent === 'Before start'", 'previous did not remove the kill and return to the start');
+    await focusByTab('#next'); await key('Enter'); await key('Enter');
     await focusByTab('#seek'); const beforeArrow = await evalJS("Number(document.querySelector('#seek').value)"); await key('ArrowRight'); await check(`Number(document.querySelector('#seek').value) > ${beforeArrow} + 100`, 'arrow did not seek far enough');
     await key('End'); await check("Number(document.querySelector('#seek').value) === Number(document.querySelector('#seek').max)", 'End did not reach the last event');
     await evalJS("document.querySelector('#seek').value = Number(document.querySelector('#seek').max) / 2; document.querySelector('#seek').dispatchEvent(new Event('input', {bubbles:true}))");
@@ -94,7 +119,7 @@ async function main() {
     if (process.env.SCREENSHOT_DIR) { await evalJS("document.querySelector('#round-title').scrollIntoView({block:'start'})"); fs.writeFileSync(path.join(process.env.SCREENSHOT_DIR, 'mobile.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64')); }
     await tap('[data-round="5"]');
     await check("['play','previous','next','seek'].every(id => document.getElementById(id).disabled) && document.querySelectorAll('#unknown-events li').length === 1", 'untimed round controls or events incorrect');
-    await check("document.querySelector('#economy').textContent.includes('unknown') && document.querySelector('#economy').textContent.includes('0')", 'economy missing unknown or zero');
+    await check(`${economyCell('p0 Aster', 3)} === '0' && ${economyCell('p1 Bramble', 3)} === 'unknown'`, 'economy missing unknown or zero');
     await load([path.resolve(dir, '../../contracts/round-replay/v1/unsupported-version.replay.json')]);
     await check("document.querySelector('#alert').textContent.includes('unsupported_schema_version') && document.querySelector('[data-round=\"5\"]').getAttribute('aria-pressed') === 'true'", 'unsupported replay replaced match or missed error');
     await check("document.querySelector('#rounds').scrollWidth > document.querySelector('#rounds').clientWidth && new Set([...document.querySelector('#rounds').children].map(b => b.offsetTop)).size === 1", 'round strip is not a single scrollable row');

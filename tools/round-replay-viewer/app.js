@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   let match = null, state = null, frame = null, lastFrame = null, loadId = 0;
   const value = x => x == null || x === '' ? 'unknown' : String(x);
-  const displayTime = ms => ms === null ? 'Before start' : `${(ms / 1000).toFixed(1)} s`;
+  const displayTime = ms => ms === null ? 'Before start' : `${(Math.floor(ms / 100) / 10).toFixed(1)} s`;
   function cancel() { if (frame !== null) cancelAnimationFrame(frame); frame = null; lastFrame = null; }
   function cellRow(body, values) {
     const row = document.createElement('tr');

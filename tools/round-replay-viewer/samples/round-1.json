@@ -73,33 +73,33 @@
     },
     {
       "player": "p3",
-      "loadoutValue": null,
-      "spent": null,
-      "remaining": null,
-      "weaponId": null,
-      "weaponName": null,
-      "armorId": null,
-      "armorName": null
+      "loadoutValue": 1000,
+      "spent": 800,
+      "remaining": 200,
+      "weaponId": "synthetic-rifle",
+      "weaponName": "Paper Rifle",
+      "armorId": "synthetic-armor",
+      "armorName": "Cardboard Armor"
     },
     {
       "player": "p4",
-      "loadoutValue": null,
-      "spent": null,
-      "remaining": null,
-      "weaponId": null,
-      "weaponName": null,
-      "armorId": null,
-      "armorName": null
+      "loadoutValue": 1100,
+      "spent": 900,
+      "remaining": 300,
+      "weaponId": "synthetic-rifle",
+      "weaponName": "Paper Rifle",
+      "armorId": "synthetic-armor",
+      "armorName": "Cardboard Armor"
     },
     {
       "player": "p5",
-      "loadoutValue": null,
-      "spent": null,
-      "remaining": null,
-      "weaponId": null,
-      "weaponName": null,
-      "armorId": null,
-      "armorName": null
+      "loadoutValue": 1200,
+      "spent": 1000,
+      "remaining": 400,
+      "weaponId": "synthetic-rifle",
+      "weaponName": "Paper Rifle",
+      "armorId": "synthetic-armor",
+      "armorName": "Cardboard Armor"
     }
   ],
   "events": [
@@ -113,8 +113,8 @@
         "p1"
       ],
       "weapon": {
-        "id": null,
-        "name": null
+        "id": "synthetic-rifle",
+        "name": "Paper Rifle"
       },
       "secondaryFire": null,
       "site": null,

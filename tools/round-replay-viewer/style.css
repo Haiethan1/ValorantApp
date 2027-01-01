@@ -10,7 +10,7 @@ button, select { min-height: 44px; border: 1px solid #738797; border-radius: 6px
 button[aria-pressed="true"] { background: #b84543; border-color: #ffb1aa; } button:disabled { opacity: .5; } :focus-visible { outline: 3px solid #ffcf73; outline-offset: 2px; }
 input[type=file] { max-width: 100%; } input[type=file]::file-selector-button { min-height: 44px; }
 .rounds, .controls { display: flex; gap: 8px; align-items: center; }
-.rounds { overflow-x: auto; } .rounds button { flex: 0 0 auto; } .controls { flex-wrap: wrap; }
+.rounds { overflow-x: auto; padding: 6px; } .rounds button { flex: 0 0 auto; } .controls { flex-wrap: wrap; }
 .seek { display: flex; gap: 12px; align-items: center; margin-top: 16px; } input[type=range] { flex: 1; min-width: 0; min-height: 44px; }
 .table-wrap { overflow-x: auto; } table { border-collapse: collapse; width: 100%; min-width: 500px; } th, td { padding: 9px 12px; text-align: left; white-space: nowrap; border-bottom: 1px solid #354453; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } ul { padding-left: 22px; } li { margin: 8px 0; } #alert { color: #ffb5ad; }
