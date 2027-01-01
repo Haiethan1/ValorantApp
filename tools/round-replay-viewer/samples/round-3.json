@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "map": "Synthetic",
+  "roundNumber": 3,
+  "players": [
+    {
+      "ref": "p0",
+      "team": "blue",
+      "agent": "Aster"
+    },
+    {
+      "ref": "p1",
+      "team": "blue",
+      "agent": "Bramble"
+    },
+    {
+      "ref": "p2",
+      "team": "blue",
+      "agent": "Cinder"
+    },
+    {
+      "ref": "p3",
+      "team": "red",
+      "agent": "Dapple"
+    },
+    {
+      "ref": "p4",
+      "team": "red",
+      "agent": "Echolet"
+    },
+    {
+      "ref": "p5",
+      "team": "red",
+      "agent": "Fable"
+    }
+  ],
+  "outcome": {
+    "winningTeam": null,
+    "endType": null,
+    "bombPlanted": true,
+    "bombDefused": null
+  },
+  "economy": [
+    {
+      "player": "p0",
+      "loadoutValue": 0,
+      "spent": 0,
+      "remaining": 0,
+      "weaponId": "toy",
+      "weaponName": "Imaginary",
+      "armorId": null,
+      "armorName": null
+    },
+    {
+      "player": "p1",
+      "loadoutValue": null,
+      "spent": null,
+      "remaining": null,
+      "weaponId": null,
+      "weaponName": null,
+      "armorId": null,
+      "armorName": null
+    },
+    {
+      "player": "p2",
+      "loadoutValue": null,
+      "spent": null,
+      "remaining": null,
+      "weaponId": null,
+      "weaponName": null,
+      "armorId": null,
+      "armorName": null
+    },
+    {
+      "player": "p3",
+      "loadoutValue": null,
+      "spent": null,
+      "remaining": null,
+      "weaponId": null,
+      "weaponName": null,
+      "armorId": null,
+      "armorName": null
+    },
+    {
+      "player": "p4",
+      "loadoutValue": null,
+      "spent": null,
+      "remaining": null,
+      "weaponId": null,
+      "weaponName": null,
+      "armorId": null,
+      "armorName": null
+    },
+    {
+      "player": "p5",
+      "loadoutValue": null,
+      "spent": null,
+      "remaining": null,
+      "weaponId": null,
+      "weaponName": null,
+      "armorId": null,
+      "armorName": null
+    }
+  ],
+  "events": [
+    {
+      "type": "kill",
+      "timeMs": 10,
+      "actor": "p0",
+      "victim": "p1",
+      "assistants": [],
+      "weapon": {
+        "id": null,
+        "name": null
+      },
+      "secondaryFire": null,
+      "site": null,
+      "position": null,
+      "snapshots": null
+    },
+    {
+      "type": "plant",
+      "timeMs": null,
+      "actor": "p3",
+      "victim": null,
+      "assistants": [],
+      "weapon": null,
+      "secondaryFire": null,
+      "site": "A",
+      "position": null,
+      "snapshots": null
+    }
+  ]
+}
