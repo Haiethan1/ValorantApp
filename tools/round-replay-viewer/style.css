@@ -4,10 +4,13 @@ body { margin: 0; }
 main { max-width: 1100px; margin: auto; padding: 24px; }
 header, section { background: #1a2531; border: 1px solid #354453; border-radius: 10px; padding: 18px; margin-bottom: 16px; min-width: 0; }
 h1, h2 { margin: 0 0 12px; } h2 { font-size: 1.2rem; } small { color: #b7c6cd; font-size: .8rem; font-weight: normal; }
+header { padding: 12px 18px; } header p { margin: 6px 0; } header h1 { margin-bottom: 6px; }
 .eyebrow { color: #ff968e; letter-spacing: .12em; font-weight: 700; font-size: .75rem; }
 button, select { min-height: 44px; border: 1px solid #738797; border-radius: 6px; background: #26394a; color: inherit; padding: 8px 14px; font: inherit; }
 button[aria-pressed="true"] { background: #b84543; border-color: #ffb1aa; } button:disabled { opacity: .5; } :focus-visible { outline: 3px solid #ffcf73; outline-offset: 2px; }
-input[type=file] { max-width: 100%; } .rounds, .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+input[type=file] { max-width: 100%; } input[type=file]::file-selector-button { min-height: 44px; }
+.rounds, .controls { display: flex; gap: 8px; align-items: center; }
+.rounds { overflow-x: auto; } .rounds button { flex: 0 0 auto; } .controls { flex-wrap: wrap; }
 .seek { display: flex; gap: 12px; align-items: center; margin-top: 16px; } input[type=range] { flex: 1; min-width: 0; min-height: 44px; }
 .table-wrap { overflow-x: auto; } table { border-collapse: collapse; width: 100%; min-width: 500px; } th, td { padding: 9px 12px; text-align: left; white-space: nowrap; border-bottom: 1px solid #354453; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } ul { padding-left: 22px; } li { margin: 8px 0; } #alert { color: #ffb5ad; }

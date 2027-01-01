@@ -15,9 +15,14 @@
     const el = $(id); el.replaceChildren();
     for (const item of items) { const li = document.createElement('li'); li.textContent = item; el.append(li); }
   }
+  function player(ref) {
+    if (ref == null) return value(ref);
+    const agent = state.round.players.find(p => p.ref === ref)?.agent;
+    return agent ? `${ref} ${agent}` : ref;
+  }
   function eventText(e) {
-    if (e.type === 'kill') return `${value(e.actor)} → ${value(e.victim)} · assistants: ${e.assistants.length ? e.assistants.join(', ') : 'none'} · weapon: ${value(e.weapon.name || e.weapon.id)}${e.secondaryFire === true ? ' · secondary fire' : ''}`;
-    return `${e.type} · ${value(e.actor)}${e.site ? ` · site ${e.site}` : ''}`;
+    if (e.type === 'kill') return `${player(e.actor)} → ${player(e.victim)} · assistants: ${e.assistants.length ? e.assistants.map(player).join(', ') : 'none'} · weapon: ${value(e.weapon.name || e.weapon.id)}${e.secondaryFire === true ? ' · secondary fire' : ''}`;
+    return `${e.type} · ${player(e.actor)}${e.site ? ` · site ${e.site}` : ''}`;
   }
   function renderMatch() {
     $('match-summary').textContent = `Map: ${value(match.map)} · Score from loaded rounds: Blue ${match.score.blue} / Red ${match.score.red} / unknown ${match.score.unknown}`;
@@ -27,7 +32,7 @@
     const byNumber = new Map(match.rounds.map(r => [r.roundNumber, r]));
     for (let n = 1; n <= match.rounds.at(-1).roundNumber; n++) {
       const round = byNumber.get(n), button = document.createElement('button');
-      button.textContent = `Round ${n} · ${round ? `${value(round.outcome.winningTeam)} wins` : 'not loaded'}`;
+      button.textContent = `Round ${n} · ${round ? round.outcome.winningTeam == null ? 'winner unknown' : `${round.outcome.winningTeam} wins` : 'not loaded'}`;
       button.disabled = !round;
       if (round) { button.dataset.round = n; button.setAttribute('aria-pressed', String(round === state.round)); button.addEventListener('click', () => { cancel(); state = api.switchRound(state, round); renderRound(); }); }
       strip.append(button);
@@ -38,7 +43,7 @@
     $('round-title').textContent = `Round ${state.round.roundNumber} playback`;
     $('outcome').textContent = `Outcome: ${value(state.round.outcome.endType)}`;
     const economy = api.economyRows(state.round); $('economy').replaceChildren();
-    for (const r of economy.rows) cellRow($('economy'), [r.ref, r.team, r.loadoutValue, r.spent, r.remaining, r.weaponName || r.weaponId, r.armorName || r.armorId]);
+    for (const r of economy.rows) cellRow($('economy'), [player(r.ref), r.team, r.loadoutValue, r.spent, r.remaining, r.weaponName || r.weaponId, r.armorName || r.armorId]);
     for (const team of ['blue', 'red']) { const t = economy.totals[team]; cellRow($('economy'), [`${team} total`, team, t.loadoutValue, t.spent, t.remaining, '—', '—']); }
     list('unknown-events', api.timeline(state.round).unknown.map(eventText));
     renderPlayback();

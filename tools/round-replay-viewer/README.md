@@ -4,4 +4,4 @@ Open `index.html` directly in a browser. Choose one or more round replay JSON fi
 
 The score and scoreboard are derived from the loaded rounds only. The timeline ends at the last timed event; missing times and economy values remain unknown.
 
-Run the logic checks from the repository root with `node --test tools/round-replay-viewer/*.test.js`. Run the browser check with `node tools/round-replay-viewer/browser-check.js` (set `CHROME_PATH` if Chrome is elsewhere). Optionally set `SCREENSHOT_DIR` to save desktop and mobile screenshots.
+Run the logic checks from the repository root with `node --test tools/round-replay-viewer/*.test.js`. Run the browser check with `node tools/round-replay-viewer/browser-check.js` (set `CHROME_PATH` to your browser binary if Chrome is elsewhere; Playwright Chrome or Chrome for Testing works). Set `CHROME_NO_SANDBOX=1` when running inside an outer sandbox. Optionally set `SCREENSHOT_DIR` to save desktop and mobile screenshots.
