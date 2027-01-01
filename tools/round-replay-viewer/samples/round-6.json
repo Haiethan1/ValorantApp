@@ -105,7 +105,7 @@
   "events": [
     {
       "type": "kill",
-      "timeMs": 30,
+      "timeMs": 30000,
       "actor": "p3",
       "victim": "p3",
       "assistants": [],

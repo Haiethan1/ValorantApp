@@ -105,7 +105,7 @@
   "events": [
     {
       "type": "kill",
-      "timeMs": 5,
+      "timeMs": 25000,
       "actor": "p3",
       "victim": "p0",
       "assistants": [],
@@ -120,7 +120,7 @@
     },
     {
       "type": "plant",
-      "timeMs": 5,
+      "timeMs": 25000,
       "actor": "p4",
       "victim": null,
       "assistants": [],

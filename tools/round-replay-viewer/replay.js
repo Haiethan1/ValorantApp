@@ -85,7 +85,7 @@
   function seek(state, timeMs) {
     const end = timeline(state.round).end;
     if (end === null || !Number.isFinite(timeMs)) return state;
-    const time = Math.max(0, Math.min(end, timeMs));
+    const time = timeMs < 0 ? null : Math.min(end, timeMs);
     return { ...state, timeMs: time, playing: time === end ? false : state.playing, session: state.session + 1 };
   }
   function step(state, direction) {

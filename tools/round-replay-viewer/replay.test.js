@@ -48,14 +48,15 @@ test('playback handles zero, ties, end, speed, seeking and stale sessions', () =
   s = api.step(s, -1); assert.equal(s.timeMs, null);
   s = api.play(s); const session = s.session;
   s = api.setSpeed(s, 2); assert.equal(s.timeMs, null);
-  s = api.tick(s, 5, session); assert.equal(s.timeMs, 10); assert.equal(api.currentView(s).spike.status, 'planted');
-  s = api.tick(s, 5, session); assert.equal(s.timeMs, 20); assert.equal(s.playing, false); assert.equal(api.currentView(s).spike.status, 'defused');
+  s = api.tick(s, 5000, session); assert.equal(s.timeMs, 10000); assert.equal(api.currentView(s).spike.status, 'planted');
+  s = api.tick(s, 5000, session); assert.equal(s.timeMs, 20000); assert.equal(s.playing, false); assert.equal(api.currentView(s).spike.status, 'defused');
   s = api.play(s); assert.equal(s.timeMs, null); assert.equal(s.playing, true);
   const old = s.session; s = api.switchRound(s, sample(2)); assert.equal(s.playing, false); assert.equal(s.timeMs, null);
   s = api.play(s); assert.deepEqual(api.tick(s, 100, old), s);
-  s = api.step(s, 1); assert.equal(s.timeMs, 5); assert.equal(api.currentView(s).killFeed.length, 1); assert.equal(api.currentView(s).spike.status, 'planted');
+  s = api.step(s, 1); assert.equal(s.timeMs, 25000); assert.equal(api.currentView(s).killFeed.length, 1); assert.equal(api.currentView(s).spike.status, 'planted');
   s = api.step(s, -1); assert.equal(s.timeMs, null);
-  s = api.seek(s, 999); assert.equal(s.timeMs, 5);
+  s = api.seek(s, 99999); assert.equal(s.timeMs, 25000);
+  s = api.seek(s, -1); assert.equal(s.timeMs, null); assert.equal(api.currentView(s).killFeed.length, 0);
   const empty = api.initialState(sample(5)); assert.equal(api.play(empty), empty); assert.equal(api.seek(empty, 0), empty); assert.equal(api.currentView(empty).unknownEvents.length, 1);
 });
 

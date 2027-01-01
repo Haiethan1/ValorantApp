@@ -40,3 +40,5 @@ Canonical form is RFC 8785 JSON restricted to integers: UTF-8 without BOM, objec
 Write numbers from their Int64 values, so `-0` becomes `0`. Escape only quotation marks, backslashes and control characters; use `\b`, `\t`, `\n`, `\f` and `\r` where applicable and lowercase `\u00xx` for other controls. Emit all other characters literally, including U+2028 and non-BMP characters.
 
 Stable error codes are `invalid_json`, `invalid_input`, `round_not_found`, `unknown_player`, `unsupported_schema_version`, and `invalid_replay`. Only the code is compared; messages must not echo identifiers. Conversion failure yields exactly `{"error":"<code>"}` and no partial replay. An unsupported present schemaVersion returns `unsupported_schema_version`; absent schemaVersion is `invalid_replay`.
+
+Local viewer: [Round replay viewer](../tools/round-replay-viewer/README.md).
