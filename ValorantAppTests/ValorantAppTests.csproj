@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ValorantApp\ValorantApp.csproj" />
+    <ProjectReference Include="..\RoundReplayCli\RoundReplayCli.csproj" Aliases="ReplayCli" />
   </ItemGroup>
 
   <ItemGroup>
