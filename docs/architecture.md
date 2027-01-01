@@ -26,6 +26,7 @@
 ## Runtime loops (`Valorant/BaseValorantProgram.cs`)
 
 The poll loop, its deadlines, health tracking and watchdog live in `Valorant/PollLoop.cs`; `BaseValorantProgram` supplies the tick body.
+Match polling, backfill, and recap processing live in `Valorant/MatchProcessor.cs`; `BaseValorantProgram` orchestrates each tick.
 Daily and act report scheduling and building live in `Valorant/DailyReports.cs`.
 Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`. Competitive recaps show each tracked player’s current win or loss streak when it reaches three; draws end the streak and other modes are ignored.
 
