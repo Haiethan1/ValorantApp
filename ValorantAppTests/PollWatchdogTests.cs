@@ -99,7 +99,7 @@ namespace ValorantAppTests
 
         private static BaseValorantProgram CreateProgram(Func<Task> beforeResponse)
         {
-            var client = new HttpClient(new Handler(beforeResponse)) { BaseAddress = new Uri("http://localhost/") };
+            var client = new HttpClient(new LegacyWireHandler(new Handler(beforeResponse))) { BaseAddress = new Uri("http://localhost/") };
             var henrikApi = new ValorantApp.HenrikApi(client, NullLogger<BaseValorantProgram>.Instance);
             return new BaseValorantProgram(new RecordingNotifier(), henrikApi, NullLogger<BaseValorantProgram>.Instance);
         }

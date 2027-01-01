@@ -59,7 +59,7 @@ namespace ValorantAppTests
             {
                 string url = request.RequestUri!.ToString();
                 JObject? root = null;
-                if (url.Contains("v3/by-puuid/matches"))
+                if (url.Contains("v4/by-puuid/matches"))
                 {
                     root = Fixture("Matches_11_4_2023.json");
                     var metadata = root["data"]![0]!["metadata"]!;
@@ -68,7 +68,7 @@ namespace ValorantAppTests
                     metadata["game_start"] = new DateTimeOffset(MatchTime).ToUnixTimeSeconds();
                     metadata["game_start_patched"] = MatchTime.ToString("dddd, MMMM d, yyyy h:mm tt", CultureInfo.InvariantCulture);
                 }
-                else if (url.Contains("v1/by-puuid/mmr-history") && (!url.Contains(Second) || SecondReady))
+                else if (url.Contains("v2/by-puuid/mmr-history") && (!url.Contains(Second) || SecondReady))
                 {
                     root = Fixture("MmrHistory.json");
                     var item = root["data"]![0]!;
@@ -107,7 +107,7 @@ namespace ValorantAppTests
 
         private static BaseValorantProgram Program(Handler handler, MembershipNotifier notifier, Clock clock, bool outbox)
         {
-            var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+            var client = new HttpClient(new LegacyWireHandler(handler)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
             return new BaseValorantProgram(notifier, new ValorantApp.HenrikApi(client, NullLogger<BaseValorantProgram>.Instance), NullLogger<BaseValorantProgram>.Instance, clock, outbox);
         }
 

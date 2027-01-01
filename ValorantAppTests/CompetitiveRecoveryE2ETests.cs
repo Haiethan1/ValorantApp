@@ -102,7 +102,7 @@ namespace ValorantAppTests
                 Mmr = History()
             };
             var notifier = new RecordingNotifier();
-            var api = new ValorantApp.HenrikApi(new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
+            var api = new ValorantApp.HenrikApi(new HttpClient(new LegacyWireHandler(handler)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
             try
             {
                 ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", Player, DiscordId));

@@ -69,7 +69,7 @@ namespace ValorantAppTests
                 string url = req.RequestUri?.ToString() ?? string.Empty;
                 LastRequestUrl = url;
 
-                if (_statusCode == HttpStatusCode.OK && _mmrJson != null && url.Contains("v2/by-puuid/mmr", StringComparison.OrdinalIgnoreCase))
+                if (_statusCode == HttpStatusCode.OK && _mmrJson != null && url.Contains("v3/by-puuid/mmr/", StringComparison.OrdinalIgnoreCase))
                 {
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -77,7 +77,7 @@ namespace ValorantAppTests
                     });
                 }
 
-                if (_statusCode == HttpStatusCode.OK && _accountJson != null && url.Contains("v1/account", StringComparison.OrdinalIgnoreCase))
+                if (_statusCode == HttpStatusCode.OK && _accountJson != null && url.Contains("v2/account", StringComparison.OrdinalIgnoreCase))
                 {
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -156,7 +156,7 @@ namespace ValorantAppTests
             TimeProvider? timeProvider,
             out IHenrikApi henrikApi)
         {
-            var httpClient = new HttpClient(handler ?? new StubHttpMessageHandler())
+            var httpClient = new HttpClient(new LegacyWireHandler(handler ?? new StubHttpMessageHandler()))
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
@@ -592,7 +592,7 @@ namespace ValorantAppTests
                 Assert.AreEqual(1, h.FollowupCount);
                 Assert.AreEqual(0, h.RespondCount);
                 Assert.IsNotNull(handler.LastRequestUrl);
-                StringAssert.Contains(handler.LastRequestUrl, "v1/account/MyName/1234");
+                StringAssert.Contains(handler.LastRequestUrl, "v2/account/MyName/1234");
                 Assert.IsNotNull(h.LastEmbed);
                 Assert.AreEqual(Color.DarkGreen, h.LastEmbed.Color);
                 Assert.AreEqual("Valorant User MyName#1234 created!", h.LastEmbed.Description);

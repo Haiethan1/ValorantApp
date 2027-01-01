@@ -82,7 +82,7 @@ namespace ValorantAppTests
             ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", Player, DiscordId));
             ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(Player, Channel));
             ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(Player, Channel2));
-            var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+            var client = new HttpClient(new LegacyWireHandler(handler)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
             return new BaseValorantUser(ValorantUsersExtension.GetRow(Player), new HenrikApi(client, NullLogger<BaseValorantProgram>.Instance), NullLogger<BaseValorantProgram>.Instance);
         }
 

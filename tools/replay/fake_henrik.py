@@ -50,6 +50,80 @@ def replace_values(o, mapping):
     return o
 
 
+def iso(seconds):
+    return datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def tier(i, name):
+    return {"id": i, "name": name}
+
+
+def person(puuid, display, team):
+    name, _, tag = (display or "").partition("#")
+    return {"puuid": puuid, "name": name or None, "tag": tag or None, "team": team}
+
+
+def abilities(a):
+    if a is None:
+        return None
+    return {"grenade": a.get("c_cast"), "ability1": a.get("q_cast"), "ability2": a.get("e_cast"), "ultimate": a.get("x_cast")}
+
+
+def mmr_v3(doc):
+    d = doc["data"]
+    c, h = d.get("current_data"), d.get("highest_rank") or {}
+    current = None if c is None else {
+        "tier": tier(c.get("currenttier"), c.get("currenttierpatched")), "rr": c.get("ranking_in_tier"),
+        "last_change": c.get("mmr_change_to_last_game"), "elo": c.get("elo"),
+        "games_needed_for_rating": c.get("games_needed_for_rating")}
+    doc["data"] = {"account": {"name": d.get("name"), "tag": d.get("tag")}, "current": current,
+                   "peak": {"tier": tier(h.get("tier"), h.get("patched_tier")), "season": {"short": h.get("season")}}}
+    return doc
+
+
+def history_v2(doc):
+    doc.pop("name", None)
+    doc.pop("tag", None)
+    doc["data"] = {"history": [{
+        "tier": tier(h.get("currenttier"), h.get("currenttierpatched")), "match_id": h.get("match_id"), "map": h.get("map"),
+        "season": {"id": h.get("season_id")}, "rr": h.get("ranking_in_tier"), "last_change": h.get("mmr_change_to_last_game"),
+        "elo": h.get("elo"), "date": iso(h["date_raw"])} for h in doc["data"]]}
+    return doc
+
+
+def match_v4(match):
+    m = match["metadata"]
+    rounds, kills = [], []
+    for i, r in enumerate(match.get("rounds") or []):
+        stats = []
+        for s in r.get("player_stats") or []:
+            for k in s.get("kill_events") or []:
+                kills.append({
+                    "round": i, "time_in_round_in_ms": k.get("kill_time_in_round"), "time_in_match_in_ms": k.get("kill_time_in_match"),
+                    "killer": person(k.get("killer_puuid"), k.get("killer_display_name"), k.get("killer_team")),
+                    "victim": person(k.get("victim_puuid"), k.get("victim_display_name"), k.get("victim_team"))})
+            stats.append({"player": person(s.get("player_puuid"), s.get("player_display_name"), s.get("player_team"))})
+        rounds.append({"id": i, "winning_team": r.get("winning_team"), "result": r.get("end_type"), "stats": stats})
+    players = [{
+        "puuid": p.get("puuid"), "name": p.get("name"), "tag": p.get("tag"), "team_id": p.get("team"),
+        "account_level": p.get("level"), "agent": {"name": p.get("character")},
+        "tier": tier(p.get("currenttier"), p.get("currenttier_patched")), "party_id": p.get("party_id"),
+        "stats": dict(p.get("stats") or {}, damage={"dealt": p.get("damage_made"), "received": p.get("damage_received")}),
+        "ability_casts": abilities(p.get("ability_casts"))} for p in match["players"]["all_players"]]
+    teams = []
+    for team_id in ("Red", "Blue"):
+        t = (match.get("teams") or {}).get(team_id.lower()) or {}
+        teams.append({"team_id": team_id, "won": t.get("has_won"),
+                      "rounds": {"won": t.get("rounds_won"), "lost": t.get("rounds_lost")}})
+    return {
+        "metadata": {
+            "match_id": m.get("matchid"), "map": {"name": m.get("map")}, "game_version": m.get("game_version"),
+            "game_length_in_ms": m["game_length"] * 1000, "started_at": iso(m["game_start"]),
+            "queue": {"name": m.get("mode"), "id": m.get("mode_id"), "mode_type": m.get("queue")},
+            "season": {"id": m.get("season_id")}, "platform": m.get("platform"), "region": m.get("region"), "cluster": m.get("cluster")},
+        "players": players, "teams": teams, "rounds": rounds, "kills": kills}
+
+
 class Fixtures:
     def __init__(self, fixtures_dir, db_path, now):
         self.now = now
@@ -97,8 +171,23 @@ class Fixtures:
     def mmr_body(self, puuid):
         return replace_values(copy.deepcopy(self.mmr), self.identity(puuid))
 
+    # The new routes serve the same per-user data as the legacy ones, so old and new code replay identical matches.
+    def matches_v4_body(self, puuid):
+        doc = self.matches_body(puuid)
+        doc["data"] = [match_v4(m) for m in doc["data"]]
+        return doc
+
+    def mmr_history_v2_body(self, puuid):
+        return history_v2(self.mmr_history_body(puuid))
+
+    def mmr_v3_body(self, puuid):
+        return mmr_v3(self.mmr_body(puuid))
+
 
 ROUTES = [
+    (re.compile(r"/v4/by-puuid/matches/[^/]+/[^/]+/([0-9a-fA-F-]{36})"), "matches_v4_body"),
+    (re.compile(r"/v2/by-puuid/mmr-history/[^/]+/[^/]+/([0-9a-fA-F-]{36})"), "mmr_history_v2_body"),
+    (re.compile(r"/v3/by-puuid/mmr/[^/]+/[^/]+/([0-9a-fA-F-]{36})"), "mmr_v3_body"),
     (re.compile(r"/v3/by-puuid/matches/[^/]+/([0-9a-fA-F-]{36})"), "matches_body"),
     (re.compile(r"/v1/by-puuid/mmr-history/[^/]+/([0-9a-fA-F-]{36})"), "mmr_history_body"),
     (re.compile(r"/v2/by-puuid/mmr/[^/]+/([0-9a-fA-F-]{36})"), "mmr_body"),

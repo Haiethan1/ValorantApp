@@ -42,6 +42,10 @@ ERROR_CODE_JSON_RE = re.compile(r'"code"\s*:\s*(\d+)')
 CONTENT_ALLOWLIST_RE = re.compile(r"^[A-Za-z0-9 :]{1,20}$")  # ':' for e.g. "Gauntlet: Glitched"
 
 KNOWN_ENDPOINTS = (
+    "v4/by-puuid/matches",
+    "v3/by-puuid/mmr",
+    "v2/by-puuid/mmr-history",
+    "v2/account",
     "v3/by-puuid/matches",
     "v2/by-puuid/mmr",
     "v1/by-puuid/mmr-history",

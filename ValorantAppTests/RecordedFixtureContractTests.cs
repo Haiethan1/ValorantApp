@@ -83,7 +83,7 @@ namespace ValorantAppTests
             {
                 _responder = (url, _) =>
                 {
-                    if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                    if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                     {
                         return new HttpResponseMessage(HttpStatusCode.OK)
                         {
@@ -91,7 +91,7 @@ namespace ValorantAppTests
                         };
                     }
 
-                    if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
+                    if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
                     {
                         return new HttpResponseMessage(HttpStatusCode.OK)
                         {
@@ -118,7 +118,7 @@ namespace ValorantAppTests
             StubHttpMessageHandler handler,
             TimeProvider? timeProvider = null)
         {
-            var httpClient = new HttpClient(handler)
+            var httpClient = new HttpClient(new LegacyWireHandler(handler))
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
@@ -171,6 +171,80 @@ namespace ValorantAppTests
         }
 
         #endregion
+
+        [TestMethod]
+        public async Task CurrentRecordedEndpoints_MapThroughHenrikApi()
+        {
+            var handler = new StubHttpMessageHandler((url, _) =>
+            {
+                string file = url.Contains("/account/") ? "account_v2.json" :
+                    url.Contains("/mmr-history/") ? "mmr_history_v2.json" : "mmr_v3.json";
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(LoadRecordedFixture(file)) };
+            });
+            using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+            var api = new HenrikApi(client, NullLogger<BaseValorantProgram>.Instance);
+            var account = await api.AccountQuery(TrackedUsername, TrackedTag);
+            Assert.AreEqual("3d1e445f-41c6-71a2-4d60-0790dbe97f64", account.Data?.Card);
+            var mmr = await api.Mmr("na", TrackedPuuid);
+            Assert.AreEqual(18, mmr.Data?.Current_Data.CurrentTier);
+            Assert.AreEqual(20, mmr.Data?.Highest_Rank.Tier);
+            Assert.AreEqual("e10a6", mmr.Data?.Highest_Rank.Season);
+            Assert.AreEqual("https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/18/smallicon.png", mmr.Data?.Current_Data.Images?.Small);
+            var history = await api.MmrHistory("na", TrackedPuuid);
+            Assert.AreEqual(-16, history.Data?[0].Mmr_change_to_last_game);
+            Assert.AreEqual("d816f426-48ea-f052-117f-9697a155b319", history.Data?[0].Season_id);
+        }
+
+        [DataTestMethod]
+        [DataRow("{\"data\":null}")]
+        [DataRow("{\"data\":{\"history\":null}}")]
+        public async Task CurrentHistory_NullPayload_ReturnsServerError(string json)
+        {
+            var handler = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+            using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+            var api = new HenrikApi(client, NullLogger<BaseValorantProgram>.Instance);
+            Assert.AreEqual(HenrikStatus.ServerError, (await api.MmrHistory("na", TrackedPuuid)).Status);
+        }
+
+        [TestMethod]
+        public async Task CurrentMatches_NullMetadata_IsPreserved()
+        {
+            var handler = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"data\":[{\"metadata\":null}]}") });
+            using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+            var api = new HenrikApi(client, NullLogger<BaseValorantProgram>.Instance);
+            var result = await api.Match("na", TrackedPuuid);
+            Assert.AreEqual(HenrikStatus.Ok, result.Status);
+            Assert.AreEqual(1, result.Data!.Count);
+            Assert.IsNull(result.Data[0].Metadata);
+        }
+
+        [DataTestMethod]
+        [DataRow("matches_v4_latest.json", 4, 17, 19, 3)]
+        [DataRow("matches_v4_competitive.json", 4, 17, 19, 3)]
+        [DataRow("matches_v4_deathmatch.json", 20, 25, 0, -1)]
+        public async Task CurrentRecordedMatches_MapThroughHenrikApi(string file, int kills, int deaths, int tier, int redRounds)
+        {
+            var handler = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(LoadRecordedFixture(file)) });
+            using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+            var api = new HenrikApi(client, NullLogger<BaseValorantProgram>.Instance);
+            var result = await api.Match("na", TrackedPuuid);
+            Assert.AreEqual(HenrikStatus.Ok, result.Status);
+            var match = result.Data![0];
+            var player = match.Players!.All_Players!.Single(p => p.Puuid == TrackedPuuid);
+            Assert.AreEqual(kills, player.Stats!.Kills);
+            Assert.AreEqual(deaths, player.Stats.Deaths);
+            Assert.AreEqual(tier, player.CurrentTier);
+            if (redRounds >= 0)
+            {
+                Assert.AreEqual(redRounds, match.Teams!.Red!.Rounds_Won);
+                Assert.AreEqual("Friday, January 01, 2027 02:26 AM", match.Metadata!.Game_Start_Patched);
+            }
+            else
+            {
+                Assert.AreEqual(0, match.Players.Red!.Length);
+                Assert.IsNull(match.Teams!.Red!.Has_Won);
+            }
+        }
 
         #region 1. Deserialization Contract
 
@@ -319,11 +393,16 @@ namespace ValorantAppTests
             }
         }
 
+        private class LegacyAccountJson : AccountJson
+        {
+            public new AccountCardJson? Card { get; set; }
+        }
+
         [TestMethod]
         public void DeserializationContract_Account_ParsesSuccessfully()
         {
             string raw = LoadRecordedFixture("account.json");
-            var parsed = raw.TryParse<JsonObjectHenrik<AccountJson>>(out string error);
+            var parsed = raw.TryParse<JsonObjectHenrik<LegacyAccountJson>>(out string error);
             Assert.IsNotNull(parsed, $"Failed to deserialize account.json: {error}");
             Assert.AreEqual(string.Empty, error, $"Unexpected error deserializing account.json: {error}");
             Assert.AreEqual("200", parsed.Status);
@@ -569,7 +648,7 @@ namespace ValorantAppTests
 
                 if (url.Contains(TrackedPuuid, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                    if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                     {
                         return new HttpResponseMessage(HttpStatusCode.OK)
                         {
@@ -639,7 +718,7 @@ namespace ValorantAppTests
                 Content = new StringContent(raw404, System.Text.Encoding.UTF8, "application/json")
             });
 
-            var httpClient = new HttpClient(handler)
+            var httpClient = new HttpClient(new LegacyWireHandler(handler))
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
@@ -660,7 +739,7 @@ namespace ValorantAppTests
             Assert.AreEqual(Microsoft.Extensions.Logging.LogLevel.Warning, logs[0].Level);
             StringAssert.Contains(logs[0].Message, "code 22: Account not found");
             StringAssert.Contains(logs[0].Message, "404");
-            StringAssert.Contains(logs[0].Message, "v1/account/UnknownUser/0000");
+            StringAssert.Contains(logs[0].Message, "v2/account/UnknownUser/0000");
             Assert.IsTrue(scopes.Any(sc => sc is IDictionary<string, object> d && d.ContainsKey("ApiLog")), "must be written inside the ApiLog scope (API log only)");
         }
 
@@ -681,7 +760,7 @@ namespace ValorantAppTests
 
             Assert.AreEqual(1, logs.Count);
             Assert.AreEqual(Microsoft.Extensions.Logging.LogLevel.Warning, logs[0].Level);
-            StringAssert.Contains(logs[0].Message, "HTTP 502 Bad Gateway - v1/account/");
+            StringAssert.Contains(logs[0].Message, "HTTP 502 Bad Gateway - v2/account/");
             Assert.IsFalse(logs[0].Message.Contains("  "), "no double spaces");
         }
 
@@ -693,7 +772,7 @@ namespace ValorantAppTests
                 ReasonPhrase = reason,
                 Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
             });
-            var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+            var httpClient = new HttpClient(new LegacyWireHandler(handler)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
 
             var logs = new List<(Microsoft.Extensions.Logging.LogLevel, string)>();
             var scopes = new List<object>();

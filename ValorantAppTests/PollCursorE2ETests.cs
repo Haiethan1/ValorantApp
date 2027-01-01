@@ -41,7 +41,7 @@ namespace ValorantAppTests
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 string url = request.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches/", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches/", StringComparison.OrdinalIgnoreCase))
                 {
                     string puuid = ExtractPuuid(url);
                     PolledPuuids.Enqueue(puuid);
@@ -62,7 +62,9 @@ namespace ValorantAppTests
         private static string ExtractPuuid(string url)
         {
             var path = new Uri(url).AbsolutePath;
-            return path.Split('/', StringSplitOptions.RemoveEmptyEntries).Last();
+            var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            int matches = Array.FindIndex(segments, segment => segment.Equals("matches", StringComparison.OrdinalIgnoreCase));
+            return matches >= 0 && segments.Length > matches + 3 ? segments[matches + 3] : string.Empty;
         }
 
         private static (BaseValorantProgram Program, RecordingHttpMessageHandler Handler) CreateProgram(
@@ -70,7 +72,7 @@ namespace ValorantAppTests
             Func<string, HttpStatusCode>? statusForPuuid = null)
         {
             var handler = new RecordingHttpMessageHandler(statusForPuuid);
-            var httpClient = new HttpClient(handler)
+            var httpClient = new HttpClient(new LegacyWireHandler(handler))
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
@@ -492,7 +494,7 @@ namespace ValorantAppTests
             try
             {
                 var handler = new MatchesStubHandler(fixtureJson);
-                var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var httpClient = new HttpClient(new LegacyWireHandler(handler)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
                 var logger = new ListLogger<BaseValorantProgram>();
                 var henrikApi = new ValorantApp.HenrikApi(httpClient, logger);
 
@@ -519,7 +521,7 @@ namespace ValorantAppTests
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 string url = request.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                 {
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                     {

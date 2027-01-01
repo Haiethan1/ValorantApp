@@ -60,8 +60,8 @@ namespace ValorantAppTests
             {
                 InnerHandler = new Stub(() => new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("{}") })
             });
-            using var response = await client.GetAsync("http://localhost/valorant/v1/account/example/tag");
-            AssertSplit(logger.Lines, LogLevel.Warning, "v1/account/example/tag", "429", "TooManyRequests");
+            using var response = await client.GetAsync("http://localhost/valorant/v2/account/example/tag");
+            AssertSplit(logger.Lines, LogLevel.Warning, "v2/account/example/tag", "429", "TooManyRequests");
         }
 
         [TestMethod]
@@ -72,8 +72,8 @@ namespace ValorantAppTests
             {
                 InnerHandler = new Stub(() => throw new HttpRequestException("connection refused"))
             });
-            await Assert.ThrowsExactlyAsync<HttpRequestException>(() => client.GetAsync("http://localhost/valorant/v1/account/example/tag"));
-            AssertSplit(logger.Lines, LogLevel.Error, "v1/account/example/tag", "HttpRequestException", "connection refused");
+            await Assert.ThrowsExactlyAsync<HttpRequestException>(() => client.GetAsync("http://localhost/valorant/v2/account/example/tag"));
+            AssertSplit(logger.Lines, LogLevel.Error, "v2/account/example/tag", "HttpRequestException", "connection refused");
         }
 
         [TestMethod]
@@ -86,7 +86,7 @@ namespace ValorantAppTests
             }) { BaseAddress = new Uri("http://localhost/valorant/") };
             var api = new HenrikApi(client, logger);
             Assert.AreEqual(HenrikStatus.ServerError, (await api.AccountQuery("example", "tag")).Status);
-            AssertSplit(logger.Lines, LogLevel.Error, "JSON parse failed", "AccountQuery", "v1/account/example/tag");
+            AssertSplit(logger.Lines, LogLevel.Error, "JSON parse failed", "AccountQuery", "v2/account/example/tag");
         }
     }
 }

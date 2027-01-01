@@ -111,7 +111,7 @@ namespace ValorantAppTests
             {
                 _listener = listener;
                 BaseUrl = baseUrl;
-                byte[] matchBytes = Encoding.UTF8.GetBytes(fixtureJson);
+                byte[] matchBytes = Encoding.UTF8.GetBytes(LegacyWire.Matches(fixtureJson));
                 byte[] notFoundBytes = Encoding.UTF8.GetBytes("{\"status\":404,\"message\":\"Not Found\"}");
 
                 _loopTask = Task.Run(async () =>
@@ -126,7 +126,7 @@ namespace ValorantAppTests
                             {
                                 string raw = ctx.Request.RawUrl ?? string.Empty;
                                 RequestedPaths.Enqueue(raw);
-                                bool match = raw.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase);
+                                bool match = raw.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase);
                                 byte[] b = match ? matchBytes : notFoundBytes;
                                 ctx.Response.StatusCode = match ? 200 : 404;
                                 ctx.Response.ContentType = "application/json";
@@ -393,7 +393,7 @@ namespace ValorantAppTests
             }
             SqliteConnection.ClearAllPools();
 
-            Assert.IsTrue(server.RequestedPaths.Any(p => p.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)), "Fake server must see matches endpoint");
+            Assert.IsTrue(server.RequestedPaths.Any(p => p.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)), "Fake server must see matches endpoint");
         }
 
         [TestMethod]
@@ -408,11 +408,11 @@ namespace ValorantAppTests
             await app.WaitForReadyAsync(TimeSpan.FromSeconds(60));
             await WaitForEmbedsAsync(app.RecordPath, 1, TimeSpan.FromSeconds(30));
 
-            int countAfterFirst = server.RequestedPaths.Count(p => p.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase));
+            int countAfterFirst = server.RequestedPaths.Count(p => p.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase));
             var sw = Stopwatch.StartNew();
             while (sw.Elapsed < TimeSpan.FromSeconds(30))
             {
-                int count = server.RequestedPaths.Count(p => p.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase));
+                int count = server.RequestedPaths.Count(p => p.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase));
                 if (count >= countAfterFirst + 2 && sw.ElapsedMilliseconds >= 900)
                 {
                     break;
@@ -420,7 +420,7 @@ namespace ValorantAppTests
                 await Task.Delay(50);
             }
 
-            int finalCount = server.RequestedPaths.Count(p => p.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase));
+            int finalCount = server.RequestedPaths.Count(p => p.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase));
             Assert.IsTrue(finalCount >= countAfterFirst + 2, $"Expected at least {countAfterFirst + 2} matches requests, got {finalCount}");
 
             var embeds = ReadEmbedLines(app.RecordPath);

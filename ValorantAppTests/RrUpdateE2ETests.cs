@@ -48,7 +48,7 @@ namespace ValorantAppTests
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 string url = request.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
                 {
                     lock (_lock)
                     {
@@ -110,7 +110,7 @@ namespace ValorantAppTests
 
         private static BaseValorantProgram CreateProgram(RouterHttpHandler handler, RecordingNotifier notifier, TimeProvider clock, bool outboxEnabled = true, ILogger<BaseValorantProgram>? logger = null)
         {
-            var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+            var client = new HttpClient(new LegacyWireHandler(handler)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
             var api = new ValorantApp.HenrikApi(client, NullLogger<BaseValorantProgram>.Instance);
             return new BaseValorantProgram(notifier, api, logger ?? NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: outboxEnabled);
         }
@@ -149,8 +149,8 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
                 return Task.FromResult(NotFound());
             });
             var notifier = new RecordingNotifier();
@@ -207,8 +207,8 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
                 return Task.FromResult(NotFound());
             });
             var notifier = new RecordingNotifier();
@@ -278,7 +278,7 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                return Task.FromResult(url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? JsonOk(matchJson) : NotFound());
+                return Task.FromResult(url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? JsonOk(matchJson) : NotFound());
             });
             var notifier = new RecordingNotifier();
             using var program = CreateProgram(handler, notifier, clock);
@@ -323,8 +323,8 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
                 return Task.FromResult(NotFound());
             });
             var notifier = new RecordingNotifier();
@@ -373,8 +373,8 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
                 return Task.FromResult(NotFound());
             });
             var notifier = new RecordingNotifier { OnEdit = (_, _, _) => Task.FromResult(false) };
@@ -411,7 +411,7 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                return Task.FromResult(url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? JsonOk(matchJson) : NotFound());
+                return Task.FromResult(url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? JsonOk(matchJson) : NotFound());
             });
             var notifier = new RecordingNotifier();
             using var program = CreateProgram(handler, notifier, clock);
@@ -453,8 +453,8 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
                 return Task.FromResult(NotFound());
             });
             bool throwOnce = true;
@@ -521,8 +521,8 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
                 {
                     if (url.Contains(Player1Puuid, StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(mmrP1));
                     if (failP2)
@@ -583,8 +583,8 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
                 {
                     if (!mmrReady) return Task.FromResult(NotFound());
                     return Task.FromResult(JsonOk(url.Contains(Player1Puuid, StringComparison.OrdinalIgnoreCase) ? mmrP1 : mmrP2));
@@ -638,7 +638,7 @@ namespace ValorantAppTests
                 string url = req.RequestUri?.ToString() ?? string.Empty;
                 if (url.Contains("mode=competitive", StringComparison.OrdinalIgnoreCase))
                     compListCalls++;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                     return Task.FromResult(JsonOk(serveSwiftplay ? swiftplayJson : unrankedJson));
                 return Task.FromResult(NotFound());
             });
@@ -675,7 +675,7 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                return Task.FromResult(url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? JsonOk(matchJson) : NotFound());
+                return Task.FromResult(url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? JsonOk(matchJson) : NotFound());
             });
             var notifier = new RecordingNotifier();
             using var program = CreateProgram(handler, notifier, clock, outboxEnabled: false);
@@ -706,8 +706,8 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler(async (req, ct) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return JsonOk(matchJson);
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return JsonOk(matchJson);
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
                 {
                     if (url.Contains(Player1Puuid, StringComparison.OrdinalIgnoreCase)) return JsonOk(mmrP1);
                     secondMmrArrived.TrySetResult();
@@ -757,7 +757,7 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                return Task.FromResult(url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? JsonOk(matchJson) : NotFound());
+                return Task.FromResult(url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? JsonOk(matchJson) : NotFound());
             });
             var notifier = new RecordingNotifier();
             using var program = CreateProgram(handler, notifier, clock);
@@ -806,8 +806,8 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
                 return Task.FromResult(NotFound());
             });
             var notifier = new RecordingNotifier();
@@ -851,8 +851,8 @@ namespace ValorantAppTests
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
                 bool first = url.Contains(Player1Puuid, StringComparison.OrdinalIgnoreCase);
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(first ? failingJson : laterJson));
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(first ? mmrP1 : mmrP2));
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(first ? failingJson : laterJson));
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(first ? mmrP1 : mmrP2));
                 return Task.FromResult(NotFound());
             });
             using var program = CreateProgram(handler, new RecordingNotifier(), clock);
@@ -890,8 +890,8 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler(async (req, ct) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return JsonOk(matchJson);
-                if (hangingPuuid == null || !url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return NotFound();
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return JsonOk(matchJson);
+                if (hangingPuuid == null || !url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase)) return NotFound();
                 if (url.Contains(hangingPuuid, StringComparison.OrdinalIgnoreCase)) await Task.Delay(Timeout.Infinite, ct);
                 return JsonOk(mmrJson);
             });
@@ -946,7 +946,7 @@ namespace ValorantAppTests
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
                 bool first = url.Contains(Player1Puuid, StringComparison.OrdinalIgnoreCase);
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                     return Task.FromResult(JsonOk(first ? newerJson : olderJson));
                 if (first && !retry) return Task.FromResult(JsonOk(LoadMmrHistory(newer, 23, 19)));
                 if (pending && !resolved) return Task.FromResult(NotFound());
@@ -1008,7 +1008,7 @@ namespace ValorantAppTests
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
                 bool first = url.Contains(Player1Puuid, StringComparison.OrdinalIgnoreCase);
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                     return Task.FromResult(JsonOk(first ? newerJson : olderJson));
                 var history = JObject.Parse(LoadMmrHistory(newer, 23, 19));
                 if (resolved) ((JArray)history["data"]!).Add(JObject.Parse(LoadMmrHistory(older, 22, 18))["data"]![0]!.DeepClone());
@@ -1058,7 +1058,7 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                return Task.FromResult(JsonOk(url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? matchJson : mmrJson));
+                return Task.FromResult(JsonOk(url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase) ? matchJson : mmrJson));
             });
             using var program = CreateProgram(handler, new RecordingNotifier(), clock, outboxEnabled: false);
 
@@ -1091,7 +1091,7 @@ namespace ValorantAppTests
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)) return Task.FromResult(JsonOk(matchJson));
                 return Task.FromResult(mmrReady ? JsonOk(mmrJson) : NotFound());
             });
             using var program = CreateProgram(handler, new RecordingNotifier(), clock);

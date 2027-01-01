@@ -83,6 +83,19 @@ class TestDigestFixtures(unittest.TestCase):
 
 
 class TestDigestUnit(unittest.TestCase):
+    def test_current_and_legacy_henrik_endpoints(self) -> None:
+        endpoints = (
+            "v2/account", "v3/by-puuid/mmr", "v2/by-puuid/mmr-history",
+            "v4/by-puuid/matches", "v1/account", "v2/by-puuid/mmr",
+            "v1/by-puuid/mmr-history", "v3/by-puuid/matches",
+        )
+        for endpoint in endpoints:
+            with self.subTest(endpoint=endpoint):
+                self.assertEqual(endpoint, digest.classify_endpoint(
+                    f"https://api.henrikdev.xyz/valorant/{endpoint}/na/pc/example?size=1"))
+                self.assertEqual("other", digest.classify_endpoint(
+                    f"/valorant/{endpoint}-unexpected/na"))
+
     def _write_synthetic_logs(self, app_dir: Path) -> None:
         # Window will be [2026-12-02T12:00:00Z, 2026-12-03T12:00:00Z)
         # Logs use -05:00 offset: 2026-12-02 07:00:00 -05:00 == 2026-12-02T12:00:00Z

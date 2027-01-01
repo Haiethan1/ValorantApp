@@ -69,7 +69,7 @@ namespace ValorantAppTests
             IDiscordNotifier? notifier = null,
             ILogger<BaseValorantProgram>? logger = null)
         {
-            var client = new HttpClient(new AsyncStubHandler(respond)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+            var client = new HttpClient(new LegacyWireHandler(new AsyncStubHandler(respond))) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
             var api = new ValorantApp.HenrikApi(client, logger ?? NullLogger<BaseValorantProgram>.Instance);
             return new BaseValorantProgram(
                 notifier ?? new RecordingNotifier(),
@@ -215,11 +215,11 @@ namespace ValorantAppTests
                 using var program = CreateProgram((req, _) =>
                 {
                     string url = req.RequestUri?.ToString() ?? string.Empty;
-                    if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                    if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                     {
                         return Task.FromResult(JsonResponse(match1));
                     }
-                    if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
+                    if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
                     {
                         return Task.FromResult(JsonResponse(mmr1));
                     }
@@ -257,11 +257,11 @@ namespace ValorantAppTests
                 using var program = CreateProgram(async (req, ct) =>
                 {
                     string url = req.RequestUri?.ToString() ?? string.Empty;
-                    if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                    if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                     {
                         return JsonResponse(url.Contains(Puuid1) ? match1 : match2);
                     }
-                    if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase) && url.Contains(Puuid2))
+                    if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase) && url.Contains(Puuid2))
                     {
                         secondMmrArrived.TrySetResult();
                         await Task.Delay(Timeout.Infinite, ct);
@@ -314,11 +314,11 @@ namespace ValorantAppTests
                 using var program = CreateProgram(async (req, ct) =>
                 {
                     string url = req.RequestUri?.ToString() ?? string.Empty;
-                    if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                    if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                     {
                         return JsonResponse(url.Contains(Puuid1) ? match1 : match2);
                     }
-                    if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase) && url.Contains(Puuid1))
+                    if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase) && url.Contains(Puuid1))
                     {
                         await Task.Delay(Timeout.Infinite, ct);
                     }
