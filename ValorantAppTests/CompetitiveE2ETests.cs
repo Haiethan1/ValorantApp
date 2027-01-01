@@ -91,7 +91,7 @@ namespace ValorantAppTests
                 string url = request.RequestUri?.ToString() ?? string.Empty;
                 RequestedUrls.Enqueue(url);
 
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                 {
                     var response = new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -100,7 +100,7 @@ namespace ValorantAppTests
                     return Task.FromResult(response);
                 }
 
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
                 {
                     var response = new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -125,7 +125,7 @@ namespace ValorantAppTests
             ILogger<BaseValorantProgram>? logger = null)
         {
             var handler = new StubHttpMessageHandler(matchesJson, mmrHistoryJson);
-            var httpClient = new HttpClient(handler)
+            var httpClient = new HttpClient(new LegacyWireHandler(handler))
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
@@ -188,7 +188,7 @@ namespace ValorantAppTests
             {
                 SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
                 var (program, notifier, handler) = CreateProgram(matchesJson, mmrHistoryJson, clock);
-                int MatchesRequests() => handler.RequestedUrls.Count(u => u.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase));
+                int MatchesRequests() => handler.RequestedUrls.Count(u => u.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase));
 
                 await program.RunPollTickAsync();
 
@@ -219,8 +219,8 @@ namespace ValorantAppTests
                 StringAssert.Contains(embed.Fields[1].Value, "Rounds 13 : 8");
 
                 // HTTP endpoints requested
-                Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains($"v3/by-puuid/matches/na/{EthanPuuid}")), "Expected matches endpoint request");
-                Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains($"v1/by-puuid/mmr-history/na/{EthanPuuid}")), "Expected mmr-history endpoint request");
+                Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains($"v4/by-puuid/matches/na/pc/{EthanPuuid}")), "Expected matches endpoint request");
+                Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains($"v2/by-puuid/mmr-history/na/pc/{EthanPuuid}")), "Expected mmr-history endpoint request");
 
                 // Second poll tick should skip the already stored match
                 await program.RunPollTickAsync();

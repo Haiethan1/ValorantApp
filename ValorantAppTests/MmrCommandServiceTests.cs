@@ -64,7 +64,7 @@ namespace ValorantAppTests
             {
                 if (Error != null) throw Error;
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                if (_statusCode == HttpStatusCode.OK && _responseJson != null && url.Contains("v2/by-puuid/mmr", StringComparison.OrdinalIgnoreCase))
+                if (_statusCode == HttpStatusCode.OK && _responseJson != null && url.Contains("v3/by-puuid/mmr/", StringComparison.OrdinalIgnoreCase))
                 {
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -86,7 +86,7 @@ namespace ValorantAppTests
 
         private static (MmrCommandService Service, BaseValorantProgram Program) CreateService(HttpMessageHandler? handler = null, ILogger<MmrCommandService>? logger = null, TimeProvider? timeProvider = null)
         {
-            var httpClient = new HttpClient(handler ?? new StubHttpMessageHandler())
+            var httpClient = new HttpClient(new LegacyWireHandler(handler ?? new StubHttpMessageHandler()))
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };

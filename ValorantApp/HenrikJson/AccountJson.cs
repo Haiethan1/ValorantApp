@@ -7,7 +7,7 @@
         public int Account_Level { get; set; }
         public string? Name { get; set; }
         public string? Tag { get; set; }
-        public AccountCardJson? Card { get; set; }
+        public string? Card { get; set; }
         public string? Last_Update { get; set; }
         public int Last_Update_Raw { get; set; }
     }

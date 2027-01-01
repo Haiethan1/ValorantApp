@@ -209,7 +209,7 @@ namespace ValorantAppTests
                 string url = request.RequestUri?.ToString() ?? string.Empty;
                 RequestedUrls.Enqueue(url);
 
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                 {
                     var response = new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -233,7 +233,7 @@ namespace ValorantAppTests
 
             if (handler != null)
             {
-                var httpClient = new HttpClient(handler)
+                var httpClient = new HttpClient(new LegacyWireHandler(handler))
                 {
                     BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
                 };

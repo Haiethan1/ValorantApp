@@ -127,7 +127,7 @@ triggered by a bot, so their logic is tested through `LinkCommandService` instea
 
 ## Recorded API fixtures (contract tests)
 `ValorantAppTests/MockJsonResponse/Recorded/` holds real HenrikDev responses (2026-11) with every identity replaced by
-consistent fakes. See its README for the file list. Raw files never go in the repo. `RecordedFixtureContractTests` runs
+consistent fakes. The account v2, MMR v3, MMR history v2, and matches v4 recordings cover the current wire format; legacy recordings remain for replay and compatibility tests. See its README for the file list. Raw files never go in the repo. `RecordedFixtureContractTests` runs
 the real parsing and processing over them, so a HenrikDev format change fails a test. Refresh roughly monthly, or when
 the API announces changes.
 

@@ -55,7 +55,7 @@ namespace ValorantAppTests
             {
                 if (Error != null) throw Error;
                 string url = req.RequestUri?.ToString() ?? string.Empty;
-                if (_statusCode == HttpStatusCode.OK && _accountJson != null && url.Contains("v1/account", StringComparison.OrdinalIgnoreCase))
+                if (_statusCode == HttpStatusCode.OK && _accountJson != null && url.Contains("v2/account", StringComparison.OrdinalIgnoreCase))
                 {
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -77,7 +77,7 @@ namespace ValorantAppTests
 
         private static (LinkCommandService Service, BaseValorantProgram Program) CreateService(HttpMessageHandler? handler = null, ILogger<LinkCommandService>? logger = null)
         {
-            var httpClient = new HttpClient(handler ?? new StubHttpMessageHandler())
+            var httpClient = new HttpClient(new LegacyWireHandler(handler ?? new StubHttpMessageHandler()))
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };

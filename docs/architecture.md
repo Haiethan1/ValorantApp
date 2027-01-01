@@ -100,8 +100,8 @@ Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`. Co
 `HenrikApi` is a stateless typed client (`IHenrikApi`), registered in `Program.BuildServices` with decompression,
 a 100s timeout and pooled connection lifetime. Every call takes a `CancellationToken`.
 
-Endpoints: `v1/account/{name}/{tag}`, `v2/by-puuid/mmr/{region}/{puuid}`,
-`v1/by-puuid/mmr-history/{region}/{puuid}`, `v3/by-puuid/matches/{region}/{puuid}?mode=&map=&size=`.
+Endpoints: `v2/account/{name}/{tag}`, `v3/by-puuid/mmr/{region}/pc/{puuid}`,
+`v2/by-puuid/mmr-history/{region}/pc/{puuid}`, `v4/by-puuid/matches/{region}/pc/{puuid}?mode=&map=&size=`.
 A shared `HenrikRateLimiter` (80 req/min sliding 60s window, `int.MaxValue` in test mode) and
 `HenrikRateLimitHandler` sit outside `RequestEndOnlyLogger` on `HenrikApiClient`, pausing on 429 or
 `x-ratelimit-remaining: 0` and retrying 429/5xx up to 2 times within a 30s per-call wait budget.

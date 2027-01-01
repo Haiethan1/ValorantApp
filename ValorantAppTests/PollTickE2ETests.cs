@@ -64,6 +64,7 @@ namespace ValorantAppTests
         {
             private readonly string _matchesJson;
             public string? AccountJson { get; set; }
+            public string? HistoryJson { get; set; }
             // The poller fans out one Task.Run per user, so SendAsync runs concurrently: this must be thread-safe.
             public ConcurrentQueue<string> RequestedUrls { get; } = new();
 
@@ -80,10 +81,13 @@ namespace ValorantAppTests
                 string url = request.RequestUri?.ToString() ?? string.Empty;
                 RequestedUrls.Enqueue(url);
 
-                if (AccountJson != null && url.Contains("v1/account", StringComparison.OrdinalIgnoreCase))
+                if (AccountJson != null && url.Contains("v2/account", StringComparison.OrdinalIgnoreCase))
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(AccountJson, System.Text.Encoding.UTF8, "application/json") });
 
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                if (HistoryJson != null && url.Contains("mmr-history", StringComparison.OrdinalIgnoreCase))
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(HistoryJson, System.Text.Encoding.UTF8, "application/json") });
+
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                 {
                     var response = new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -104,7 +108,7 @@ namespace ValorantAppTests
         private static (BaseValorantProgram Program, RecordingNotifier Notifier, StubHttpMessageHandler Handler) CreateProgram(string matchesJson, TimeProvider? timeProvider = null, ILogger<BaseValorantProgram>? logger = null, IDiscordNotifier? sendThrough = null, bool? outboxEnabled = null)
         {
             var handler = new StubHttpMessageHandler(matchesJson);
-            var httpClient = new HttpClient(handler)
+            var httpClient = new HttpClient(new LegacyWireHandler(handler))
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
@@ -211,6 +215,62 @@ namespace ValorantAppTests
             }
         }
 
+        [DataTestMethod]
+        [DataRow("matches_v4_competitive.json", "bbbbbbbb-0000-4000-8000-000000000001", "Summit", "Competitive", 4, 17, 7)]
+        [DataRow("matches_v4_deathmatch.json", "bbbbbbbb-0000-4000-8000-000000000002", "Bind", "Deathmatch", 20, 25, 13)]
+        public async Task PollTick_RawRecordedMatch_StoresStatsAndPostsRecap(
+            string file, string matchId, string map, string mode, int kills, int deaths, int assists)
+        {
+            const string puuid = "aaaaaaaa-0000-4000-8000-000000000001";
+            string Fixture(string name)
+            {
+                string path = Path.Combine("../../../MockJsonResponse/Recorded", name);
+                if (!File.Exists(path)) path = Path.Combine(AppContext.BaseDirectory, "../../../MockJsonResponse/Recorded", name);
+                return File.ReadAllText(path);
+            }
+
+            string matches = Fixture(file);
+            string? history = mode == "Competitive" ? Fixture("mmr_history_v2.json") : null;
+            var clock = new FixedTimeProvider(new DateTimeOffset(2027, 1, 1, 3, 0, 0, TimeSpan.Zero));
+            try
+            {
+                SeedUser(puuid, "Player01", "TAG01", "na", EthanDiscordId, TestChannelId);
+                var handler = new StubHttpMessageHandler(matches) { HistoryJson = history };
+                using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var api = new ValorantApp.HenrikApi(client, NullLogger<BaseValorantProgram>.Instance);
+                var notifier = new RecordingNotifier();
+                using var program = new BaseValorantProgram(notifier, api, NullLogger<BaseValorantProgram>.Instance, clock, false);
+                await program.RunPollTickAsync();
+
+                var match = MatchesExtension.GetRow(matchId);
+                Assert.IsNotNull(match);
+                Assert.AreEqual(map, match.Map);
+                Assert.AreEqual(mode, match.Mode);
+                var stats = MatchStatsExtension.GetRow(matchId, puuid);
+                Assert.IsNotNull(stats);
+                Assert.AreEqual(kills, (int)stats.Kills);
+                Assert.AreEqual(deaths, (int)stats.Deaths);
+                Assert.AreEqual(assists, (int)stats.Assists);
+                if (mode == "Competitive")
+                {
+                    Assert.AreEqual((byte)3, stats.First_Bloods);
+                    Assert.AreEqual(-16, stats.Rr_change);
+                    Assert.IsTrue(handler.RequestedUrls.Any(url => url.Contains("mmr-history")));
+                }
+                // The recorded history goes from Diamond 2 to Diamond 1, so a competitive recap is followed by the derank post.
+                Assert.AreEqual(mode == "Competitive" ? 2 : 1, notifier.Sent.Count);
+                if (mode == "Competitive") StringAssert.Contains(notifier.Sent[1].Embed.Description, ":arrow_down:");
+                Assert.AreEqual(TestChannelId, notifier.Sent[0].ChannelId);
+                StringAssert.EndsWith(notifier.Sent[0].Embed.Url, matchId);
+                StringAssert.Contains(notifier.Sent[0].Text!, $"<@{EthanDiscordId}>");
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser(puuid, EthanDiscordId, TestChannelId);
+            }
+        }
+
         [TestMethod]
         public async Task PollTick_NewMatch_StoresRowsAndPostsOneRecap()
         {
@@ -264,7 +324,7 @@ namespace ValorantAppTests
                 Assert.AreEqual($"<t:{epoch}:f>, 11 minutes\nRounds 3 : 5\nAverage Ranks <:unr:1214734089165475850> : <:unr:1214734089165475850>", embed.Fields[1].Value);
 
                 // HTTP endpoints requested
-                Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains($"v3/by-puuid/matches/na/{EthanPuuid}")), "Expected matches endpoint request");
+                Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains($"v4/by-puuid/matches/na/pc/{EthanPuuid}")), "Expected matches endpoint request");
                 Assert.AreEqual(1, handler.RequestedUrls.Count(u => u.Contains("mmr-history")), "One mmr-history read looks for a hidden competitive match (#67)");
                 Assert.IsFalse(handler.RequestedUrls.Any(u => u.Contains("mode=competitive")), "No competitive list request without a missing match (#67)");
             }
@@ -389,7 +449,7 @@ namespace ValorantAppTests
             {
                 SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
                 var (program, notifier, handler) = CreateProgram(fixtureJson);
-                int MatchesRequests() => handler.RequestedUrls.Count(u => u.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase));
+                int MatchesRequests() => handler.RequestedUrls.Count(u => u.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase));
 
                 // Tick 1 processes the match and re-enqueues user in finally block
                 await program.RunPollTickAsync();
@@ -427,7 +487,7 @@ namespace ValorantAppTests
                 await program.RunPollTickAsync();
 
                 // Prove the user really was polled, so "ignored" is the cutoff and not an empty queue.
-                Assert.AreEqual(1, handler.RequestedUrls.Count(u => u.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase)));
+                Assert.AreEqual(1, handler.RequestedUrls.Count(u => u.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase)));
                 Assert.AreEqual(expectProcessed, MatchesExtension.MatchIdExists(matchId));
                 Assert.AreEqual(expectProcessed ? 1 : 0, notifier.Sent.Count);
             }
@@ -454,7 +514,7 @@ namespace ValorantAppTests
                 using (program)
                 {
                     handler.AccountJson = $"{{\"status\":200,\"data\":{{\"puuid\":\"{EthanPuuid}\",\"region\":\"na\",\"account_level\":50,\"name\":\"Player01\",\"tag\":\"NA1\"}}}}";
-                    var api = new ValorantApp.HenrikApi(new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
+                    var api = new ValorantApp.HenrikApi(new HttpClient(new LegacyWireHandler(handler)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
                     var services = new ServiceCollection().AddSingleton<ILogger<BaseValorantProgram>>(NullLogger<BaseValorantProgram>.Instance).BuildServiceProvider();
                     var links = new LinkCommandService(program, api, services, NullLogger<LinkCommandService>.Instance);
                     Assert.IsTrue((await links.AddUser(EthanDiscordId, "Player01", "NA1", TestChannelId, 2)).Success);
@@ -494,13 +554,13 @@ namespace ValorantAppTests
                     Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(expiredId, EthanPuuid));
                     Assert.AreEqual(1, notifier.Sent.Count);
                     handler.AccountJson = $"{{\"status\":200,\"data\":{{\"puuid\":\"{EthanPuuid}\",\"region\":\"na\",\"account_level\":50,\"name\":\"Player01\",\"tag\":\"NA1\"}}}}";
-                    var api = new ValorantApp.HenrikApi(new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
+                    var api = new ValorantApp.HenrikApi(new HttpClient(new LegacyWireHandler(handler)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
                     var services = new ServiceCollection().AddSingleton<ILogger<BaseValorantProgram>>(NullLogger<BaseValorantProgram>.Instance).BuildServiceProvider();
                     var links = new LinkCommandService(program, api, services, NullLogger<LinkCommandService>.Instance);
                     Assert.IsTrue((await links.AddUser(EthanDiscordId, "Player01", "NA1", TestChannelId, 2)).Success);
                     clock.Set(clock.GetUtcNow().AddMinutes(1));
                     await program.RunPollTickAsync();
-                    Assert.IsTrue(handler.RequestedUrls.Any(url => url.Contains($"v3/by-puuid/matches/na/{EthanPuuid}")));
+                    Assert.IsTrue(handler.RequestedUrls.Any(url => url.Contains($"v4/by-puuid/matches/na/pc/{EthanPuuid}")));
                     Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(expiredId, EthanPuuid));
                     Assert.AreEqual(1, notifier.Sent.Count);
                 }
@@ -510,7 +570,7 @@ namespace ValorantAppTests
                     DateTime gap = clock.GetUtcNow().UtcDateTime.AddHours(-1);
                     ValorantUsersExtension.UpdatePollCursor(new[] { EthanPuuid }, gap, gap);
                     await restarted.RunPollTickAsync();
-                    Assert.IsTrue(restartedHandler.RequestedUrls.Any(url => url.Contains($"v3/by-puuid/matches/na/{EthanPuuid}") && url.Contains("size=10")));
+                    Assert.IsTrue(restartedHandler.RequestedUrls.Any(url => url.Contains($"v4/by-puuid/matches/na/pc/{EthanPuuid}") && url.Contains("size=10")));
                     Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(expiredId, EthanPuuid));
                     Assert.AreEqual(0, restartedNotifier.Sent.Count);
                     var (laterJson, _, _) = LoadRewrittenFixture(clock.GetUtcNow().UtcDateTime.AddMinutes(1));
@@ -561,7 +621,7 @@ namespace ValorantAppTests
                     handler.MatchesByPuuid[OreoZPuuid] = root.ToString(Newtonsoft.Json.Formatting.None);
                     await program.RunPollTickAsync();
                     Assert.IsFalse(ValorantUsersExtension.GetRow(EthanPuuid)!.Is_active);
-                    Assert.IsFalse(handler.RequestedUrls.Any(url => url.Contains($"v3/by-puuid/matches/na/{EthanPuuid}")));
+                    Assert.IsFalse(handler.RequestedUrls.Any(url => url.Contains($"v4/by-puuid/matches/na/pc/{EthanPuuid}")));
                     Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(oldId, EthanPuuid));
                     Assert.IsFalse(MatchStatsExtension.MatchIdExistsForUser(newId, EthanPuuid));
                     Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(newId, OreoZPuuid));
@@ -699,8 +759,8 @@ namespace ValorantAppTests
                 {
                     handler.MatchesByPuuid[EthanPuuid] = newerJson;
                     await program.RunPollTickAsync();
-                    Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains(EthanPuuid) && u.Contains("v3/by-puuid/matches")));
-                    Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains(friendPuuid) && u.Contains("v3/by-puuid/matches")));
+                    Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains(EthanPuuid) && u.Contains("v4/by-puuid/matches")));
+                    Assert.IsTrue(handler.RequestedUrls.Any(u => u.Contains(friendPuuid) && u.Contains("v4/by-puuid/matches")));
                     Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(olderId, EthanPuuid));
                     Assert.IsTrue(MatchStatsExtension.MatchIdExistsForUser(newerId, EthanPuuid));
                     Assert.AreEqual(outboxEnabled ? 2 : 0, OutboxExtension.GetAllRows().Count(r => r.Kind == Outbox.KindMatchRecap));

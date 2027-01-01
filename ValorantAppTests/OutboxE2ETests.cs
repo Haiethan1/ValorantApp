@@ -43,7 +43,7 @@ namespace ValorantAppTests
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 string url = request.RequestUri?.ToString() ?? string.Empty;
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                 {
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -51,7 +51,7 @@ namespace ValorantAppTests
                     });
                 }
 
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
                 {
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -116,7 +116,7 @@ namespace ValorantAppTests
                 ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
 
-                var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var httpClient = new HttpClient(new LegacyWireHandler(new StubHttpMessageHandler(matchesJson, mmrHistoryJson))) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
                 var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
                 var notifier = new RecordingNotifier();
                 using var program = new BaseValorantProgram(notifier, henrikApi, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: outboxEnabled);
@@ -152,7 +152,7 @@ namespace ValorantAppTests
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
 
                 var handler = new StubHttpMessageHandler(matchesJson, mmrHistoryJson);
-                var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var httpClient = new HttpClient(new LegacyWireHandler(handler)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
                 var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
                 var notifier = new RecordingNotifier();
@@ -221,7 +221,7 @@ namespace ValorantAppTests
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
 
                 var handler = new StubHttpMessageHandler(matchesJson, mmrHistoryJson);
-                var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var httpClient = new HttpClient(new LegacyWireHandler(handler)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
                 var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
                 var notifier = new RecordingNotifier();
@@ -271,7 +271,7 @@ namespace ValorantAppTests
             {
                 ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
-                var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var httpClient = new HttpClient(new LegacyWireHandler(new StubHttpMessageHandler(matchesJson, mmrHistoryJson))) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
                 var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
                 using var directProgram = new BaseValorantProgram(directNotifier, henrikApi, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: false);
                 await directProgram.RunPollTickAsync();
@@ -288,7 +288,7 @@ namespace ValorantAppTests
             {
                 ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
-                var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var httpClient = new HttpClient(new LegacyWireHandler(new StubHttpMessageHandler(matchesJson, mmrHistoryJson))) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
                 var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
                 using var outboxProgram = new BaseValorantProgram(outboxNotifier, henrikApi, NullLogger<BaseValorantProgram>.Instance, clock, outboxEnabled: true);
                 await outboxProgram.RunPollTickAsync();
@@ -353,7 +353,7 @@ namespace ValorantAppTests
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, failingChannelId));
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, healthyChannelId));
 
-                var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var httpClient = new HttpClient(new LegacyWireHandler(new StubHttpMessageHandler(matchesJson, mmrHistoryJson))) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
                 var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
                 var notifier = new RecordingNotifier();
@@ -403,7 +403,7 @@ namespace ValorantAppTests
                 ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
 
-                var httpClient = new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var httpClient = new HttpClient(new LegacyWireHandler(new StubHttpMessageHandler(matchesJson, mmrHistoryJson))) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
                 var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
                 var notifier = new RecordingNotifier();
@@ -455,7 +455,7 @@ namespace ValorantAppTests
                 ValorantUsersExtension.InsertRow(new ValorantUsers("Player01", "NA1", "na", EthanPuuid, EthanDiscordId));
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
 
-                var henrikApi1 = new ValorantApp.HenrikApi(new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
+                var henrikApi1 = new ValorantApp.HenrikApi(new HttpClient(new LegacyWireHandler(new StubHttpMessageHandler(matchesJson, mmrHistoryJson))) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
 
                 // (a) Process 1: poll, enqueue, dispatch -> sent
                 var notifier1 = new RecordingNotifier();
@@ -482,7 +482,7 @@ namespace ValorantAppTests
 
                 // Simulated restart: new program/dispatcher instance on the same SQLite file
                 var notifier2 = new RecordingNotifier();
-                var henrikApi2 = new ValorantApp.HenrikApi(new HttpClient(new StubHttpMessageHandler(matchesJson, mmrHistoryJson)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
+                var henrikApi2 = new ValorantApp.HenrikApi(new HttpClient(new LegacyWireHandler(new StubHttpMessageHandler(matchesJson, mmrHistoryJson))) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
 
                 using (var program2 = new BaseValorantProgram(notifier2, henrikApi2, NullLogger<BaseValorantProgram>.Instance, clock1, outboxEnabled: true))
                 {
@@ -501,7 +501,7 @@ namespace ValorantAppTests
                 string matchesJson2 = root2.ToString(Newtonsoft.Json.Formatting.None);
                 string mmrHistoryJson2 = LoadRewrittenMmrHistoryFixture(matchId2, newTier: 22, rrChange: 15);
 
-                var henrikApi3 = new ValorantApp.HenrikApi(new HttpClient(new StubHttpMessageHandler(matchesJson2, mmrHistoryJson2)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
+                var henrikApi3 = new ValorantApp.HenrikApi(new HttpClient(new LegacyWireHandler(new StubHttpMessageHandler(matchesJson2, mmrHistoryJson2))) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") }, NullLogger<BaseValorantProgram>.Instance);
 
                 using (var program3 = new BaseValorantProgram(new RecordingNotifier(), henrikApi3, NullLogger<BaseValorantProgram>.Instance, clock1, outboxEnabled: true))
                 {
@@ -550,7 +550,7 @@ namespace ValorantAppTests
                 ValorantChannelMappingsExtension.InsertRow(new ValorantChannelMappings(EthanPuuid, TestChannelId));
 
                 var handler = new StubHttpMessageHandler(matchesJson, mmrHistoryJson);
-                var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var httpClient = new HttpClient(new LegacyWireHandler(handler)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
                 var henrikApi = new ValorantApp.HenrikApi(httpClient, NullLogger<BaseValorantProgram>.Instance);
 
                 var initializedOutcomes = new List<(string Outcome, long Value)>();

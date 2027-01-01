@@ -42,7 +42,7 @@ namespace ValorantAppTests
 
         private HenrikApi CreateHenrikApi()
         {
-            _httpClient = new HttpClient(_handlerMock.Object);
+            _httpClient = new HttpClient(new LegacyWireHandler(_handlerMock.Object));
             _httpClient.BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/");
             var mock = new Mock<ILogger<BaseValorantProgram>>();
             return new HenrikApi(_httpClient, mock.Object);
@@ -121,7 +121,7 @@ namespace ValorantAppTests
         [TestMethod]
         public void AccountQueryTest_Success()
         {
-            string endpoint = $"https://api.henrikdev.xyz/valorant/v1/account/{_username}/{_tagName}";
+            string endpoint = $"https://api.henrikdev.xyz/valorant/v2/account/{_username}/{_tagName}";
             SetEndpoint(endpoint, V1AccountMock);
             HenrikApi api = CreateHenrikApi();
             
@@ -140,7 +140,7 @@ namespace ValorantAppTests
         [TestMethod]
         public void MatchTest_Size1_Success()
         {
-            string endpoint = $"https://api.henrikdev.xyz/valorant/v3/by-puuid/matches/{_affinity}/{_puuid}?size=1";
+            string endpoint = $"https://api.henrikdev.xyz/valorant/v4/by-puuid/matches/{_affinity}/pc/{_puuid}?size=1";
             SetEndpoint(endpoint, V3Matches_Size_1);
             HenrikApi api = CreateHenrikApi();
 
@@ -152,7 +152,7 @@ namespace ValorantAppTests
         [TestMethod]
         public void MatchTest_Size3_Success()
         {
-            string endpoint = $"https://api.henrikdev.xyz/valorant/v3/by-puuid/matches/{_affinity}/{_puuid}?size=3";
+            string endpoint = $"https://api.henrikdev.xyz/valorant/v4/by-puuid/matches/{_affinity}/pc/{_puuid}?size=3";
             SetEndpoint(endpoint, V3Matches_Size_3);
             HenrikApi api = CreateHenrikApi();
 
@@ -165,7 +165,7 @@ namespace ValorantAppTests
         [Ignore("Quarantined: expects mode=Premier but HenrikApi.Match lower-cases it. Tests to be refactored; see docs/backlog.md")]
         public void MatchTest_Premier_Success()
         {
-            string endpoint = $"https://api.henrikdev.xyz/valorant/v3/by-puuid/matches/{_affinity}/{_puuid}?&mode=Premier&size=1";
+            string endpoint = $"https://api.henrikdev.xyz/valorant/v4/by-puuid/matches/{_affinity}/pc/{_puuid}?&mode=Premier&size=1";
             SetEndpoint(endpoint, V3Matches_Premier);
             HenrikApi api = CreateHenrikApi();
 
@@ -346,7 +346,7 @@ namespace ValorantAppTests
 
         #region v2 Mmr
 
-        private string MmrEndpoint => $"https://api.henrikdev.xyz/valorant/v2/by-puuid/mmr/{_affinity}/{_puuid}";
+        private string MmrEndpoint => $"https://api.henrikdev.xyz/valorant/v3/by-puuid/mmr/{_affinity}/pc/{_puuid}";
 
         [TestMethod]
         public void MmrTest_Success()
@@ -401,7 +401,7 @@ namespace ValorantAppTests
 
         #region v1 Mmr History
 
-        private string MmrHistoryEndpoint => $"https://api.henrikdev.xyz/valorant/v1/by-puuid/mmr-history/{_affinity}/{_puuid}";
+        private string MmrHistoryEndpoint => $"https://api.henrikdev.xyz/valorant/v2/by-puuid/mmr-history/{_affinity}/pc/{_puuid}";
 
         [TestMethod]
         public void MmrHistoryTest_RequestsExpectedEndpoint()
@@ -514,7 +514,7 @@ namespace ValorantAppTests
             {
                 using (var gzip = new GZipStream(ms, CompressionMode.Compress, leaveOpen: true))
                 {
-                    await gzip.WriteAsync(Encoding.UTF8.GetBytes(V1AccountMock));
+                    await gzip.WriteAsync(Encoding.UTF8.GetBytes(LegacyWire.Account(V1AccountMock)));
                 }
                 compressed = ms.ToArray();
             }
@@ -569,7 +569,7 @@ namespace ValorantAppTests
         [TestMethod]
         public async Task BuildServices_Client_Retries429WithRetryAfterZeroAndReturnsData()
         {
-            byte[] body = Encoding.UTF8.GetBytes(V1AccountMock);
+            byte[] body = Encoding.UTF8.GetBytes(LegacyWire.Account(V1AccountMock));
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
             int port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -644,7 +644,7 @@ namespace ValorantAppTests
             Assert.IsNotNull(captured);
             StringAssert.EndsWith(
                 captured.AbsoluteUri,
-                $"v1/account/{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(tag)}");
+                $"v2/account/{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(tag)}");
             Assert.AreEqual(string.Empty, captured.Query);
             Assert.AreEqual(string.Empty, captured.Fragment);
         }
@@ -652,7 +652,7 @@ namespace ValorantAppTests
         [TestMethod]
         public async Task AccountQuery_IgnoresTrailingWhitespaceInTag()
         {
-            string endpoint = $"https://api.henrikdev.xyz/valorant/v1/account/{_username}/{_tagName}";
+            string endpoint = $"https://api.henrikdev.xyz/valorant/v2/account/{_username}/{_tagName}";
             SetEndpoint(endpoint, V1AccountMock);
             HenrikApi api = CreateHenrikApi();
 
@@ -758,7 +758,7 @@ namespace ValorantAppTests
         [TestMethod]
         public async Task BaseValorantUser_CreateFromAccountLookupAsync_SuccessAndNotFound()
         {
-            SetEndpoint($"https://api.henrikdev.xyz/valorant/v1/account/{_username}/{_tagName}", V1AccountMock);
+            SetEndpoint($"https://api.henrikdev.xyz/valorant/v2/account/{_username}/{_tagName}", V1AccountMock);
             HenrikApi api = CreateHenrikApi();
 
             var created = await BaseValorantUser.CreateFromAccountLookupAsync(
@@ -768,7 +768,7 @@ namespace ValorantAppTests
             Assert.AreEqual(_puuid, created.Data.Puuid);
             Assert.AreEqual(_affinity, created.Data.UserInfo.Val_affinity);
 
-            SetEndpointStatus($"https://api.henrikdev.xyz/valorant/v1/account/Missing/0000", HttpStatusCode.NotFound, "{\"errors\":[{\"code\":22,\"message\":\"Account not found\"}]}");
+            SetEndpointStatus($"https://api.henrikdev.xyz/valorant/v2/account/Missing/0000", HttpStatusCode.NotFound, "{\"errors\":[{\"code\":22,\"message\":\"Account not found\"}]}");
             var missing = await BaseValorantUser.CreateFromAccountLookupAsync(
                 "Missing", "0000", _affinity, 123UL, api, NullLogger<BaseValorantProgram>.Instance);
             Assert.AreEqual(HenrikStatus.NotFound, missing.Status);

@@ -7,6 +7,12 @@ puuid `aaaaaaaa-0000-4000-8000-000000000001`.
 
 | File | Endpoint | Notes |
 |---|---|---|
+| `account_v2.json` | `v2/account/{name}/{tag}` | current account format |
+| `mmr_v3.json` | `v3/by-puuid/mmr/{affinity}/pc/{puuid}` | current MMR format |
+| `mmr_history_v2.json` | `v2/by-puuid/mmr-history/{affinity}/pc/{puuid}` | current history format |
+| `matches_v4_competitive.json` | `v4/by-puuid/matches/{affinity}/pc/{puuid}?mode=competitive` | current competitive format |
+| `matches_v4_deathmatch.json` | `v4/by-puuid/matches/{affinity}/pc/{puuid}?mode=deathmatch` | current deathmatch format |
+| `matches_v4_latest.json` | `v4/by-puuid/matches/{affinity}/pc/{puuid}` | latest match |
 | `account.json` | `v1/account/{name}/{tag}` | |
 | `account_notfound.json` | same, unknown player | 404 error envelope (`errors[]`, no `status`/`data`) |
 | `mmr.json` | `v2/by-puuid/mmr/{affinity}/{puuid}` | |

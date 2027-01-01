@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using ValorantApp.HenrikJson;
+using Microsoft.Extensions.Logging;
 using System.Net.Http.Headers;
 using ValorantApp.GenericExtensions;
 using ValorantApp.Valorant;
@@ -32,23 +33,25 @@ namespace ValorantApp
         public Task<HenrikResult<AccountJson>> AccountQuery(string username, string tagName, CancellationToken cancellationToken = default)
         {
             // TrimEnd: Uri used to drop whitespace at the end of the path, so a trailing space in the tag still matched.
-            string endpoint = $"v1/account/{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(tagName.TrimEnd())}";
+            string endpoint = $"v2/account/{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(tagName.TrimEnd())}";
             return GetAndParseAsync<AccountJson>(endpoint, nameof(AccountQuery), cancellationToken);
         }
 
-        public Task<HenrikResult<MmrV2Json>> Mmr(string affinity, string puuid, CancellationToken cancellationToken = default)
+        public async Task<HenrikResult<MmrV2Json>> Mmr(string affinity, string puuid, CancellationToken cancellationToken = default)
         {
-            string endpoint = $"v2/by-puuid/mmr/{Uri.EscapeDataString(affinity)}/{Uri.EscapeDataString(puuid)}";
-            return GetAndParseAsync<MmrV2Json>(endpoint, nameof(Mmr), cancellationToken);
+            string endpoint = $"v3/by-puuid/mmr/{Uri.EscapeDataString(affinity)}/pc/{Uri.EscapeDataString(puuid)}";
+            var result = await GetAndParseAsync<WireMmr>(endpoint, nameof(Mmr), cancellationToken);
+            return new(result.Status, result.Data == null ? null : HenrikWireMapper.Mmr(result.Data));
         }
 
-        public Task<HenrikResult<List<MmrHistoryJson>>> MmrHistory(string affinity, string puuid, CancellationToken cancellationToken = default)
+        public async Task<HenrikResult<List<MmrHistoryJson>>> MmrHistory(string affinity, string puuid, CancellationToken cancellationToken = default)
         {
-            string endpoint = $"v1/by-puuid/mmr-history/{Uri.EscapeDataString(affinity)}/{Uri.EscapeDataString(puuid)}";
-            return GetAndParseAsync<List<MmrHistoryJson>>(endpoint, nameof(MmrHistory), cancellationToken);
+            string endpoint = $"v2/by-puuid/mmr-history/{Uri.EscapeDataString(affinity)}/pc/{Uri.EscapeDataString(puuid)}";
+            var result = await GetAndParseAsync<WireHistory>(endpoint, nameof(MmrHistory), cancellationToken);
+            return result.Status == HenrikStatus.Ok && result.Data?.History == null ? new(HenrikStatus.ServerError, null) : new(result.Status, result.Data?.History?.Select(HenrikWireMapper.History).ToList());
         }
 
-        public Task<HenrikResult<List<MatchJson>>> Match(string affinity, string puuid, Modes mode = Modes.Unknown, Maps map = Maps.Unknown, int size = 1, CancellationToken cancellationToken = default)
+        public async Task<HenrikResult<List<MatchJson>>> Match(string affinity, string puuid, Modes mode = Modes.Unknown, Maps map = Maps.Unknown, int size = 1, CancellationToken cancellationToken = default)
         {
             List<string> queryParams = new();
             if (mode != Modes.Unknown)
@@ -60,9 +63,10 @@ namespace ValorantApp
                 queryParams.Add($"map={Uri.EscapeDataString(map.StringFromMap().ToLower())}");
             }
             queryParams.Add($"size={size}");
-            string endpoint = $"v3/by-puuid/matches/{Uri.EscapeDataString(affinity)}/{Uri.EscapeDataString(puuid)}?{string.Join("&", queryParams)}";
+            string endpoint = $"v4/by-puuid/matches/{Uri.EscapeDataString(affinity)}/pc/{Uri.EscapeDataString(puuid)}?{string.Join("&", queryParams)}";
 
-            return GetAndParseAsync<List<MatchJson>>(endpoint, nameof(Match), cancellationToken);
+            var result = await GetAndParseAsync<List<WireMatch>>(endpoint, nameof(Match), cancellationToken);
+            return new(result.Status, result.Data?.Select(HenrikWireMapper.Match).ToList());
         }
 
         private async Task<HenrikResult<T>> GetAndParseAsync<T>(string endpoint, string caller, CancellationToken cancellationToken)

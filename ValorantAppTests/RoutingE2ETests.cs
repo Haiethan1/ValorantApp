@@ -95,7 +95,7 @@ namespace ValorantAppTests
                     }
                 }
 
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                 {
                     string content = _defaultMatchesJson ?? "{\"status\":200,\"data\":[]}";
                     var response = new HttpResponseMessage(HttpStatusCode.OK)
@@ -123,7 +123,7 @@ namespace ValorantAppTests
             {
                 OnRequest = onRequest
             };
-            var httpClient = new HttpClient(handler)
+            var httpClient = new HttpClient(new LegacyWireHandler(handler))
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
@@ -155,15 +155,18 @@ namespace ValorantAppTests
 
         private static string ExtractPuuidFromMatchesUrl(string url)
         {
-            const string marker = "v3/by-puuid/matches/";
+            const string marker = "v4/by-puuid/matches/";
             int markerIndex = url.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
             if (markerIndex < 0) return string.Empty;
             string afterMarker = url.Substring(markerIndex + marker.Length);
             int slashIndex = afterMarker.IndexOf('/');
             if (slashIndex < 0) return string.Empty;
             string afterAffinity = afterMarker.Substring(slashIndex + 1);
-            int questionIndex = afterAffinity.IndexOf('?');
-            return questionIndex >= 0 ? afterAffinity.Substring(0, questionIndex) : afterAffinity;
+            int platformSlash = afterAffinity.IndexOf('/');
+            if (platformSlash < 0) return string.Empty;
+            string afterPlatform = afterAffinity.Substring(platformSlash + 1);
+            int questionIndex = afterPlatform.IndexOf('?');
+            return questionIndex >= 0 ? afterPlatform.Substring(0, questionIndex) : afterPlatform;
         }
 
         #endregion
@@ -351,7 +354,7 @@ namespace ValorantAppTests
                 // Tick 1: dequeues 15 users
                 await program.RunPollTickAsync();
 
-                var tick1Urls = handler.RequestedUrls.Where(u => u.Contains("v3/by-puuid/matches")).ToList();
+                var tick1Urls = handler.RequestedUrls.Where(u => u.Contains("v4/by-puuid/matches")).ToList();
                 var tick1Puuids = tick1Urls.Select(ExtractPuuidFromMatchesUrl).ToHashSet();
 
                 Assert.AreEqual(15, tick1Puuids.Count, "Tick 1 should poll exactly 15 users (batch size)");
@@ -360,7 +363,7 @@ namespace ValorantAppTests
                 // Tick 2: dequeues next 15 users (the 1 overflow user from tick 1 + 14 users from tick 1)
                 await program.RunPollTickAsync();
 
-                var tick2Urls = handler.RequestedUrls.Skip(tick1Urls.Count).Where(u => u.Contains("v3/by-puuid/matches")).ToList();
+                var tick2Urls = handler.RequestedUrls.Skip(tick1Urls.Count).Where(u => u.Contains("v4/by-puuid/matches")).ToList();
                 var tick2Puuids = tick2Urls.Select(ExtractPuuidFromMatchesUrl).ToHashSet();
 
                 Assert.AreEqual(15, tick2Puuids.Count, "Tick 2 should poll exactly 15 users");
@@ -411,14 +414,14 @@ namespace ValorantAppTests
                 // Tick 1: dequeues batch 1 (15 users)
                 await program.RunPollTickAsync();
 
-                var tick1Urls = handler.RequestedUrls.Where(u => u.Contains("v3/by-puuid/matches")).ToList();
+                var tick1Urls = handler.RequestedUrls.Where(u => u.Contains("v4/by-puuid/matches")).ToList();
                 var tick1Puuids = tick1Urls.Select(ExtractPuuidFromMatchesUrl).ToHashSet();
                 Assert.AreEqual(15, tick1Puuids.Count, "Tick 1 must poll exactly 15 users");
 
                 // Tick 2: dequeues batch 2 (the other 15 users)
                 await program.RunPollTickAsync();
 
-                var tick2Urls = handler.RequestedUrls.Skip(tick1Urls.Count).Where(u => u.Contains("v3/by-puuid/matches")).ToList();
+                var tick2Urls = handler.RequestedUrls.Skip(tick1Urls.Count).Where(u => u.Contains("v4/by-puuid/matches")).ToList();
                 var tick2Puuids = tick2Urls.Select(ExtractPuuidFromMatchesUrl).ToHashSet();
                 Assert.AreEqual(15, tick2Puuids.Count, "Tick 2 must poll exactly 15 users");
 

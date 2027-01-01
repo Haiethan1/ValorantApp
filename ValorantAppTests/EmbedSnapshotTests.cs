@@ -141,7 +141,7 @@ namespace ValorantAppTests
             {
                 string url = request.RequestUri?.ToString() ?? string.Empty;
 
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                 {
                     var response = new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -150,7 +150,7 @@ namespace ValorantAppTests
                     return Task.FromResult(response);
                 }
 
-                if (_mmrHistoryJson != null && url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
+                if (_mmrHistoryJson != null && url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
                 {
                     var response = new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -173,7 +173,7 @@ namespace ValorantAppTests
             TimeProvider? timeProvider = null)
         {
             var handler = new StubHttpMessageHandler(matchesJson, mmrHistoryJson);
-            var httpClient = new HttpClient(handler)
+            var httpClient = new HttpClient(new LegacyWireHandler(handler))
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };

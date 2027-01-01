@@ -137,7 +137,7 @@ namespace ValorantAppTests
                 string url = request.RequestUri?.ToString() ?? string.Empty;
                 RequestedUrls.Enqueue(url);
 
-                if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                 {
                     foreach (var kvp in PerUserMatchesFailures)
                     {
@@ -162,7 +162,7 @@ namespace ValorantAppTests
                     }
                 }
 
-                if (url.Contains("v1/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
+                if (url.Contains("v2/by-puuid/mmr-history", StringComparison.OrdinalIgnoreCase))
                 {
                     if (MmrHistoryFailure.HasValue)
                     {
@@ -247,7 +247,7 @@ namespace ValorantAppTests
             TimeProvider? timeProvider = null,
             ILogger<BaseValorantProgram>? logger = null)
         {
-            var httpClient = new HttpClient(handler)
+            var httpClient = new HttpClient(new LegacyWireHandler(handler))
             {
                 BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/")
             };
@@ -286,7 +286,7 @@ namespace ValorantAppTests
             {
                 SeedUser(EthanPuuid, "Player01", "NA1", "na", EthanDiscordId, TestChannelId);
                 var handler = new ApiFailureHttpMessageHandler { HealthyMatchesJson = matchesJson, MmrHistoryFailure = failure };
-                using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                using var client = new HttpClient(new LegacyWireHandler(handler)) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
                 var logger = new CapturingLogger();
                 using var program = new BaseValorantProgram(new RecordingNotifier(), new ValorantApp.HenrikApi(client, logger), logger, clock, false);
                 await program.RunPollTickAsync();
