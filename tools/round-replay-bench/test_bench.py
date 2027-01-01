@@ -37,7 +37,8 @@ for n in range(int(a[1])):
         for path in paths:
             for match in json.loads(pathlib.Path(path).read_text())['data']:
                 for r in match['rounds']:
-                    print(%r)
+                    # differ only on the dataset, so the cold-start comparison cannot be what catches it
+                    print('same' if pathlib.Path(a[2]).parent.name == 'cold' else %r)
     print('pass_ns 1000', file=sys.stderr)
 '''
 
@@ -72,6 +73,7 @@ class BenchTests(unittest.TestCase):
             failed = json.loads((self.out/'latest-failed.json').read_text())
             self.assertEqual('failed', failed['status'])
             self.assertIsNone(failed['ratios'])
+            if mode == 'mismatch': self.assertIn('output mismatch', failed['failures'][0])
             self.assertNotIn('ratios vs dotnet', p.stdout)
             self.assertEqual(latest, (self.out/'latest.json').read_bytes())
             self.assertFalse(list(self.out.glob('tmp-*')))
