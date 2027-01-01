@@ -172,7 +172,7 @@ def main():
     try:
         build = a.out.resolve() / 'build'
         rid = ('osx' if sys.platform == 'darwin' else 'linux') + '-' + ('arm64' if platform.machine().lower() in ('arm64','aarch64') else 'x64')
-        commands = {'blood':[str(build/'blood')], 'dotnet':[str(build/'dotnet'/'RoundReplayCli')], 'aot':[str(build/'aot'/'RoundReplayCli')]}
+        commands = {'blood':[str(build/'blood')], 'dotnet':[str(build/'jit'/'RoundReplayCli')], 'aot':[str(build/'aot'/'RoundReplayCli')]}
         for spec in a.impl:
             name, cmd = spec.split('=', 1)
             if name not in commands: raise ValueError('unknown implementation: ' + name)
@@ -190,8 +190,8 @@ def main():
             build.mkdir(parents=True)
             builds = [(['blood','build','round_replay.main','--release','-o',str(build/'blood')], ROOT/'tools/round-replay-blood')]
             for name in ('dotnet','aot'):
-                cmd = ['dotnet','publish','RoundReplayCli','-c','Release','-r',rid,'--self-contained','false','-o',str(build/name)]
-                if name == 'aot': cmd.append('-p:PublishAot=true')
+                cmd = ['dotnet','publish','RoundReplayCli','-c','Release','-r',rid,'-o',str(build/('jit' if name == 'dotnet' else name))]  # `dotnet publish -o .../dotnet` fails with MSB1008
+                cmd += ['-p:PublishAot=true'] if name == 'aot' else ['--self-contained','false']
                 builds.append((cmd, ROOT))
             for cmd, cwd in builds:
                 result['build_commands'].append(cmd)
