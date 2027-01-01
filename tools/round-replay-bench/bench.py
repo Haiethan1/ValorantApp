@@ -5,6 +5,7 @@ import collections
 import datetime
 import hashlib
 import json
+import math
 import os
 import pathlib
 import platform
@@ -152,7 +153,7 @@ def main():
     parser.add_argument('--repetitions', type=int, default=5)
     parser.add_argument('--warmups', type=int, default=6)  # .NET needs about 5 passes of 100 matches to finish tiering up
     parser.add_argument('--passes', type=int, default=3)
-    parser.add_argument('--timeout', type=float, default=3600)
+    parser.add_argument('--timeout', type=float, default=3600, help='seconds per process, including all passes in a warm process (default: 3600)')
     parser.add_argument('--out', type=pathlib.Path, default=ROOT/'tools/bin/round-replay-bench')
     a = parser.parse_args()
     sizes = [int(s) for s in a.sizes.split(',')]
@@ -230,9 +231,14 @@ def main():
             ob = run['output_bytes']*size//10
             disk = ib+ob
             # reference time on the sample, scaled to every run of every implementation; process start makes it high
-            seconds = run['elapsed_ns']/1e9*size/10 * len(commands)*a.repetitions*(a.warmups+a.passes+1)
+            seconds_per_pass = run['elapsed_ns']/1e9*size/10
+            longest = seconds_per_pass * (a.warmups+a.passes)
+            seconds = seconds_per_pass * len(commands)*a.repetitions*(a.warmups+a.passes+1)
             print('size %s: estimated input %s output %s peak disk %s bytes, timed runs about %d s (rough upper bound, excludes generation)' % (size,ib,ob,disk,seconds), flush=True)
-            if size >= 100000 and shutil.disk_usage(a.out).free < disk*1.2: raise ValueError('insufficient free disk')
+            print('size %s: longest process about %d s (warm, all passes), --timeout %g s' % (size,math.ceil(longest),a.timeout), flush=True)
+            if not a.estimate and longest > a.timeout:
+                raise ValueError('size %s: estimated warm process needs %d s; increase --timeout above the estimate' % (size,math.ceil(longest)))
+            if not a.estimate and size >= 100000 and shutil.disk_usage(a.out).free < disk*1.2: raise ValueError('insufficient free disk')
         if not a.estimate:
             cold_dir = tmp/'cold'; cold_dir.mkdir()
             cold_counts = dict(rounds=0,kills=0,plants=0,defuses=0,rounds_per_match=collections.Counter(),kills_per_round=collections.Counter())

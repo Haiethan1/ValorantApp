@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -8,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('bench', HERE / 'bench.py')
@@ -127,5 +130,31 @@ class BenchTests(unittest.TestCase):
         self.assertFalse(stale.exists())
         p = subprocess.run([sys.executable, '-I', str(HERE/'bench.py'), '--sizes', '100000'], capture_output=True)
         self.assertNotEqual(0, p.returncode)
+
+    def test_stress_timeout_preflight_and_estimate(self):
+        args = ['bench.py', '--skip-build', '--sizes', '100000,1000000', '--stress', '--out', str(self.out)]
+        sample = dict(exit=0, output_bytes=100, elapsed_ns=10_000_000)
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(bench, 'version', return_value=None), \
+             mock.patch.object(bench, 'gate'), \
+             mock.patch.object(bench, 'dataset', return_value=(self.dir/'list.txt', {})) as dataset, \
+             mock.patch.object(bench, 'invoke', return_value=sample) as invoke, \
+             mock.patch.object(bench.shutil, 'disk_usage') as disk_usage, \
+             contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            disk_usage.return_value.free = 0
+            with mock.patch.object(sys, 'argv', args + ['--estimate']):
+                self.assertEqual(0, bench.main(), stderr.getvalue())
+            disk_usage.assert_not_called()
+            self.assertIn('longest process about 9000 s', stdout.getvalue())
+            self.assertIn('--timeout 3600 s', stdout.getvalue())
+
+            dataset.reset_mock()
+            invoke.reset_mock()
+            disk_usage.return_value.free = 10**12
+            with mock.patch.object(sys, 'argv', args):
+                self.assertEqual(1, bench.main())
+            self.assertIn('increase --timeout', stderr.getvalue())
+            dataset.assert_called_once_with(mock.ANY, 10, '475')
+            invoke.assert_called_once()
 
 if __name__ == '__main__': unittest.main()
