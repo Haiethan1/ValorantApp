@@ -1,0 +1,136 @@
+namespace round_replay
+
+// Opening duel and clutch derived from a validated replay, following MatchStatsExtension's rules.
+priv fn child(n: std.json.DocNode, k: str) -> std.json.DocNode from { n } fails { AnalyzeError } {
+    let .Some(v) = n.get(k) else { fail .Invalid }
+    v
+}
+
+priv fn item(n: std.json.DocNode, i: u64) -> std.json.DocNode from { n } fails { AnalyzeError } {
+    let .Some(v) = n.at(i) else { fail .Invalid }
+    v
+}
+
+@derive(Copy)
+pub enum AnalyzeError { Invalid }
+
+priv fn text(n: std.json.DocNode, k: str) -> str fails { AnalyzeError } {
+    child(n, k)?.as_str() ?? ""
+}
+
+priv fn time_of(e: std.json.DocNode) -> Option<i64> fails { AnalyzeError } {
+    child(e, "timeMs")?.as_i64()
+}
+
+// "" for a null or unknown ref, which is on no team.
+priv fn team_of(teams: Map<str, str>, ref: str) -> str {
+    teams.lookup(ref) ?? ""
+}
+
+priv fn snapshot_refs(e: std.json.DocNode) -> Vec<str> fails { AnalyzeError } {
+    let snaps = child(e, "snapshots")?
+    let out: Vec<str> = []
+    for i in 0..snaps.len() { out.push(text(item(snaps, i)?, "player")?) }
+    out
+}
+
+priv fn cutoff_of(outcome: std.json.DocNode, events: std.json.DocNode) -> i64 fails { AnalyzeError } {
+    let plant: Option<i64> = .None
+    let defuse: Option<i64> = .None
+    for i in 0..events.len() {
+        let e = item(events, i)?
+        let kind = text(e, "type")?
+        if kind == "plant" { plant = time_of(e)? }
+        if kind == "defuse" { defuse = time_of(e)? }
+    }
+    let planted = child(outcome, "bombPlanted")?.as_bool() ?? false
+    let cutoff: i64 = std.i64.MAX
+    if planted && plant is .Some(t) {
+        cutoff = if t > std.i64.MAX - 45000 { std.i64.MAX } else { t + 45000 }
+    } else if !planted && text(outcome, "endType")? == "time_expired" {
+        cutoff = 100000
+    }
+    if (child(outcome, "bombDefused")?.as_bool() ?? false) && defuse is .Some(t) { cutoff = std.num.min(cutoff, t) }
+    cutoff
+}
+
+priv fn clutched(
+    me: str,
+    mine: str,
+    teams: Map<str, str>,
+    events: std.json.DocNode,
+    kills: Vec<u64>
+) -> bool fails { AnalyzeError } {
+    let victims: Set<str> = []
+    for i in 0..kills.len() {
+        let kill = item(events, kills[i])?
+        let victim = text(kill, "victim")?
+        if victim != "" { let _ = victims.insert(victim) }
+        let seen = snapshot_refs(kill)?
+        if !seen.contains(me) { continue }
+        let teammate = false
+        let enemies: u64 = 0
+        for p in seen {
+            if team_of(teams, p) != mine { enemies += 1 } else if p != me { teammate = true }
+        }
+        // A teammate who dies or is seen later was alive here.
+        for j in (i + 1)..kills.len() {
+            let later = item(events, kills[j])?
+            let dead = text(later, "victim")?
+            if dead != "" && dead != me && !victims.contains(dead) && team_of(teams, dead) == mine { teammate = true }
+            for p in snapshot_refs(later)? {
+                if p != me && !victims.contains(p) && team_of(teams, p) == mine { teammate = true }
+            }
+        }
+        if !teammate && enemies >= 2 { return true }
+    }
+    false
+}
+
+pub fn analyze_node(root: std.json.DocNode) -> str fails { AnalyzeError } {
+    let players = child(root, "players")?
+    let events = child(root, "events")?
+    let outcome = child(root, "outcome")?
+    let teams: Map<str, str> = Map.new()
+    for i in 0..players.len() {
+        let p = item(players, i)?
+        teams.insert(text(p, "ref")?, text(p, "team")?)
+    }
+
+    let opener = "null"
+    let victim = "null"
+    let found = false
+    let observed = false
+    for i in 0..events.len() {
+        let e = item(events, i)?
+        if text(e, "type")? != "kill" { continue }
+        if child(e, "snapshots")?.len() > 0 { observed = true }
+        if found || time_of(e)?.is_none() { continue }
+        let a = text(e, "actor")?
+        let v = text(e, "victim")?
+        if a != v && team_of(teams, a) != team_of(teams, v) {
+            found = true
+            if a != "" { opener = "\"$a\"" }
+            if v != "" { victim = "\"$v\"" }
+        }
+    }
+
+    let clutchers = "null"
+    if observed {
+        let cutoff = cutoff_of(outcome, events)?
+        let kills: Vec<u64> = []
+        for i in 0..events.len() {
+            let e = item(events, i)?
+            if text(e, "type")? == "kill" && time_of(e)? is .Some(t) && t <= cutoff { kills.push(i) }
+        }
+        let winner = text(outcome, "winningTeam")?
+        let found_refs: Vec<str> = []
+        for i in 0..players.len() {
+            let me = text(item(players, i)?, "ref")?
+            if team_of(teams, me) == winner && clutched(me, winner, teams, events, kills)? { found_refs.push("\"$me\"") }
+        }
+        let body = std.text.join(found_refs, ",")
+        clutchers = "[$body]"
+    }
+    "{\"clutchers\":$clutchers,\"opener\":$opener,\"victim\":$victim}"
+}

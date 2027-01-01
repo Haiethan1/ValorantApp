@@ -1,0 +1,98 @@
+namespace round_replay
+
+// Exit codes are part of the interface (README.md). Do not renumber.
+priv fn error_code(code: str) -> u8 {
+    if code == "invalid_json" {
+        10
+    } else if code == "invalid_input" {
+        11
+    } else if code == "round_not_found" {
+        12
+    } else if code == "unknown_player" {
+        13
+    } else if code == "unsupported_schema_version" {
+        14
+    } else {
+        15
+    }
+}
+
+priv fn write(text: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(std.bytes.of_str(text)) catch { std.sys.IoError { .. } => return 3 }
+    0
+}
+
+priv fn diagnose(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("round-replay: $text")
+}
+
+// stdout carries only the error object; if that cannot be written, the exit code is 3.
+priv fn refuse(code: str) -> u8 needs { std.sys.Stdio } {
+    diagnose(code)
+    let written = write("{\"error\":\"$code\"}")
+    if written != 0 { return written }
+    error_code(code)
+}
+
+priv fn cannot_read() -> u8 needs { std.sys.Stdio } {
+    diagnose("cannot read the input file")
+    3
+}
+
+priv fn usage() -> u8 needs { std.sys.Stdio } {
+    diagnose("usage: convert <input> <matchIndex> <round> | validate <replay> | compare <expected> <actual> | analyze <replay> | report <input>...")
+    2
+}
+
+priv fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() == 4 && args[0] == "convert" {
+        let match_index = std.num.parse_i64(args[2]) catch { std.Malformed { .. } => return usage(), std.Overflow { .. } => return usage() }
+        let round = std.num.parse_i64(args[3]) catch { std.Malformed { .. } => return usage(), std.Overflow { .. } => return usage() }
+        let bytes = std.sys.Fs.read(args[1]) catch { std.sys.IoError { .. } => return cannot_read() }
+        // The replay is complete before the first byte is written.
+        let replay = convert_bytes(bytes, match_index, round) catch {
+            ConvertError.InvalidJson => return refuse("invalid_json"),
+            ConvertError.InvalidInput => return refuse("invalid_input"),
+            ConvertError.RoundNotFound => return refuse("round_not_found"),
+            ConvertError.UnknownPlayer => return refuse("unknown_player")
+        }
+        return write(replay)
+    }
+    if args.len() == 2 && (args[0] == "validate" || args[0] == "analyze") {
+        let bytes = std.sys.Fs.read(args[1]) catch { std.sys.IoError { .. } => return cannot_read() }
+        let code = validate_json(bytes)
+        if code != "" { return refuse(code) }
+        if args[0] == "validate" { return 0 }
+        let doc = parse_json(bytes) catch { std.json.Bad { .. } => return refuse("invalid_json") }
+        let summary = analyze_node(doc.root()) catch { AnalyzeError.Invalid => return refuse("invalid_replay") }
+        return write(summary)
+    }
+    if args.len() == 3 && args[0] == "compare" {
+        let a = std.sys.Fs.read(args[1]) catch { std.sys.IoError { .. } => return cannot_read() }
+        let b = std.sys.Fs.read(args[2]) catch { std.sys.IoError { .. } => return cannot_read() }
+        if compare_json(a, b) { return 0 }
+        diagnose("replays differ or are invalid")
+        return 1
+    }
+    if args.len() >= 2 && args[0] == "report" {
+        // Every file is processed before anything is printed.
+        let text = ""
+        for i in 1..args.len() {
+            let bytes = std.sys.Fs.read(args[i]) catch { std.sys.IoError { .. } => return cannot_read() }
+            let file = std.path.file_name(args[i]) catch { std.NotFound { .. } => args[i].clone() }
+            text.push(report_lines(file, bytes) catch {
+                ConvertError.InvalidJson => return refuse("invalid_json"),
+                ConvertError.InvalidInput => return refuse("invalid_input"),
+                ConvertError.RoundNotFound => return refuse("round_not_found"),
+                ConvertError.UnknownPlayer => return refuse("unknown_player")
+            })
+        }
+        return write(text)
+    }
+    usage()
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } { run() }
+}

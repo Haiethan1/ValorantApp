@@ -1,0 +1,84 @@
+namespace round_replay
+
+@derive(Copy)
+pub enum CanonicalError { Invalid }
+
+priv fn utf16(s: str) -> Vec<u16> {
+    let units: Vec<u16> = []
+    for c in s.chars() {
+        let n: u32 = c
+        if n < 65536 {
+            units.push(n.to_u16())
+        } else {
+            let v = n - 65536
+            units.push((55296 + (v >> 10)).to_u16())
+            units.push((56320 + (v & 1023)).to_u16())
+        }
+    }
+    units
+}
+
+pub fn key_order(a: str, b: str) -> Ordering {
+    let x = utf16(a)
+    let y = utf16(b)
+    let n = std.num.min(x.len(), y.len())
+    for i in 0..n {
+        if x[i] < y[i] { return .Less }
+        if x[i] > y[i] { return .Greater }
+    }
+    if x.len() < y.len() { .Less } else if x.len() > y.len() { .Greater } else { .Equal }
+}
+
+priv fn write_node(node: std.json.DocNode, mut out: std.bytes.Bytes) fails { CanonicalError } {
+    if node.is_null() { out.push_str("null"); return }
+    if node.is_bool() {
+        if node.as_bool() ?? false { out.push_str("true") } else { out.push_str("false") }
+        return
+    }
+    if node.is_number() {
+        let .Some(n) = node.as_i64() else { fail .Invalid }
+        out.push_i64(n)
+        return
+    }
+    if node.is_str() {
+        let .Some(s) = node.as_str() else { fail .Invalid }
+        std.json.push_str(mut out, s)
+        return
+    }
+    if node.is_array() {
+        out.push_str("[")
+        for i in 0..node.len() {
+            if i > 0 { out.push_str(",") }
+            let .Some(child) = node.at(i) else { fail .Invalid }
+            write_node(child, mut out)?
+        }
+        out.push_str("]")
+        return
+    }
+    if node.is_object() {
+        let keys: Vec<str> = []
+        let fields = node.fields()
+        while fields.next(node) is .Some(field) { keys.push(field.key_str()) }
+        keys.sort_by(key_order)
+        out.push_str("{")
+        for i in 0..keys.len() {
+            if i > 0 {
+                if keys[i] == keys[i - 1] { fail .Invalid }
+                out.push_str(",")
+            }
+            std.json.push_str(mut out, keys[i])
+            out.push_str(":")
+            let .Some(child) = node.get(keys[i]) else { fail .Invalid }
+            write_node(child, mut out)?
+        }
+        out.push_str("}")
+        return
+    }
+    fail .Invalid
+}
+
+pub fn canonical_json(node: std.json.DocNode) -> str fails { CanonicalError } {
+    let out = std.bytes.Bytes.new()
+    write_node(node, mut out)?
+    out.to_str() catch { std.Malformed { .. } => fail .Invalid }
+}

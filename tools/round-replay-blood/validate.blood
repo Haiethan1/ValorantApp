@@ -1,0 +1,177 @@
+namespace round_replay
+
+priv fn shape(n: std.json.DocNode, keys: Vec<str>) -> bool {
+    if !n.is_object() || n.len() != keys.len() { return false }
+    let fields = n.fields()
+    let seen: Set<str> = []
+    while fields.next(n) is .Some(f) {
+        let key = f.key_str()
+        if !keys.contains(key) || !seen.insert(key) { return false }
+    }
+    true
+}
+
+priv fn text_or_null(n: std.json.DocNode) -> bool { n.is_null() || n.is_str() }
+priv fn number_or_null(n: std.json.DocNode) -> bool { n.is_null() || n.as_i64().is_some() }
+priv fn bool_or_null(n: std.json.DocNode) -> bool { n.is_null() || n.is_bool() }
+priv fn field_text(n: std.json.DocNode, k: str) -> bool {
+    let .Some(x) = n.get(k) else { return false }
+    text_or_null(x)
+}
+priv fn field_number(n: std.json.DocNode, k: str) -> bool {
+    let .Some(x) = n.get(k) else { return false }
+    number_or_null(x)
+}
+priv fn field_bool(n: std.json.DocNode, k: str) -> bool {
+    let .Some(x) = n.get(k) else { return false }
+    bool_or_null(x)
+}
+priv fn position(n: std.json.DocNode) -> bool {
+    if n.is_null() { return true }
+    if !shape(n, ["x", "y"]) { return false }
+    let .Some(x) = n.get("x") else { return false }
+    let .Some(y) = n.get("y") else { return false }
+    x.as_i64().is_some() && y.as_i64().is_some()
+}
+priv fn reference(n: std.json.DocNode, count: u64, nullable: bool) -> Option<u64> {
+    if nullable && n.is_null() { return .Some(std.u64.MAX) }
+    let .Some(s) = n.as_str() else { return .None }
+    for i in 0..count { if s == "p$i" { return .Some(i) } }
+    .None
+}
+priv fn reference_field(n: std.json.DocNode, k: str, count: u64, nullable: bool) -> Option<u64> {
+    let .Some(x) = n.get(k) else { return .None }
+    reference(x, count, nullable)
+}
+priv fn valid_events(events: std.json.DocNode, count: u64) -> bool {
+    if !events.is_array() { return false }
+    let last_null = false
+    let last_time: i64 = 0
+    let last_type: u64 = 0
+    let last_actor: u64 = 0
+    let last_victim: u64 = 0
+    let first = true
+    for i in 0..events.len() {
+        let .Some(e) = events.at(i) else { return false }
+        if !shape(e, ["type", "timeMs", "actor", "victim", "assistants", "weapon", "secondaryFire", "site", "position", "snapshots"]) { return false }
+        let .Some(t) = e.get("type") else { return false }
+        let .Some(kind) = t.as_str() else { return false }
+        let rank: u64 = if kind == "kill" { 0 } else if kind == "plant" { 1 } else if kind == "defuse" { 2 } else { return false }
+        let .Some(tn) = e.get("timeMs") else { return false }
+        let null_time = tn.is_null()
+        let time: i64 = if null_time { 0 } else { let .Some(v) = tn.as_i64() else { return false }; if v < 0 { return false }; v }
+        let .Some(actor) = reference_field(e, "actor", count, true) else { return false }
+        let .Some(victim) = reference_field(e, "victim", count, true) else { return false }
+        if !first {
+            if last_null && !null_time { return false }
+            if last_null == null_time {
+                if time < last_time { return false }
+                if time == last_time {
+                    if rank < last_type { return false }
+                    if rank == last_type && actor < last_actor { return false }
+                    if rank == last_type && actor == last_actor && victim < last_victim { return false }
+                }
+            }
+        }
+        first = false
+        last_null = null_time
+        last_time = time
+        last_type = rank
+        last_actor = actor
+        last_victim = victim
+        let .Some(assistants) = e.get("assistants") else { return false }
+        if !assistants.is_array() { return false }
+        let previous: u64 = 0
+        for j in 0..assistants.len() {
+            let .Some(a) = assistants.at(j) else { return false }
+            let .Some(r) = reference(a, count, false) else { return false }
+            if j > 0 && r < previous { return false }
+            previous = r
+        }
+        let .Some(w) = e.get("weapon") else { return false }
+        let .Some(sf) = e.get("secondaryFire") else { return false }
+        if kind == "kill" {
+            if !shape(w, ["id", "name"]) || !field_text(w, "id") || !field_text(w, "name") { return false }
+        } else if !w.is_null() || victim != std.u64.MAX || assistants.len() != 0 || !sf.is_null() { return false }
+        if !bool_or_null(sf) || !field_text(e, "site") { return false }
+        let .Some(site) = e.get("site") else { return false }
+        if kind != "plant" && !site.is_null() { return false }
+        let .Some(pos) = e.get("position") else { return false }
+        if !position(pos) { return false }
+        let .Some(snaps) = e.get("snapshots") else { return false }
+        if !snaps.is_null() {
+            if !snaps.is_array() { return false }
+            previous = 0
+            for j in 0..snaps.len() {
+                let .Some(s) = snaps.at(j) else { return false }
+                if !shape(s, ["player", "position", "facingMilliRad"]) || !field_number(s, "facingMilliRad") { return false }
+                let .Some(r) = reference_field(s, "player", count, false) else { return false }
+                if j > 0 && r < previous { return false }
+                previous = r
+                let .Some(p) = s.get("position") else { return false }
+                if !position(p) { return false }
+            }
+        }
+    }
+    true
+}
+
+pub fn validate_json(bytes: [u8]) -> str {
+    let doc = parse_json(bytes) catch {
+        // Like the C# validator, an unpaired surrogate escape is a bad replay, not bad JSON.
+        std.json.Bad { .. } => return if (try std.json.Doc.parse_bytes_with(bytes, std.json.ParseOptions { max_depth: 64, surrogates: .Replace })).is_ok() { "invalid_replay" } else { "invalid_json" }
+    }
+    let root = doc.root()
+    if !root.is_object() { return "invalid_replay" }
+    let fields = root.fields()
+    let versions: u64 = 0
+    while fields.next(root) is .Some(f) { if f.key_eq("schemaVersion") { versions += 1 } }
+    if versions != 1 { return "invalid_replay" }
+    let .Some(version) = root.get("schemaVersion") else { return "invalid_replay" }
+    let .Some(v) = version.as_i64() else { return "invalid_replay" }
+    if v != 1 { return "unsupported_schema_version" }
+    if !shape(root, ["schemaVersion", "map", "roundNumber", "players", "outcome", "economy", "events"]) || !field_text(root, "map") { return "invalid_replay" }
+    let .Some(round) = root.get("roundNumber") else { return "invalid_replay" }
+    let .Some(number) = round.as_i64() else { return "invalid_replay" }
+    if number < 1 { return "invalid_replay" }
+    let .Some(players) = root.get("players") else { return "invalid_replay" }
+    if !players.is_array() { return "invalid_replay" }
+    let count = players.len()
+    for i in 0..count {
+        let .Some(p) = players.at(i) else { return "invalid_replay" }
+        if !shape(p, ["ref", "team", "agent"]) || !field_text(p, "agent") { return "invalid_replay" }
+        let .Some(r) = reference_field(p, "ref", count, false) else { return "invalid_replay" }
+        if r != i { return "invalid_replay" }
+        let .Some(team) = p.get("team") else { return "invalid_replay" }
+        let .Some(t) = team.as_str() else { return "invalid_replay" }
+        if t != "blue" && t != "red" { return "invalid_replay" }
+    }
+    let .Some(o) = root.get("outcome") else { return "invalid_replay" }
+    if !shape(o, ["winningTeam", "endType", "bombPlanted", "bombDefused"]) || !field_text(o, "winningTeam") || !field_text(o, "endType") || !field_bool(o, "bombPlanted") || !field_bool(o, "bombDefused") { return "invalid_replay" }
+    let .Some(w) = o.get("winningTeam") else { return "invalid_replay" }
+    if !w.is_null() { let t = w.as_str() ?? ""; if t != "blue" && t != "red" { return "invalid_replay" } }
+    let .Some(end) = o.get("endType") else { return "invalid_replay" }
+    if !end.is_null() { let t = end.as_str() ?? ""; if t != "eliminated" && t != "defused" && t != "detonated" && t != "time_expired" && t != "unknown" { return "invalid_replay" } }
+    let .Some(economy) = root.get("economy") else { return "invalid_replay" }
+    if !economy.is_array() || economy.len() != count { return "invalid_replay" }
+    for i in 0..count {
+        let .Some(e) = economy.at(i) else { return "invalid_replay" }
+        if !shape(e, ["player", "loadoutValue", "spent", "remaining", "weaponId", "weaponName", "armorId", "armorName"]) { return "invalid_replay" }
+        let .Some(r) = reference_field(e, "player", count, false) else { return "invalid_replay" }
+        if r != i { return "invalid_replay" }
+        for k in ["loadoutValue", "spent", "remaining"] { if !field_number(e, k) { return "invalid_replay" } }
+        for k in ["weaponId", "weaponName", "armorId", "armorName"] { if !field_text(e, k) { return "invalid_replay" } }
+    }
+    let .Some(events) = root.get("events") else { return "invalid_replay" }
+    if !valid_events(events, count) { return "invalid_replay" }
+    ""
+}
+
+pub fn compare_json(expected: [u8], actual: [u8]) -> bool {
+    if validate_json(expected) != "" || validate_json(actual) != "" { return false }
+    let a = parse_json(expected) catch { std.json.Bad { .. } => return false }
+    let b = parse_json(actual) catch { std.json.Bad { .. } => return false }
+    let ca = canonical_json(a.root()) catch { CanonicalError.Invalid => return false }
+    let cb = canonical_json(b.root()) catch { CanonicalError.Invalid => return false }
+    ca == cb
+}

@@ -1,0 +1,75 @@
+namespace round_replay
+
+test "canonical JSON sorts keys, preserves arrays, and normalizes integers" {
+    let doc = parse_json(std.bytes.of_str("{\"z\":[-0,2],\"a\":\"é\\n\"}"))?
+    assert (canonical_json(doc.root()) ?? "error") == "{\"a\":\"é\\n\",\"z\":[0,2]}"
+}
+
+test "canonical JSON rejects duplicate keys and non-integers" {
+    let duplicate = parse_json(std.bytes.of_str("{\"a\":1,\"a\":2}"))?
+    let floating = parse_json(std.bytes.of_str("1.0"))?
+    assert (try canonical_json(duplicate.root())).is_err()
+    assert (try canonical_json(floating.root())).is_err()
+}
+
+test "validate rejects absent and unsupported versions" {
+    assert validate_json(std.bytes.of_str("{}")) == "invalid_replay"
+    assert validate_json(std.bytes.of_str("{\"schemaVersion\":2}")) == "unsupported_schema_version"
+    assert validate_json(std.bytes.of_str("{")) == "invalid_json"
+}
+
+test "validation and comparison preserve array order" {
+    let replay = "{\"schemaVersion\":1,\"map\":null,\"roundNumber\":1,\"players\":[],\"outcome\":{\"winningTeam\":null,\"endType\":null,\"bombPlanted\":null,\"bombDefused\":null},\"economy\":[],\"events\":[]}"
+    assert validate_json(std.bytes.of_str(replay)) == ""
+    assert compare_json(std.bytes.of_str(replay), std.bytes.of_str(replay))
+    assert !compare_json(std.bytes.of_str(replay), std.bytes.of_str("{}"))
+}
+
+test "fixture replays validate and swapped events do not" {
+    provide { std.sys.Host } {
+        let good = std.sys.Fs.read("../../contracts/round-replay/v1/lotus-r5-clutch.expected.json")?
+        let swapped = std.sys.Fs.read("../../contracts/round-replay/v1/lotus-swapped.actual.json")?
+        let ties = std.sys.Fs.read("../../contracts/round-replay/v1/synthetic-ties-and-missing-time.expected.json")?
+        assert validate_json(good) == ""
+        assert validate_json(ties) == ""
+        assert !compare_json(good, swapped)
+    }
+}
+
+test "canonical strings and UTF-16 key order" {
+    let doc = parse_json(std.bytes.of_str("{\"\":1,\"😀\":2,\"s\":\"\\u0001\\b\\t\\n\\f\\r \"}"))?
+    assert (canonical_json(doc.root()) ?? "error") == "{\"s\":\"\\u0001\\b\\t\\n\\f\\r \",\"😀\":2,\"\":1}"
+}
+
+test "validation checks every committed replay and reject case" {
+    provide { std.sys.Host } {
+        let base = "../../contracts/round-replay/v1/"
+        let names: Vec<str> = ["lotus-r5-clutch.expected.json", "sunset-spike-rush.expected.json", "synthetic-partial-positions.expected.json", "synthetic-ties-and-missing-time.expected.json"]
+        for name in names {
+            let path = "$base$name"
+            let bytes = std.sys.Fs.read(path)?
+            assert validate_json(bytes) == ""
+            assert compare_json(bytes, bytes)
+        }
+        let a = std.sys.Fs.read("../../contracts/round-replay/v1/synthetic-ties-and-missing-time.expected.json")?
+        let b = std.sys.Fs.read("../../contracts/round-replay/v1/ties-swapped.actual.json")?
+        assert !compare_json(a, b)
+        let unsupported = std.sys.Fs.read("../../contracts/round-replay/v1/unsupported-version.replay.json")?
+        let missing = std.sys.Fs.read("../../contracts/round-replay/v1/missing-version.replay.json")?
+        assert validate_json(unsupported) == "unsupported_schema_version"
+        assert validate_json(missing) == "invalid_replay"
+    }
+}
+
+test "an unpaired surrogate is an invalid replay, as in C#" {
+    assert validate_json(std.bytes.of_str("{\"map\":\"\\ud800\"}")) == "invalid_replay"
+}
+
+test "nesting past the limit is invalid JSON, not a bad replay" {
+    let open = "["
+    let close = "]"
+    let deep = ""
+    for i in 0..65 { deep.push(open) }
+    for i in 0..65 { deep.push(close) }
+    assert validate_json(std.bytes.of_str(deep)) == "invalid_json"
+}

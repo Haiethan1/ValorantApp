@@ -1,0 +1,17 @@
+namespace round_replay
+
+test "strict JSON rejects trailing data and malformed strings" {
+    assert (try parse_json(std.bytes.of_str("{}"))).is_ok()
+    assert (try parse_json(std.bytes.of_str("{} true"))).is_err()
+    assert (try parse_json(std.bytes.of_str("{\"x\":\"\\uD800\"}"))).is_err()
+    assert (try parse_json(std.bytes.of_str("{\"x\":\"\\q\"}"))).is_err()
+    assert (try parse_json(std.bytes.of_str("{\"x\":"))).is_err()
+}
+
+test "strict JSON rejects invalid UTF-8 and malformed numbers" {
+    let bad: Vec<u8> = [34, 255, 34]
+    assert (try parse_json(bad)).is_err()
+    assert (try parse_json(std.bytes.of_str("01"))).is_err()
+    assert (try parse_json(std.bytes.of_str("1e"))).is_err()
+    assert (try parse_json(std.bytes.of_str("[1,]"))).is_err()
+}
