@@ -1,0 +1,57 @@
+{
+  "data": [
+    {
+      "metadata": {
+        "map": "Synthetic"
+      },
+      "players": {
+        "all_players": [
+          {
+            "puuid": "synthetic-aaa",
+            "team": "Blue",
+            "character": "Alpha"
+          },
+          {
+            "puuid": "synthetic-bbb",
+            "team": "Red",
+            "character": "Beta"
+          }
+        ]
+      },
+      "rounds": [
+        {
+          "winning_team": "Green",
+          "end_type": "Eliminated",
+          "bomb_planted": false,
+          "bomb_defused": false,
+          "plant_events": null,
+          "defuse_events": null,
+          "player_stats": [
+            {
+              "player_puuid": "synthetic-aaa",
+              "economy": {
+                "loadout_value": 0
+              },
+              "kill_events": [
+                {
+                  "kill_time_in_round": 1,
+                  "killer_puuid": "synthetic-aaa",
+                  "victim_puuid": "synthetic-bbb",
+                  "assistants": [],
+                  "damage_weapon_id": "ULTIMATE",
+                  "damage_weapon_name": null,
+                  "secondary_fire_mode": false,
+                  "victim_death_location": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "player_locations_on_kill": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
