@@ -41,6 +41,14 @@ test('match aggregation, unknowns, gaps, teamkills and atomic errors', () => {
   assert.ok(api.assembleMatch([sample(1), reordered]).match);
 });
 
+test('match assembly bounds round numbers without changing the replay contract', () => {
+  const r = copy(sample(1)); r.roundNumber = 200;
+  assert.ok(api.assembleMatch([r]).match);
+  r.roundNumber = 201;
+  assert.deepEqual(api.parseReplay(JSON.stringify(r)), { replay: r });
+  assert.deepEqual(api.assembleMatch([sample(1), r]), { error: 'invalid_replay' });
+});
+
 test('playback handles zero, ties, end, speed, seeking and stale sessions', () => {
   let s = api.initialState(sample(1));
   assert.equal(api.currentView(s).killFeed.length, 0);
@@ -48,8 +56,8 @@ test('playback handles zero, ties, end, speed, seeking and stale sessions', () =
   s = api.step(s, -1); assert.equal(s.timeMs, null);
   s = api.play(s); const session = s.session;
   s = api.setSpeed(s, 2); assert.equal(s.timeMs, null);
-  s = api.tick(s, 5000, session); assert.equal(s.timeMs, 10000); assert.equal(api.currentView(s).spike.status, 'planted');
-  s = api.tick(s, 5000, session); assert.equal(s.timeMs, 20000); assert.equal(s.playing, false); assert.equal(api.currentView(s).spike.status, 'defused');
+  for (let i = 0; i < 20; i++) s = api.tick(s, 250, session); assert.equal(s.timeMs, 10000); assert.equal(api.currentView(s).spike.status, 'planted');
+  for (let i = 0; i < 20; i++) s = api.tick(s, 250, session); assert.equal(s.timeMs, 20000); assert.equal(s.playing, false); assert.equal(api.currentView(s).spike.status, 'defused');
   s = api.play(s); assert.equal(s.timeMs, null); assert.equal(s.playing, true);
   const old = s.session; s = api.switchRound(s, sample(2)); assert.equal(s.playing, false); assert.equal(s.timeMs, null);
   s = api.play(s); assert.deepEqual(api.tick(s, 100, old), s);
@@ -58,6 +66,23 @@ test('playback handles zero, ties, end, speed, seeking and stale sessions', () =
   s = api.seek(s, 99999); assert.equal(s.timeMs, 25000);
   s = api.seek(s, -1); assert.equal(s.timeMs, null); assert.equal(api.currentView(s).killFeed.length, 0);
   const empty = api.initialState(sample(5)); assert.equal(api.play(empty), empty); assert.equal(api.seek(empty, 0), empty); assert.equal(api.currentView(empty).unknownEvents.length, 1);
+});
+
+test('playback caps a long frame before applying speed', () => {
+  let s = api.setSpeed(api.play(api.initialState(sample(1))), 2);
+  s = api.tick(s, 5000, s.session);
+  assert.equal(s.timeMs, 500);
+});
+
+test('timed defuse retains the site of an untimed plant', () => {
+  const r = copy(sample(1));
+  const plant = r.events.find(e => e.type === 'plant');
+  plant.timeMs = null; plant.site = 'A';
+  r.events = [...r.events.filter(e => e !== plant), plant];
+  assert.ok(api.parseReplay(JSON.stringify(r)).replay);
+  const view = api.currentView(api.seek(api.initialState(r), 20000));
+  assert.equal(view.spike.status, 'defused');
+  assert.equal(view.spike.site, 'A');
 });
 
 test('spike uncertainty and economy preserve missing values', () => {

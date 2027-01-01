@@ -47,6 +47,8 @@
       let parsed;
       try { parsed = parseReplay(JSON.stringify(value)); } catch (_) { return { error: 'invalid_replay' }; }
       if (parsed.error) return parsed;
+      // Real matches are far shorter than 200 rounds; bound viewer gaps and buttons.
+      if (parsed.replay.roundNumber > 200) return { error: 'invalid_replay' };
       rounds.push(parsed.replay);
     }
     rounds.sort((a, b) => a.roundNumber - b.roundNumber);
@@ -101,7 +103,7 @@
     if (!state.playing || session !== state.session || !Number.isFinite(elapsedMs) || elapsedMs < 0) return state;
     const end = timeline(state.round).end;
     if (end === null) return state;
-    const time = Math.min(end, (state.timeMs === null ? 0 : state.timeMs) + elapsedMs * state.speed);
+    const time = Math.min(end, (state.timeMs === null ? 0 : state.timeMs) + Math.min(elapsedMs, 250) * state.speed);
     return { ...state, timeMs: time, playing: time < end };
   }
   function currentView(state) {
@@ -110,7 +112,7 @@
     let spike = { status: state.round.outcome.bombPlanted === null && !state.round.events.some(e => e.type === 'plant') ? 'unknown' : 'not_planted', site: null };
     for (const e of visible) {
       if (e.type === 'plant') spike = { status: 'planted', site: e.site };
-      if (e.type === 'defuse') spike = { status: 'defused', site: spike.site };
+      if (e.type === 'defuse') spike = { status: 'defused', site: spike.site ?? unknown.find(event => event.type === 'plant')?.site ?? null };
     }
     if (spike.status === 'not_planted' || spike.status === 'unknown') {
       const plant = unknown.find(e => e.type === 'plant');
