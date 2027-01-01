@@ -776,6 +776,46 @@
     "method": "GetValorantUser"
   },
   {
+    "id": "a5d3ca1f",
+    "level": "INF",
+    "prefix": "Match stats updated for ",
+    "template": "Match stats updated for {*}#{*}. Match ID: {*}, Match Date: {*}",
+    "literals": [
+      "Match stats updated for ",
+      "#",
+      ". Match ID: ",
+      ", Match Date: "
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "ProcessPolledMatch"
+  },
+  {
+    "id": "bf60505f",
+    "level": "WRN",
+    "prefix": "MMR history unavailable for match ",
+    "template": "MMR history unavailable for match {*}; saving as pending ({*}).",
+    "literals": [
+      "MMR history unavailable for match ",
+      "; saving as pending (",
+      ")."
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "ProcessPolledMatch"
+  },
+  {
+    "id": "2f0cd8ce",
+    "level": "WRN",
+    "prefix": "Match stats did not update for ",
+    "template": "Match stats did not update for {*}#{*}.\n{*}",
+    "literals": [
+      "Match stats did not update for ",
+      "#",
+      ".\n"
+    ],
+    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
+    "method": "ProcessPolledMatch"
+  },
+  {
     "id": "950a8a7e",
     "level": "ERR",
     "prefix": "Failed to save match id ",
@@ -1103,41 +1143,24 @@
     "method": "UpdateMatchQueueUsers"
   },
   {
-    "id": "2c9a87e2",
-    "level": "INF",
-    "prefix": "Match stats updated for ",
-    "template": "Match stats updated for {*}#{*}. Match ID: {*}, Match Date: {*}",
-    "literals": [
-      "Match stats updated for ",
-      "#",
-      ". Match ID: ",
-      ", Match Date: "
-    ],
-    "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
-    "method": "UpdateMatchQueueUsers"
-  },
-  {
-    "id": "35fd2f95",
+    "id": "5fe99ba9",
     "level": "WRN",
-    "prefix": "MMR history unavailable for match ",
-    "template": "MMR history unavailable for match {*}; saving as pending ({*}).",
+    "prefix": "Competitive match recovery failed (",
+    "template": "Competitive match recovery failed ({*}).",
     "literals": [
-      "MMR history unavailable for match ",
-      "; saving as pending (",
+      "Competitive match recovery failed (",
       ")."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateMatchQueueUsers"
   },
   {
-    "id": "6d13ecf6",
+    "id": "eafbd42a",
     "level": "WRN",
-    "prefix": "Match stats did not update for ",
-    "template": "Match stats did not update for {*}#{*}.\n{*}",
+    "prefix": "Competitive recovery did not return the match from MMR history.",
+    "template": "Competitive recovery did not return the match from MMR history.",
     "literals": [
-      "Match stats did not update for ",
-      "#",
-      ".\n"
+      "Competitive recovery did not return the match from MMR history."
     ],
     "file": "ValorantApp/Valorant/BaseValorantProgram.cs",
     "method": "UpdateMatchQueueUsers"

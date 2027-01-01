@@ -622,7 +622,7 @@ namespace ValorantAppTests
         }
 
         [TestMethod]
-        public async Task UnrankedAndNonCompetitive_NeverPending_NoRrUpdateRow_NoNonCompMmrCall()
+        public async Task UnrankedAndNonCompetitive_NeverPending_NoRrUpdateRow_OneNonCompMmrCall()
         {
             var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
             string unrankedCompId = "rr-unranked-001";
@@ -630,11 +630,14 @@ namespace ValorantAppTests
             string unrankedJson = LoadCompMatch(clock.GetUtcNow().UtcDateTime.AddMinutes(-20), mode: "Competitive", matchId: unrankedCompId, player1Tier: 0);
             string swiftplayJson = LoadCompMatch(clock.GetUtcNow().UtcDateTime.AddMinutes(-10), mode: "Swiftplay", matchId: swiftplayId);
             bool serveSwiftplay = false;
+            int compListCalls = 0;
 
             SeedUser(Player1Puuid, "Player01", Player1Discord, Channel1);
             var handler = new RouterHttpHandler((req, _) =>
             {
                 string url = req.RequestUri?.ToString() ?? string.Empty;
+                if (url.Contains("mode=competitive", StringComparison.OrdinalIgnoreCase))
+                    compListCalls++;
                 if (url.Contains("v3/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                     return Task.FromResult(JsonOk(serveSwiftplay ? swiftplayJson : unrankedJson));
                 return Task.FromResult(NotFound());
@@ -650,7 +653,9 @@ namespace ValorantAppTests
                 int mmrCallsAfterComp = handler.MmrCallCount();
                 serveSwiftplay = true;
                 await program.RunPollTickAsync();
-                Assert.AreEqual(mmrCallsAfterComp, handler.MmrCallCount());
+                // One MMR history read to look for a competitive match hidden by this one (#67); no RR for Swiftplay itself.
+                Assert.AreEqual(mmrCallsAfterComp + 1, handler.MmrCallCount());
+                Assert.AreEqual(0, compListCalls);
                 Assert.AreEqual(0, OutboxExtension.GetAllRows().Count(r => r.Kind == Outbox.KindRrUpdate));
             }
             finally

@@ -45,6 +45,9 @@ Match recap and rank-change embed building live in `Valorant/RecapEmbeds.cs`. Co
   SQLite `outbox` table, then enqueues `rank_change` rows (`Outbox:Enabled`, default `true` since #300; set
   `VALORANTAPP_Outbox__Enabled=false` to post directly). One failing recap row is left out; if anything else in
   that transaction fails, nothing is stored and the match is tried again on a later tick (#346).
+  When a player's newly processed latest match is not competitive, the tick also reads their newest MMR history entry; if
+  that match is under 3 days old and not stored, it fetches the competitive-only match list once and processes it the
+  same way (#67).
   `ReloadFromDB` rebuilds the user map under a short private lock and swaps the `volatile` reference atomically
   without waiting for a running tick (keeping the old map on DB error); each user's `ChannelIds` is a
   set that is replaced, never changed in place, under a per-user lock that also covers the DB write.
