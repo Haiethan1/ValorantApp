@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using System.Text.RegularExpressions;
 using ValorantApp.Database.Extensions;
 using ValorantApp.Database.Tables;
 using ValorantApp.GenericExtensions;
@@ -15,7 +16,8 @@ namespace ValorantApp.DiscordBot
         string AuthorName,
         string Title,
         string Description,
-        string FooterText
+        string FooterText,
+        string? PeakRank = null
     );
 
     /// <summary>Outcome of an MMR command: an error message or the data needed to build the embed.</summary>
@@ -86,10 +88,30 @@ namespace ValorantApp.DiscordBot
                 AuthorName: $"{mmr.Name.Safe()}#{mmr.Tag.Safe()}",
                 Title: mmr.Current_Data?.CurrentTierPatched.Safe() ?? "",
                 Description: $"Current RR: {mmr.Current_Data?.Ranking_In_Tier}",
-                FooterText: $"RR Change to last game: {mmr.Current_Data?.Mmr_Change_To_Last_Game}"
+                FooterText: $"RR Change to last game: {mmr.Current_Data?.Mmr_Change_To_Last_Game}",
+                PeakRank: FormatPeakRank(mmr.Highest_Rank)
             );
 
             return MmrCommandResult.Ok(data);
+        }
+
+        private static string? FormatPeakRank(MmrHighestRankJson? peak)
+        {
+            if (peak?.Tier == null || peak.Tier < (int)RankEmojis.Iron1 || string.IsNullOrWhiteSpace(peak.Patched_Tier))
+                return null;
+
+            if (string.IsNullOrWhiteSpace(peak.Season)) return peak.Patched_Tier;
+
+            string season = peak.Season.ToUpperInvariant();
+            Match match = Regex.Match(season, @"^E([0-9]{1,4})A([0-9]+)$");
+            if (match.Success && int.TryParse(match.Groups[1].Value, out int episode) &&
+                int.TryParse(match.Groups[2].Value, out int act))
+            {
+                if (episode >= 10) episode += 15;
+                season = $"Episode {episode} Act {act}";
+            }
+
+            return $"{peak.Patched_Tier} ({season})";
         }
 
         public MmrCommandResult GetToday(ulong discordUserId, string discordUsername, ulong channelId)

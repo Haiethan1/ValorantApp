@@ -383,6 +383,38 @@ namespace ValorantAppTests
             }
         }
 
+        [DataTestMethod]
+        [DataRow("{\"tier\":18,\"patched_tier\":\"Diamond 3\",\"season\":\"e9a3\"}", "Diamond 3 (Episode 9 Act 3)")]
+        [DataRow("{\"tier\":18,\"patched_tier\":\"Diamond 3\",\"season\":\"e10a6\"}", "Diamond 3 (Episode 25 Act 6)")]
+        [DataRow("{\"tier\":18,\"patched_tier\":\"Diamond 3\",\"season\":\"e11a6\"}", "Diamond 3 (Episode 26 Act 6)")]
+        [DataRow("", null)]
+        [DataRow("{}", null)]
+        [DataRow("{\"tier\":0,\"patched_tier\":\"Diamond 3\"}", null)]
+        [DataRow("{\"tier\":null,\"patched_tier\":\"Diamond 3\"}", null)]
+        [DataRow("{\"tier\":18,\"patched_tier\":\"  \"}", null)]
+        [DataRow("{\"tier\":18,\"patched_tier\":\"Diamond 3\"}", "Diamond 3")]
+        [DataRow("{\"tier\":18,\"patched_tier\":\"Diamond 3\",\"season\":\"\"}", "Diamond 3")]
+        [DataRow("{\"tier\":18,\"patched_tier\":\"Diamond 3\",\"season\":\"unknown\"}", "Diamond 3 (UNKNOWN)")]
+        public async Task GetMmr_PeakRank_FormatsAvailableData(string peak, string? expected)
+        {
+            string peakProperty = peak.Length == 0 ? "" : $",\"highest_rank\":{peak}";
+            string json = $"{{\"status\":200,\"data\":{{\"current_data\":{{\"currenttier\":18}}{peakProperty}}}}}";
+            try
+            {
+                SeedUser(TestPuuid, "FakePlayer", "NA1", TestDiscordId, TestChannelId);
+                var (service, _) = CreateService(new StubHttpMessageHandler(json));
+
+                var result = await service.GetMmr(TestDiscordId, "FakePlayer", TestChannelId);
+
+                Assert.IsTrue(result.Success);
+                Assert.AreEqual(expected, result.Data!.Value.PeakRank);
+            }
+            finally
+            {
+                CleanupUser(TestPuuid, TestDiscordId);
+            }
+        }
+
         [TestMethod]
         public async Task GetMmr_NullRankScalars_ReturnsUnranked()
         {
