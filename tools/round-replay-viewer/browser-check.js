@@ -68,12 +68,14 @@ async function main() {
     await load(samples);
     await check("document.querySelectorAll('[data-round]').length === 5", 'sample rounds did not load');
     await check("document.querySelector('[data-round=\"3\"]').textContent.includes('winner unknown') && document.querySelector('#economy').textContent.includes('p0 Aster')", 'winner or player labels incorrect');
+    await check("document.querySelectorAll('#unknown-events li').length === 1 && document.querySelector('#unknown-events li').textContent === 'None' && !document.querySelector('#spike').textContent.includes('defuse time unknown')", 'empty unknown events or timed defuse incorrect');
     await focusByTab('[data-round="1"]'); await key('Enter');
     await focusByTab('#play'); await key('Enter'); await check("document.querySelector('#play').textContent === 'Pause'", 'Enter did not play');
     await key(' ', 'Space'); await check("document.querySelector('#play').textContent === 'Play'", 'Space did not pause');
     await focusByTab('#previous'); await key('Enter');
     await focusByTab('#next'); await key(' ', 'Space'); await check("document.querySelectorAll('#kills li').length === 1", 'Space did not step');
     await check("document.querySelector('#kills').textContent.includes('p0 Aster') && document.querySelector('#kills').textContent.includes('p1 Bramble')", 'kill feed player labels incorrect');
+    await check("document.querySelector('#kills').textContent.match(/p1 Bramble/g).length === 1", 'duplicate assistant in kill feed');
     await focusByTab('#seek'); const beforeArrow = await evalJS("Number(document.querySelector('#seek').value)"); await key('ArrowRight'); await check(`Number(document.querySelector('#seek').value) > ${beforeArrow} + 100`, 'arrow did not seek far enough');
     await key('End'); await check("Number(document.querySelector('#seek').value) === Number(document.querySelector('#seek').max)", 'End did not reach the last event');
     await evalJS("document.querySelector('#seek').value = Number(document.querySelector('#seek').max) / 2; document.querySelector('#seek').dispatchEvent(new Event('input', {bubbles:true}))");

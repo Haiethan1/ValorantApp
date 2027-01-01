@@ -21,7 +21,7 @@
     return agent ? `${ref} ${agent}` : ref;
   }
   function eventText(e) {
-    if (e.type === 'kill') return `${player(e.actor)} → ${player(e.victim)} · assistants: ${e.assistants.length ? e.assistants.map(player).join(', ') : 'none'} · weapon: ${value(e.weapon.name || e.weapon.id)}${e.secondaryFire === true ? ' · secondary fire' : ''}`;
+    if (e.type === 'kill') return `${player(e.actor)} → ${player(e.victim)} · assistants: ${e.assistants.length ? [...new Set(e.assistants)].map(player).join(', ') : 'none'} · weapon: ${value(e.weapon.name || e.weapon.id)}${e.secondaryFire === true ? ' · secondary fire' : ''}`;
     return `${e.type} · ${player(e.actor)}${e.site ? ` · site ${e.site}` : ''}`;
   }
   function renderMatch() {
@@ -45,7 +45,8 @@
     const economy = api.economyRows(state.round); $('economy').replaceChildren();
     for (const r of economy.rows) cellRow($('economy'), [player(r.ref), r.team, r.loadoutValue, r.spent, r.remaining, r.weaponName || r.weaponId, r.armorName || r.armorId]);
     for (const team of ['blue', 'red']) { const t = economy.totals[team]; cellRow($('economy'), [`${team} total`, team, t.loadoutValue, t.spent, t.remaining, '—', '—']); }
-    list('unknown-events', api.timeline(state.round).unknown.map(eventText));
+    const unknown = api.timeline(state.round).unknown.map(eventText);
+    list('unknown-events', unknown.length ? unknown : ['None']);
     renderPlayback();
   }
   function renderPlayback() {
@@ -59,8 +60,7 @@
     $('timeline-note').textContent = hasTime ? 'The timeline ends at the last timed event.' : 'Playback unavailable: this round has no timed events.';
     list('kills', view.killFeed.map(eventText));
     const spike = view.spike;
-    const uncertain = spike.status !== 'defused' && (state.round.outcome.bombDefused === true || view.unknownEvents.some(e => e.type === 'defuse'));
-    $('spike').textContent = `${spike.status.replaceAll('_', ' ')}${spike.site ? ` · site ${spike.site}` : ''}${uncertain ? ' · defuse time unknown' : ''}`;
+    $('spike').textContent = `${spike.status.replaceAll('_', ' ')}${spike.site ? ` · site ${spike.site}` : ''}${spike.defuseTimeUnknown ? ' · defuse time unknown' : ''}`;
     list('spike-events', api.timeline(state.round).timed.filter(e => e.type !== 'kill' && state.timeMs !== null && e.timeMs <= state.timeMs).map(eventText));
   }
   function schedule() {

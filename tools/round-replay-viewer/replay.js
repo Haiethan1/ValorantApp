@@ -116,6 +116,7 @@
       const plant = unknown.find(e => e.type === 'plant');
       if (plant || state.round.outcome.bombPlanted === true && !state.round.events.some(e => e.type === 'plant')) spike = { status: 'planted_unknown_time', site: plant ? plant.site : null };
     }
+    spike.defuseTimeUnknown = !timed.some(e => e.type === 'defuse') && (state.round.outcome.bombDefused === true || unknown.some(e => e.type === 'defuse'));
     return { end, unknownEvents: unknown, killFeed: visible.filter(e => e.type === 'kill'), spike };
   }
   function economyRows(round) {

@@ -69,6 +69,22 @@ test('spike uncertainty and economy preserve missing values', () => {
   assert.equal(api.economyRows(r).totals.blue.spent, 0);
 });
 
+test('defuse time is unknown only when no timed defuse exists', () => {
+  const timed = copy(sample(1));
+  assert.equal(api.currentView(api.initialState(timed)).spike.defuseTimeUnknown, false);
+  assert.equal(api.currentView(api.seek(api.initialState(timed), 10000)).spike.defuseTimeUnknown, false);
+  assert.equal(api.currentView(api.seek(api.initialState(timed), 20000)).spike.defuseTimeUnknown, false);
+  const missing = copy(timed); missing.events = missing.events.filter(e => e.type !== 'defuse');
+  assert.equal(api.currentView(api.initialState(missing)).spike.defuseTimeUnknown, true);
+  missing.outcome.bombDefused = false;
+  assert.equal(api.currentView(api.initialState(missing)).spike.defuseTimeUnknown, false);
+  const untimed = copy(timed.events.find(e => e.type === 'defuse')); untimed.timeMs = null;
+  missing.events.push(untimed);
+  assert.equal(api.currentView(api.initialState(missing)).spike.defuseTimeUnknown, true);
+  timed.events.push(untimed);
+  assert.equal(api.currentView(api.initialState(timed)).spike.defuseTimeUnknown, false);
+});
+
 test('classic browser script exposes a single global', () => {
   const context = vm.createContext({}); vm.runInContext(fs.readFileSync(path.join(__dirname, 'replay.js'), 'utf8'), context);
   assert.equal(typeof context.RoundReplay.parseReplay, 'function');
