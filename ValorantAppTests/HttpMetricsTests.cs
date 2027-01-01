@@ -15,6 +15,10 @@ namespace ValorantAppTests
         [DataRow("v2/by-puuid/mmr/na/1234", "mmr")]
         [DataRow("v1/by-puuid/mmr-history/na/1234", "mmr-history")]
         [DataRow("v3/by-puuid/matches/na/1234?mode=competitive", "matches")]
+        [DataRow("v2/account/Name/Tag", "account")]
+        [DataRow("v3/by-puuid/mmr/na/pc/1234", "mmr")]
+        [DataRow("v2/by-puuid/mmr-history/na/pc/1234", "mmr-history")]
+        [DataRow("v4/by-puuid/matches/na/pc/1234?mode=competitive", "matches")]
         [DataRow("v9/something/else", "other")]
         [DataRow(null, "other")]
         public void HenrikEndpoint_MapsPathsToFixedNames(string? path, string expected)

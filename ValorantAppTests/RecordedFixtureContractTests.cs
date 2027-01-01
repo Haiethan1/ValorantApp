@@ -246,6 +246,24 @@ namespace ValorantAppTests
             }
         }
 
+        [DataTestMethod]
+        [DataRow("matches_v4_latest.json", 122, 10)]
+        [DataRow("matches_v4_competitive.json", 122, 10)]
+        [DataRow("matches_v4_deathmatch.json", 257, 0)]
+        public async Task CurrentRecordedMatches_MapRoundEvents(string file, int killEvents, int plantedRounds)
+        {
+            var handler = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(LoadRecordedFixture(file)) });
+            using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+            var api = new HenrikApi(client, NullLogger<BaseValorantProgram>.Instance);
+            var result = await api.Match("na", TrackedPuuid);
+            Assert.AreEqual(HenrikStatus.Ok, result.Status);
+            var rounds = result.Data![0].Rounds!;
+            Assert.AreEqual(killEvents, rounds.Sum(r => r.Player_Stats!.Sum(p => p.Kill_Events!.Length)));
+            Assert.AreEqual(plantedRounds, rounds.Count(r => r.Bomb_Planted == true));
+            if (file == "matches_v4_competitive.json")
+                Assert.AreEqual(44084, rounds.First(r => r.Bomb_Planted == true).Plant_Events!.Plant_Time_In_Round);
+        }
+
         #region 1. Deserialization Contract
 
         [DataTestMethod]

@@ -64,6 +64,7 @@ namespace ValorantAppTests
         {
             private readonly string _matchesJson;
             public string? AccountJson { get; set; }
+            public string? HistoryJson { get; set; }
             // The poller fans out one Task.Run per user, so SendAsync runs concurrently: this must be thread-safe.
             public ConcurrentQueue<string> RequestedUrls { get; } = new();
 
@@ -82,6 +83,9 @@ namespace ValorantAppTests
 
                 if (AccountJson != null && url.Contains("v2/account", StringComparison.OrdinalIgnoreCase))
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(AccountJson, System.Text.Encoding.UTF8, "application/json") });
+
+                if (HistoryJson != null && url.Contains("mmr-history", StringComparison.OrdinalIgnoreCase))
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(HistoryJson, System.Text.Encoding.UTF8, "application/json") });
 
                 if (url.Contains("v4/by-puuid/matches", StringComparison.OrdinalIgnoreCase))
                 {
@@ -208,6 +212,62 @@ namespace ValorantAppTests
                 DevToolsExtension.DeleteMatchEverywhere(matchId);
                 CleanUser(EthanPuuid, EthanDiscordId, TestChannelId);
                 CleanUser(OreoZPuuid, OreoZDiscordId, TestChannelId);
+            }
+        }
+
+        [DataTestMethod]
+        [DataRow("matches_v4_competitive.json", "bbbbbbbb-0000-4000-8000-000000000001", "Summit", "Competitive", 4, 17, 7)]
+        [DataRow("matches_v4_deathmatch.json", "bbbbbbbb-0000-4000-8000-000000000002", "Bind", "Deathmatch", 20, 25, 13)]
+        public async Task PollTick_RawRecordedMatch_StoresStatsAndPostsRecap(
+            string file, string matchId, string map, string mode, int kills, int deaths, int assists)
+        {
+            const string puuid = "aaaaaaaa-0000-4000-8000-000000000001";
+            string Fixture(string name)
+            {
+                string path = Path.Combine("../../../MockJsonResponse/Recorded", name);
+                if (!File.Exists(path)) path = Path.Combine(AppContext.BaseDirectory, "../../../MockJsonResponse/Recorded", name);
+                return File.ReadAllText(path);
+            }
+
+            string matches = Fixture(file);
+            string? history = mode == "Competitive" ? Fixture("mmr_history_v2.json") : null;
+            var clock = new FixedTimeProvider(new DateTimeOffset(2027, 1, 1, 3, 0, 0, TimeSpan.Zero));
+            try
+            {
+                SeedUser(puuid, "Player01", "TAG01", "na", EthanDiscordId, TestChannelId);
+                var handler = new StubHttpMessageHandler(matches) { HistoryJson = history };
+                using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.henrikdev.xyz/valorant/") };
+                var api = new ValorantApp.HenrikApi(client, NullLogger<BaseValorantProgram>.Instance);
+                var notifier = new RecordingNotifier();
+                using var program = new BaseValorantProgram(notifier, api, NullLogger<BaseValorantProgram>.Instance, clock, false);
+                await program.RunPollTickAsync();
+
+                var match = MatchesExtension.GetRow(matchId);
+                Assert.IsNotNull(match);
+                Assert.AreEqual(map, match.Map);
+                Assert.AreEqual(mode, match.Mode);
+                var stats = MatchStatsExtension.GetRow(matchId, puuid);
+                Assert.IsNotNull(stats);
+                Assert.AreEqual(kills, (int)stats.Kills);
+                Assert.AreEqual(deaths, (int)stats.Deaths);
+                Assert.AreEqual(assists, (int)stats.Assists);
+                if (mode == "Competitive")
+                {
+                    Assert.AreEqual((byte)3, stats.First_Bloods);
+                    Assert.AreEqual(-16, stats.Rr_change);
+                    Assert.IsTrue(handler.RequestedUrls.Any(url => url.Contains("mmr-history")));
+                }
+                // The recorded history goes from Diamond 2 to Diamond 1, so a competitive recap is followed by the derank post.
+                Assert.AreEqual(mode == "Competitive" ? 2 : 1, notifier.Sent.Count);
+                if (mode == "Competitive") StringAssert.Contains(notifier.Sent[1].Embed.Description, ":arrow_down:");
+                Assert.AreEqual(TestChannelId, notifier.Sent[0].ChannelId);
+                StringAssert.EndsWith(notifier.Sent[0].Embed.Url, matchId);
+                StringAssert.Contains(notifier.Sent[0].Text!, $"<@{EthanDiscordId}>");
+            }
+            finally
+            {
+                DevToolsExtension.DeleteMatchEverywhere(matchId);
+                CleanUser(puuid, EthanDiscordId, TestChannelId);
             }
         }
 
