@@ -11,7 +11,7 @@ dotnet run --project RoundReplayCli -- compare expected.json actual.json
 
 Conversion and analysis write canonical UTF-8 JSON without a newline. Validate and compare are silent on success; compare also returns 1 for unequal replays. Contract errors return 1 with `{"error":"code"}` on stdout; usage and file errors return 2 and a diagnostic on stderr.
 
-Analysis is outside contract v1: `{"clutches":[],"openingDuel":{"actor":"p0","timeMs":123,"victim":"p5"},"roundNumber":1,"schemaVersion":1}`. Clutches is null when locations are unavailable or the mode is excluded; otherwise it contains the clutched player refs. Opening duel is null for Deathmatch or no qualifying kill. Ties retain source order, and event team values determine eligibility. Times beyond the model's Int32 range are rejected in analysis.
+Analysis is outside contract v1: `{"clutches":[],"openingDuel":{"actor":"p0","timeMs":123,"victim":"p5"},"roundNumber":1,"schemaVersion":1}`. Clutches is null when locations are unavailable or the mode is excluded; otherwise it contains the clutched player refs. Opening duel is null for Deathmatch or no qualifying kill. Ties retain source order, and event team values determine eligibility: a kill without distinct `killer_team` and `victim_team` is never the opening duel. Times beyond the model's Int32 range are rejected in analysis.
 
 Build on a Docker host (the pinned SDK image and apt packages must be available):
 
@@ -35,7 +35,7 @@ Conversion uses `JsonDocument` and explicit JSON writing, with the shared contra
 
 Unsupported features:
 
-- Deathmatch (no Red/Blue teams) is rejected as invalid_input.
+- Real Deathmatch matches are rejected as `invalid_input` by every command that reads a match, because their teams are not Red or Blue. The Deathmatch exclusion in `analyze` only matters for input that has Red/Blue teams.
 
 ## Release and AOT differences
 

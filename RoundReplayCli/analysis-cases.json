@@ -28,5 +28,23 @@
     "matchIndex": 0,
     "round": 1,
     "expected": "{\"clutches\":null,\"openingDuel\":{\"actor\":\"p2\",\"timeMs\":5,\"victim\":\"p0\"},\"roundNumber\":1,\"schemaVersion\":1}"
+  },
+  {
+    "input": "RoundReplayCli/analysis-modes.input.json",
+    "matchIndex": 0,
+    "round": 1,
+    "expected": "{\"clutches\":[\"p0\"],\"openingDuel\":{\"actor\":\"p2\",\"timeMs\":5,\"victim\":\"p1\"},\"roundNumber\":1,\"schemaVersion\":1}"
+  },
+  {
+    "input": "RoundReplayCli/analysis-modes.input.json",
+    "matchIndex": 1,
+    "round": 1,
+    "expected": "{\"clutches\":null,\"openingDuel\":{\"actor\":\"p2\",\"timeMs\":5,\"victim\":\"p1\"},\"roundNumber\":1,\"schemaVersion\":1}"
+  },
+  {
+    "input": "RoundReplayCli/analysis-modes.input.json",
+    "matchIndex": 2,
+    "round": 1,
+    "expected": "{\"clutches\":null,\"openingDuel\":null,\"roundNumber\":1,\"schemaVersion\":1}"
   }
 ]
