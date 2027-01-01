@@ -93,3 +93,7 @@ for our group, but this match tracker will (hopefully) remain in the hearts of m
 
 The original codebase (2023–2025) was written without AI. Since late 2026 the project has been
 revived with AI-assisted development.
+
+## Round replay prototype
+
+See [the standalone synthetic round replay](web/round-replay/README.md) for setup and measurements.

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>
+      Round replay
+    </title>
+    <link rel="icon" href="data:,">
+    <style>
+      :root {
+        color-scheme: dark;
+        font: 16px system-ui;
+        background: #10151e;
+        color: #eaf0f6;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        max-width: 1200px;
+        margin: auto;
+        padding: 1rem;
+      }
+      h1 {
+        margin: .2rem 0;
+      }
+      p {
+        margin: .5rem 0;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0,2fr) minmax(250px,1fr);
+        gap: 1rem;
+      }
+      .view {
+        position: relative;
+        background: #202a34;
+        aspect-ratio: 16/10;
+        overflow: hidden;
+      }
+      .view canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+      }
+      .label {
+        position: absolute;
+        transform: translate(-50%,-100%);
+        pointer-events: none;
+        background: #10151ee8;
+        padding: 2px 5px;
+        border-radius: 3px;
+        font-size: .8rem;
+        white-space: nowrap;
+      }
+      .map {
+        width: 100%;
+        aspect-ratio: 5/4;
+        background: #222c36;
+        display: block;
+        touch-action: manipulation;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: #303d4d;
+        border: 1px solid #8193a5;
+        border-radius: 4px;
+        padding: .5rem;
+        cursor: pointer;
+      }
+      button:hover, button:focus-visible {
+        outline: 2px solid #fff;
+      }
+      button[aria-pressed=true] {
+        background: #965e16;
+        border-color: #ffd57c;
+      }
+      .controls {
+        display: flex;
+        gap: .4rem;
+        flex-wrap: wrap;
+        margin: .5rem 0;
+      }
+      .timeline {
+        position: relative;
+        height: 3rem;
+        margin: 1rem 1.5rem;
+      }
+      .timeline:before {
+        content: '';
+        position: absolute;
+        top: 1.3rem;
+        left: 0;
+        right: 0;
+        border-top: 2px solid #8193a5;
+      }
+      .timeline button {
+        position: absolute;
+        transform: translateX(-50%);
+        white-space: nowrap;
+      }
+      aside,section {
+        min-width: 0;
+      }
+      .panel {
+        background: #1b2531;
+        padding: .8rem;
+        border-radius: 5px;
+        margin-top: .7rem;
+      }
+      ul {
+        padding-left: 1.3rem;
+      }
+      #error {
+        color: #ffb4a9;
+        font-weight: bold;
+      }
+      small {
+        color: #c7d2df;
+      }
+      @media(max-width:720px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+        .timeline button {
+          font-size: .8rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>
+        Round replay
+      </h1>
+      <p>
+        Explore a synthetic round. Drag the view or use arrow keys to look around.
+      </p>
+      <p id="error" role="alert">
+      </p>
+      <div class="layout">
+        <section>
+          <div class="view" id="view" tabindex="0" aria-label="3D view; use arrow keys to look around">
+            <canvas id="scene">
+            </canvas>
+            <div id="labels">
+            </div>
+          </div>
+          <div class="controls">
+            <button id="killer">
+              Killer
+            </button>
+            <button id="victim">
+              Victim
+            </button>
+            <button id="overhead">
+              Overhead
+            </button>
+            <button id="reset">
+              Reset view
+            </button>
+          </div>
+          <p>
+            Eye height approximate · pitch not recorded (starts level)
+          </p>
+          <p id="camera-label" aria-live="polite">
+          </p>
+          <div class="controls">
+            <button id="previous">
+              Previous [
+            </button>
+            <button id="next">
+              Next ]
+            </button>
+          </div>
+          <div id="timeline" class="timeline" aria-label="Kill timeline">
+          </div>
+        </section>
+        <aside>
+          <h2>
+            Minimap
+          </h2>
+          <canvas id="minimap" class="map" width="500" height="400"
+            aria-label="Minimap; use timeline buttons to select kills">
+          </canvas>
+          <p id="selected" aria-live="polite">
+          </p>
+          <div class="panel">
+            <h2>
+              Missing data
+            </h2>
+            <ul id="missing">
+            </ul>
+          </div>
+          <div class="panel">
+            <h2>
+              Viewer measurements
+            </h2>
+            <div id="metrics">
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+    <script type="module" src="./app.js">
+    </script>
+  </body>
+</html>
