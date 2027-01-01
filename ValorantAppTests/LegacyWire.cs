@@ -77,7 +77,7 @@ internal static class LegacyWire
             }
             var plant = Spike(pair.round["plant_events"], "plant");
             if (plant != null) plant["site"] = Copy(pair.round["plant_events"]?["plant_site"]);
-            wireRounds.Add(new JObject { ["id"] = pair.index, ["winning_team"] = Copy(pair.round["winning_team"]), ["result"] = Copy(pair.round["end_type"]), ["plant"] = plant, ["defuse"] = Spike(pair.round["defuse_events"], "defuse"), ["stats"] = stats });
+            wireRounds.Add(new JObject { ["id"] = pair.index, ["winning_team"] = Copy(pair.round["winning_team"]), ["result"] = (string?)pair.round["end_type"] switch { "Eliminated" => "Elimination", "Bomb defused" => "Defuse", "Bomb detonated" => "Detonate", "Round timer expired" => "", var result => result }, ["plant"] = plant, ["defuse"] = Spike(pair.round["defuse_events"], "defuse"), ["stats"] = stats });
         }
         while (wireRounds.Count < ((int?)m["rounds_played"] ?? 0))
             wireRounds.Add(new JObject { ["id"] = wireRounds.Count, ["stats"] = new JArray() });

@@ -404,7 +404,15 @@ namespace ValorantApp.HenrikJson
                 Rounds = w.Rounds?.Where(r => r != null).Select(r => new MatchRoundsJson
                 {
                     Winning_Team = r.Winning_Team,
-                    End_Type = r.Result,
+                    End_Type = r.Result switch
+                    {
+                        "Elimination" => "Eliminated",
+                        "Defuse" => "Bomb defused",
+                        "Detonate" => "Bomb detonated",
+                        "Surrendered" => "Surrendered",
+                        _ when r.Plant == null => "Round timer expired",
+                        _ => r.Result
+                    },
                     Bomb_Planted = r.Plant != null,
                     Bomb_Defused = r.Defuse != null,
                     Plant_Events = r.Plant == null ? new MatchRoundsPlantEventsJson() : new MatchRoundsPlantEventsJson

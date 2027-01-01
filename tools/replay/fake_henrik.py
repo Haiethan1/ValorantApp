@@ -91,6 +91,10 @@ def history_v2(doc):
     return doc
 
 
+# v4 words round results differently; a timed-out round has an empty result.
+V4_RESULTS = {"Eliminated": "Elimination", "Bomb defused": "Defuse", "Bomb detonated": "Detonate", "Round timer expired": ""}
+
+
 def match_v4(match):
     m = match["metadata"]
     rounds, kills = [], []
@@ -103,7 +107,7 @@ def match_v4(match):
                     "killer": person(k.get("killer_puuid"), k.get("killer_display_name"), k.get("killer_team")),
                     "victim": person(k.get("victim_puuid"), k.get("victim_display_name"), k.get("victim_team"))})
             stats.append({"player": person(s.get("player_puuid"), s.get("player_display_name"), s.get("player_team"))})
-        rounds.append({"id": i, "winning_team": r.get("winning_team"), "result": r.get("end_type"), "stats": stats})
+        rounds.append({"id": i, "winning_team": r.get("winning_team"), "result": V4_RESULTS.get(r.get("end_type"), r.get("end_type")), "stats": stats})
     players = [{
         "puuid": p.get("puuid"), "name": p.get("name"), "tag": p.get("tag"), "team_id": p.get("team"),
         "account_level": p.get("level"), "agent": {"name": p.get("character")},
