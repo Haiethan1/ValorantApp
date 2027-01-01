@@ -47,3 +47,5 @@ Measured on 2027-01-01 with SDK 10.0.405 (noble, linux/amd64 emulated on an arm6
 - Reproducibility: two clean builds gave the same SHA-256 for `release/RoundReplayCli.dll` and for `aot/RoundReplayCli`. The apt packages (`clang`, `zlib1g-dev`) are not version-pinned, so a later image refresh can change the AOT hash.
 - The script copies the sources into the container without `.git`, so the binaries carry no source revision.
 
+
+`batch <passes> <listfile>` converts every round in each listed input, reporting pass timings on stderr. See [benchmark](../tools/round-replay-bench/README.md).

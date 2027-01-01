@@ -44,8 +44,34 @@ priv fn usage() -> u8 needs { std.sys.Stdio } {
     2
 }
 
-priv fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+priv fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     let args = std.os.args()
+    if args.len() == 3 && args[0] == "batch" {
+        let passes = std.num.parse_i64(args[1]) catch { std.Malformed { .. } => return usage(), std.Overflow { .. } => return usage() }
+        if passes < 1 { return usage() }
+        let list = std.sys.Fs.read_text(args[2]) catch { std.sys.IoError { .. } => return cannot_read(), std.Malformed { .. } => return cannot_read() }
+        let paths = list.split("\n")
+        for pass in 0..passes.to_u64() {
+            let start = std.sys.Clock.now()
+            for i in 0..paths.len() {
+                if i == paths.len() - 1 && paths[i] == "" { continue }
+                let bytes = std.sys.Fs.read(paths[i]) catch { std.sys.IoError { .. } => return cannot_read() }
+                let output = batch_file(bytes) catch {
+                    ConvertError.InvalidJson => return refuse("invalid_json"),
+                    ConvertError.InvalidInput => return refuse("invalid_input"),
+                    ConvertError.RoundNotFound => return refuse("round_not_found"),
+                    ConvertError.UnknownPlayer => return refuse("unknown_player")
+                }
+                if pass + 1 == passes.to_u64() {
+                    let written = write(output)
+                    if written != 0 { return written }
+                }
+            }
+            let elapsed = std.sys.Clock.now() - start
+            std.sys.Stdio.eprintln("pass_ns $elapsed")
+        }
+        return 0
+    }
     if args.len() == 4 && args[0] == "convert" {
         let match_index = std.num.parse_i64(args[2]) catch { std.Malformed { .. } => return usage(), std.Overflow { .. } => return usage() }
         let round = std.num.parse_i64(args[3]) catch { std.Malformed { .. } => return usage(), std.Overflow { .. } => return usage() }
@@ -95,4 +121,21 @@ priv fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
 
 pub fn main() -> u8 {
     provide { std.sys.Host } { run() }
+}
+
+priv fn batch_file(bytes: [u8]) -> str fails { ConvertError } {
+    let doc = parse_json(bytes) catch { std.json.Bad { .. } => fail .InvalidJson }
+    let .Some(data) = doc.root().get("data") else { fail .InvalidInput }
+    if !data.is_array() { fail .InvalidInput }
+    let text = ""
+    for m in 0..data.len() {
+        let .Some(one) = data.at(m) else { fail .InvalidInput }
+        let .Some(rounds) = one.get("rounds") else { fail .InvalidInput }
+        if !rounds.is_array() { fail .InvalidInput }
+        for r in 0..rounds.len() {
+            text.push(convert_node(doc.root(), m.to_i64(), (r + 1).to_i64())?)
+            text.push("\n")
+        }
+    }
+    text
 }

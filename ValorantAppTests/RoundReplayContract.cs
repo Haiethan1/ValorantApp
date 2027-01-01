@@ -140,6 +140,10 @@ internal static class RoundReplayContract
     public static byte[] Canonicalize(string json)
     {
         if (Validate(json) is not null) throw new ArgumentException("Invalid replay", nameof(json));
+        return CanonicalizeUnchecked(json);
+    }
+    internal static byte[] CanonicalizeUnchecked(string json)
+    {
         using var doc = JsonDocument.Parse(json); var output = new StringBuilder();
         Write(output, doc.RootElement);
         return Encoding.UTF8.GetBytes(output.ToString());

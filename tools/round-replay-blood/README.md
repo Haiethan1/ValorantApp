@@ -116,3 +116,5 @@ The C# candidate (#474) may choose differently; #476 should compare.
 - An unpaired surrogate escape or a leading byte order mark is `invalid_json`. Nesting is limited to 64.
 - With a duplicate key in the source, the last one wins, as in .NET.
 - `report` stops with an error on a file that is not a match list, and counts per-round failures otherwise.
+
+`batch <passes> <listfile>` converts every round in each listed input, reporting pass timings on stderr. See [benchmark](../round-replay-bench/README.md).
