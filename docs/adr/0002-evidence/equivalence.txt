@@ -1,0 +1,48 @@
+## fixtures, batch 1
+SAME Deathmatch_1_10_2024.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME Matches_10_31_2023.json {'blood': (0, 37, b''), 'dotnet': (0, 37, b''), 'aot': (0, 37, b'')}
+SAME Matches_11_2_2023.json {'blood': (0, 104, b''), 'dotnet': (0, 104, b''), 'aot': (0, 104, b'')}
+SAME Matches_11_4_2023.json {'blood': (0, 21, b''), 'dotnet': (0, 21, b''), 'aot': (0, 21, b'')}
+SAME MmrHistory.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME MmrV2.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME account.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME account_notfound.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME account_v2.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME matches_competitive.json {'blood': (0, 18, b''), 'dotnet': (0, 18, b''), 'aot': (0, 18, b'')}
+SAME matches_competitive_overtime.json {'blood': (0, 26, b''), 'dotnet': (0, 26, b''), 'aot': (0, 26, b'')}
+SAME matches_competitive_shortgame.json {'blood': (0, 13, b''), 'dotnet': (0, 13, b''), 'aot': (0, 13, b'')}
+SAME matches_deathmatch.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME matches_empty.json {'blood': (0, 0, b''), 'dotnet': (0, 0, b''), 'aot': (0, 0, b'')}
+SAME matches_premier.json {'blood': (0, 21, b''), 'dotnet': (0, 21, b''), 'aot': (0, 21, b'')}
+SAME matches_swiftplay.json {'blood': (0, 8, b''), 'dotnet': (0, 8, b''), 'aot': (0, 8, b'')}
+SAME matches_unavailable.json {'blood': (0, 0, b''), 'dotnet': (0, 0, b''), 'aot': (0, 0, b'')}
+SAME matches_unrated.json {'blood': (0, 21, b''), 'dotnet': (0, 21, b''), 'aot': (0, 21, b'')}
+SAME matches_v4_competitive.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME matches_v4_deathmatch.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME matches_v4_latest.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME mmr.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME mmr_history.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME mmr_history_v2.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME mmr_v3.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME assistant-missing-puuid.input.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME invalid-input.input.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME invalid-json.input.json {'blood': (10, 0, b'{"error":"invalid_json"}'), 'dotnet': (1, 0, b'{"error":"invalid_json"}'), 'aot': (1, 0, b'{"error":"invalid_json"}')}
+SAME invalid-winning-team.input.json {'blood': (11, 0, b'{"error":"invalid_input"}'), 'dotnet': (1, 0, b'{"error":"invalid_input"}'), 'aot': (1, 0, b'{"error":"invalid_input"}')}
+SAME round-not-found.input.json {'blood': (0, 1, b''), 'dotnet': (0, 1, b''), 'aot': (0, 1, b'')}
+SAME synthetic-partial-positions.input.json {'blood': (0, 1, b''), 'dotnet': (0, 1, b''), 'aot': (0, 1, b'')}
+SAME synthetic-ties-and-missing-time.input.json {'blood': (0, 1, b''), 'dotnet': (0, 1, b''), 'aot': (0, 1, b'')}
+SAME unknown-player.input.json {'blood': (13, 0, b'{"error":"unknown_player"}'), 'dotnet': (1, 0, b'{"error":"unknown_player"}'), 'aot': (1, 0, b'{"error":"unknown_player"}')}
+## contract-silent cases, convert 0 1
+SAME valid control {'blood': (0, '20c64f09'), 'dotnet': (0, '20c64f09'), 'aot': (0, '20c64f09')}
+SAME player_stats puuid missing {'blood': (11, b'{"error":"invalid_input"}'), 'dotnet': (1, b'{"error":"invalid_input"}'), 'aot': (1, b'{"error":"invalid_input"}')}
+SAME player_stats puuid empty {'blood': (11, b'{"error":"invalid_input"}'), 'dotnet': (1, b'{"error":"invalid_input"}'), 'aot': (1, b'{"error":"invalid_input"}')}
+SAME empty killer and victim puuid {'blood': (0, '0d5f0101'), 'dotnet': (0, '0d5f0101'), 'aot': (0, '0d5f0101')}
+SAME wrong type in a read field {'blood': (11, b'{"error":"invalid_input"}'), 'dotnet': (1, b'{"error":"invalid_input"}'), 'aot': (1, b'{"error":"invalid_input"}')}
+SAME wrong type in an unread field {'blood': (0, '20c64f09'), 'dotnet': (0, '20c64f09'), 'aot': (0, '20c64f09')}
+DIFF unpaired surrogate escape {'blood': (10, b'{"error":"invalid_json"}'), 'dotnet': (1, b'{"error":"invalid_input"}'), 'aot': (1, b'{"error":"invalid_input"}')}
+DIFF unpaired surrogate, unread field {'blood': (10, b'{"error":"invalid_json"}'), 'dotnet': (0, '20c64f09'), 'aot': (0, '20c64f09')}
+DIFF leading byte order mark {'blood': (10, b'{"error":"invalid_json"}'), 'dotnet': (0, '20c64f09'), 'aot': (0, '20c64f09')}
+SAME nesting 65 levels, unread field {'blood': (10, b'{"error":"invalid_json"}'), 'dotnet': (1, b'{"error":"invalid_json"}'), 'aot': (1, b'{"error":"invalid_json"}')}
+SAME nesting 60 levels, unread field {'blood': (0, '20c64f09'), 'dotnet': (0, '20c64f09'), 'aot': (0, '20c64f09')}
+SAME duplicate key, last wins {'blood': (0, '4bc9c37e'), 'dotnet': (0, '4bc9c37e'), 'aot': (0, '4bc9c37e')}
+SAME invalid UTF-8 in unread field {'blood': (10, b'{"error":"invalid_json"}'), 'dotnet': (1, b'{"error":"invalid_json"}'), 'aot': (1, b'{"error":"invalid_json"}')}
