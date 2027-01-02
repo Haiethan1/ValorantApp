@@ -47,9 +47,11 @@
     for (const team of ['blue', 'red']) { const t = economy.totals[team]; cellRow($('economy'), [`${team} total`, team, t.loadoutValue, t.spent, t.remaining, '—', '—']); }
     const unknown = api.timeline(state.round).unknown.map(eventText);
     list('unknown-events', unknown.length ? unknown : ['None']);
+    RoundReplayMapView.round(state.round);
     renderPlayback();
   }
   function renderPlayback() {
+    RoundReplayMapView.playback(state);
     const view = api.currentView(state), hasTime = view.end !== null;
     for (const id of ['play', 'previous', 'next', 'seek']) $(id).disabled = !hasTime;
     $('play').textContent = state.playing ? 'Pause' : 'Play';
@@ -86,6 +88,7 @@
     } catch (_) { if (id === loadId) $('alert').textContent = 'file_read_error · Nothing changed.'; }
     finally { if (id === loadId) e.target.value = ''; }
   });
+  RoundReplayMapView.onSelect(index => { cancel(); state = api.pause(state); const event = state.round.events[index]; if (index === null) state = api.seek(state, -1); else if (event && event.timeMs !== null) state = api.seek(state, event.timeMs); renderPlayback(); RoundReplayMapView.select(index); });
   $('play').addEventListener('click', () => { cancel(); state = state.playing ? api.pause(state) : api.play(state); renderPlayback(); if (state.playing) schedule(); });
   for (const [id, dir] of [['previous', -1], ['next', 1]]) $(id).addEventListener('click', () => { cancel(); state = api.step(state, dir); renderPlayback(); });
   $('seek').addEventListener('input', e => { cancel(); state = api.seek(state, Number(e.target.value)); renderPlayback(); if (state.playing) schedule(); });
