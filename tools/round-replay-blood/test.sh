@@ -57,4 +57,16 @@ expect 10 "$(error invalid_json)" convert "$out/bom.json" 0 1
 printf '{"data":[{"metadata":{"map":"\357\273\277"},"players":{"all_players":[]},"rounds":[{"player_stats":[]}]}]}' >"$out/feff.json"
 "$out/rr" convert "$out/feff.json" 0 1 >/dev/null
 
+fixture="$(cd "$c" && pwd)/synthetic-partial-positions.input.json"
+printf '%s\n' "$fixture" >"$out/list"
+"$out/rr" convert "$fixture" 0 1 >"$out/want-batch"
+printf '\n' >>"$out/want-batch"
+"$out/rr" batch 3 "$out/list" >"$out/batch" 2>"$out/timings"
+cmp "$out/want-batch" "$out/batch"
+[ "$(grep -c '^pass_ns [0-9][0-9]*$' "$out/timings")" = 3 ]
+expect 2 "" batch 0 "$out/list"
+expect 2 "" batch bad "$out/list"
+printf '%s\n' "$(cd "$c" && pwd)/invalid-json.input.json" >"$out/list"
+expect 10 "$(error invalid_json)" batch 1 "$out/list"
+
 [ "$fail" = 0 ] && echo "CLI checks passed"

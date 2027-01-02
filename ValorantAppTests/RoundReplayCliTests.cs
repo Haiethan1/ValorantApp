@@ -25,6 +25,27 @@ public class RoundReplayCliTests
 
     private static string Text(byte[] bytes) => Encoding.UTF8.GetString(bytes);
     [TestMethod]
+    public void BatchMatchesConversionsAndReportsPasses()
+    {
+        var fixture = PathOf("contracts/round-replay/v1/synthetic-partial-positions.input.json");
+        string list = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(list, fixture + "\n");
+            using var output = new MemoryStream();
+            using var error = new StringWriter();
+            Assert.AreEqual(0, Cli.Run(["batch", "3", list], output, error));
+            Assert.AreEqual(Text(Run("convert", fixture, "0", "1").output) + "\n", Text(output.ToArray()));
+            Assert.AreEqual(3, error.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Count(line => line.StartsWith("pass_ns ")));
+            Assert.AreEqual(2, Run("batch", "0", list).code);
+            Assert.AreEqual(2, Run("batch", "bad", list).code);
+            File.WriteAllText(list, PathOf("contracts/round-replay/v1/invalid-json.input.json") + "\n");
+            Assert.AreEqual(1, Run("batch", "1", list).code);
+        }
+        finally { File.Delete(list); }
+    }
+
+    [TestMethod]
     public void ManifestCasesAreCanonicalAndRepeatable()
     {
         var manifest = JsonNode.Parse(File.ReadAllText(PathOf("contracts/round-replay/v1/manifest.json")))!;

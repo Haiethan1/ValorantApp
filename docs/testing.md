@@ -201,3 +201,5 @@ attach a debugger if pausing at breakpoints). Never run with `VALORANTAPP_ENV=Pr
 - Two tracked players in the same match in the replay: `fake_henrik.py` gives each user their own match, so combined
   recaps are only covered in-process (`RoutingE2ETests`, `EmbedSnapshotTests`).
 - Whatever the `[Ignore]`d tests pin (see Commands above).
+
+For local comparative replay benchmarks, see [round-replay-bench](../tools/round-replay-bench/README.md).

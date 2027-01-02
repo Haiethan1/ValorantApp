@@ -138,76 +138,80 @@ namespace RoundReplayCli
             }
 
             using (doc)
+                return ConvertParsed(doc.RootElement, matchIndex, roundNumber, analyze, false);
+        }
+
+        internal static byte[] ConvertParsed(JsonElement root, int matchIndex, int roundNumber, bool analyze, bool uncheckedCanonical)
+        {
+            var data = Arr(Get(root, "data"), true).ToArray();
+            if (matchIndex < 0 || matchIndex >= data.Length)
+                throw Bad();
+            var match = data[matchIndex];
+            var roster = ReadRoster(match);
+            var refs = roster.Select((p, i) => (p.id!, r: "p" + i)).ToDictionary(p => p.Item1, p => p.r, StringComparer.Ordinal);
+            string? Ref(string? id, bool required = false)
             {
-                var data = Arr(Get(doc.RootElement, "data"), true).ToArray();
-                if (matchIndex < 0 || matchIndex >= data.Length)
-                    throw Bad();
-                var match = data[matchIndex];
-                var roster = ReadRoster(match);
-                var refs = roster.Select((p, i) => (p.id!, r: "p" + i)).ToDictionary(p => p.Item1, p => p.r, StringComparer.Ordinal);
-                string? Ref(string? id, bool required = false)
+                if (string.IsNullOrEmpty(id))
                 {
-                    if (string.IsNullOrEmpty(id))
-                    {
-                        if (required)
-                            throw Bad();
-                        return null;
-                    }
-
-                    return refs.TryGetValue(id, out var r) ? r : throw new ContractException("unknown_player");
+                    if (required)
+                        throw Bad();
+                    return null;
                 }
 
-                var rounds = Arr(Get(match, "rounds"), true).ToArray();
-                if (roundNumber < 1 || roundNumber > rounds.Length)
-                    throw new ContractException("round_not_found");
-                var round = rounds[roundNumber - 1];
-                var stats = Arr(Get(round, "player_stats"), true).ToArray();
-                var statsById = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-                foreach (var s in stats)
-                {
-                    Object(s);
-                    var id = Str(Get(s, "player_puuid"));
-                    if (string.IsNullOrEmpty(id))
-                        throw Bad();
-                    Ref(id);
-                    if (!statsById.TryAdd(id, s))
-                        throw Bad();
-                }
-
-                var winning = Str(Get(round, "winning_team"));
-                if (winning != null && !string.Equals(winning, "blue", StringComparison.OrdinalIgnoreCase) && !string.Equals(winning, "red", StringComparison.OrdinalIgnoreCase))
-                    throw Bad();
-                var end = Str(Get(round, "end_type"));
-                var planted = Bool(Get(round, "bomb_planted"));
-                var defused = Bool(Get(round, "bomb_defused"));
-                var economy = ReadEconomy(roster, refs, statsById);
-                var (events, modelStats, plant, defuse) = ReadEvents(round, stats, planted, defused, analyze, refs);
-                if (analyze)
-                    return Analyze(match, roundNumber, winning, end, planted, defused, plant, defuse, modelStats, roster, refs);
-                var ordered = events.OrderBy(e => e["timeMs"] == null ? 1 : 0).ThenBy(e => (long?)e["timeMs"]).ThenBy(e => (string)e["type"]! switch
-                {
-                    "kill" => 0,
-                    "plant" => 1,
-                    _ => 2
-                }).ThenBy(e => RefIndex((string?)e["actor"])).ThenBy(e => RefIndex((string?)e["victim"])).ToArray();
-                var replay = D(("schemaVersion", 1),
-                    ("map", Str(Get(Get(match, "metadata"), "map"))),
-                    ("roundNumber", roundNumber),
-                    ("players", roster.Select(p => D(("ref", refs[p.id!]),
-                    ("team", p.team!.ToLowerInvariant()),
-                    ("agent", p.agent))).ToArray()),
-                    ("outcome", D(("winningTeam", winning?.ToLowerInvariant()),
-                    ("endType", end switch
-                {
-                    null => null,
-                    "Eliminated" => "eliminated",
-                    "Bomb defused" => "defused",
-                    "Bomb detonated" => "detonated",
-                    "Round timer expired" => "time_expired",
-                    _ => "unknown"
-                }), ("bombPlanted", planted), ("bombDefused", defused))), ("economy", economy), ("events", ordered));
-                return RoundReplayContract.Canonicalize(Encoding.UTF8.GetString(Json(replay)));
+                return refs.TryGetValue(id, out var r) ? r : throw new ContractException("unknown_player");
             }
+
+            var rounds = Arr(Get(match, "rounds"), true).ToArray();
+            if (roundNumber < 1 || roundNumber > rounds.Length)
+                throw new ContractException("round_not_found");
+            var round = rounds[roundNumber - 1];
+            var stats = Arr(Get(round, "player_stats"), true).ToArray();
+            var statsById = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var s in stats)
+            {
+                Object(s);
+                var id = Str(Get(s, "player_puuid"));
+                if (string.IsNullOrEmpty(id))
+                    throw Bad();
+                Ref(id);
+                if (!statsById.TryAdd(id, s))
+                    throw Bad();
+            }
+
+            var winning = Str(Get(round, "winning_team"));
+            if (winning != null && !string.Equals(winning, "blue", StringComparison.OrdinalIgnoreCase) && !string.Equals(winning, "red", StringComparison.OrdinalIgnoreCase))
+                throw Bad();
+            var end = Str(Get(round, "end_type"));
+            var planted = Bool(Get(round, "bomb_planted"));
+            var defused = Bool(Get(round, "bomb_defused"));
+            var economy = ReadEconomy(roster, refs, statsById);
+            var (events, modelStats, plant, defuse) = ReadEvents(round, stats, planted, defused, analyze, refs);
+            if (analyze)
+                return Analyze(match, roundNumber, winning, end, planted, defused, plant, defuse, modelStats, roster, refs);
+            var ordered = events.OrderBy(e => e["timeMs"] == null ? 1 : 0).ThenBy(e => (long?)e["timeMs"]).ThenBy(e => (string)e["type"]! switch
+            {
+                "kill" => 0,
+                "plant" => 1,
+                _ => 2
+            }).ThenBy(e => RefIndex((string?)e["actor"])).ThenBy(e => RefIndex((string?)e["victim"])).ToArray();
+            var replay = D(("schemaVersion", 1),
+                ("map", Str(Get(Get(match, "metadata"), "map"))),
+                ("roundNumber", roundNumber),
+                ("players", roster.Select(p => D(("ref", refs[p.id!]),
+                ("team", p.team!.ToLowerInvariant()),
+                ("agent", p.agent))).ToArray()),
+                ("outcome", D(("winningTeam", winning?.ToLowerInvariant()),
+                ("endType", end switch
+            {
+                null => null,
+                "Eliminated" => "eliminated",
+                "Bomb defused" => "defused",
+                "Bomb detonated" => "detonated",
+                "Round timer expired" => "time_expired",
+                _ => "unknown"
+            }), ("bombPlanted", planted), ("bombDefused", defused))), ("economy", economy), ("events", ordered));
+            var text = Encoding.UTF8.GetString(Json(replay));
+            return uncheckedCanonical ? RoundReplayContract.CanonicalizeUnchecked(text) : RoundReplayContract.Canonicalize(text);
         }
 
         private static List<(string? id, string? team, string? agent)> ReadRoster(JsonElement match)

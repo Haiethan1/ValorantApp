@@ -1,6 +1,8 @@
 using System.Text;
 using System.Globalization;
 using System.Numerics;
+using System.Diagnostics;
+using System.Text.Json;
 using ValorantAppTests;
 
 namespace RoundReplayCli
@@ -10,7 +12,7 @@ namespace RoundReplayCli
         public static int Main(string[] args) => Run(args, Console.OpenStandardOutput(), Console.Error);
         public static int Run(string[] args, Stream stdout, TextWriter stderr)
         {
-            if (!(args.Length == 2 && args[0] == "validate") && !(args.Length == 3 && args[0] == "compare") && !(args.Length == 4 && (args[0] == "convert" || args[0] == "analyze")))
+            if (!(args.Length == 3 && args[0] == "batch") && !(args.Length == 2 && args[0] == "validate") && !(args.Length == 3 && args[0] == "compare") && !(args.Length == 4 && (args[0] == "convert" || args[0] == "analyze")))
             {
                 Usage(stderr);
                 return 2;
@@ -18,6 +20,47 @@ namespace RoundReplayCli
 
             try
             {
+                if (args[0] == "batch")
+                {
+                    if (!int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out int passes) || passes < 1)
+                    {
+                        Usage(stderr);
+                        return 2;
+                    }
+                    var paths = File.ReadAllLines(args[2]);
+                    for (int pass = 0; pass < passes; pass++)
+                    {
+                        long start = Stopwatch.GetTimestamp();
+                        foreach (var path in paths)
+                        {
+                            JsonDocument doc;
+                            try { doc = JsonDocument.Parse(Read(path)); }
+                            catch (JsonException) { throw new ContractException("invalid_json"); }
+                            using (doc)
+                            using (var buffer = new MemoryStream())
+                            {
+                                var root = doc.RootElement;
+                                if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+                                    throw new ContractException("invalid_input");
+                                int m = 0;
+                                foreach (var match in data.EnumerateArray())
+                                {
+                                    if (!match.TryGetProperty("rounds", out var rounds) || rounds.ValueKind != JsonValueKind.Array)
+                                        throw new ContractException("invalid_input");
+                                    for (int round = 1; round <= rounds.GetArrayLength(); round++)
+                                    {
+                                        buffer.Write(Converter.ConvertParsed(root, m, round, false, true));
+                                        buffer.WriteByte(10);
+                                    }
+                                    m++;
+                                }
+                                if (pass == passes - 1) stdout.Write(buffer.ToArray());
+                            }
+                        }
+                        stderr.WriteLine("pass_ns " + (long)(Stopwatch.GetElapsedTime(start).TotalNanoseconds));
+                    }
+                    return 0;
+                }
                 if (args[0] is "convert" or "analyze")
                 {
                     if (!ParseIndex(args[2], out var match) || !ParseIndex(args[3], out var round))
@@ -56,7 +99,7 @@ namespace RoundReplayCli
             }
             catch (Exception e)when (e is System.Text.Json.JsonException or OverflowException or InvalidOperationException or FormatException)
             {
-                return Error(stdout, args[0] is "convert" or "analyze" ? "invalid_input" : "invalid_replay");
+                return Error(stdout, args[0] is "convert" or "analyze" or "batch" ? "invalid_input" : "invalid_replay");
             }
             catch (Exception e)when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
@@ -76,7 +119,7 @@ namespace RoundReplayCli
 
         private static void Usage(TextWriter stderr)
         {
-            stderr.WriteLine("Usage: validate <replay.json> | compare <expected.json> <actual.json> | " + "convert <input.json> <matchIndex> <round> | analyze <input.json> <matchIndex> <round>");
+            stderr.WriteLine("Usage: validate <replay.json> | compare <expected.json> <actual.json> | " + "convert <input.json> <matchIndex> <round> | analyze <input.json> <matchIndex> <round> | " + "batch <passes> <listfile>");
         }
 
         private static string Read(string path)
