@@ -22,9 +22,9 @@ const RoundReplayMapView = (() => {
     background(round.map, 'snapshot');
     if (index === '') { $('snapshot-label').textContent = 'Before start. No position data between events.'; return; }
     const event = round.events[Number(index)], snap = api.snapshot(round, Number(index));
-    $('snapshot-label').textContent = `Snapshot at ${event.timeMs === null ? 'unknown time' : (event.timeMs / 1000).toFixed(1) + ' s'} (${event.type}). No position data between events.`;
+    const time = event.timeMs === null ? 'unknown time' : (event.timeMs / 1000).toFixed(1) + ' s';
+    $('snapshot-label').textContent = snap.hasSnapshots ? `Snapshot at ${time} (${event.type}). No position data between events.` : `Event at ${time} (${event.type}): no player snapshot recorded.`;
     const add = text => { const li = document.createElement('li'); li.textContent = text; list.append(li); };
-    if (!snap.hasSnapshots) add('No snapshots for this event.');
     for (const p of snap.players) {
       const roster = round.players.find(r => r.ref === p.ref), label = `${p.ref} ${roster.agent || 'unknown'} (${roster.team})`;
       const point = api.project(round.map, p.position);
@@ -39,9 +39,19 @@ const RoundReplayMapView = (() => {
       const text = shape(svg, 'text', { x: point.u * 1000 + 18, y: point.v * 1000 - 12, fill: color, 'font-size': 25 }); text.textContent = label;
     }
     const defs = shape(svg, 'defs', {}), marker = shape(defs, 'marker', { id: 'arrow', markerWidth: 3, markerHeight: 3, refX: 2.5, refY: 1.5, orient: 'auto' }); shape(marker, 'path', { d: 'M0,0 L3,1.5 L0,3 Z', fill: 'context-stroke' });
-    for (const [name, pos, color] of [...(event.type === 'kill' ? [['Victim', snap.victim, '#ffe06a']] : []), ['Spike', snap.spike, '#e1a5ff']]) { if (pos) { add(`${name}: ${pos.x}, ${pos.y}`); dot(svg, api.project(round.map, pos), color, 18); } else add(`${name}: unknown`); }
-    add(`not in snapshot: ${snap.notInSnapshot.map(p => `${p.ref} ${p.agent || 'unknown'}`).join(', ') || 'none'}`);
-    add(`no position: ${snap.noPosition.map(p => p.ref).join(', ') || 'none'}`);
+    for (const [name, pos, color] of [...(event.type === 'kill' ? [['Victim', snap.victim, '#ffe06a']] : []), ['Spike', snap.spike, '#e1a5ff']]) {
+      if (!pos) { add(`${name}: unknown`); continue; }
+      const point = api.project(round.map, pos);
+      add(`${name}: ${pos.x}, ${pos.y}${point && !api.inside(point) ? ' (outside map)' : ''}`);
+      if (api.inside(point)) {
+        dot(svg, point, color, 18);
+        const text = shape(svg, 'text', { x: point.u * 1000 + 22, y: point.v * 1000 - 12, fill: color, 'font-size': 25 }); text.textContent = name;
+      }
+    }
+    if (snap.hasSnapshots) {
+      add(`not in snapshot: ${snap.notInSnapshot.map(p => `${p.ref} ${p.agent || 'unknown'}`).join(', ') || 'none'}`);
+      add(`no position: ${snap.noPosition.map(p => p.ref).join(', ') || 'none'}`);
+    }
   }
   function setRound(r) {
     round = r; playbackIndex = undefined; const select = $('snapshot-event'); select.replaceChildren(); option(select, '', 'Before start');

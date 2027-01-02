@@ -93,6 +93,7 @@ async function main() {
     await focusByTab('#play'); await key(' ', 'Space'); await check("document.querySelector('#play').textContent === 'Play'", 'Space did not pause');
     await focusByTab('#previous'); await key('Enter'); await key('Enter'); await check("document.querySelector('#time').textContent === 'Before start'", 'previous did not reach the start');
     await focusByTab('#next'); await key(' ', 'Space'); await check("document.querySelectorAll('#kills li').length === 1", 'Space did not step');
+    await check("document.querySelector('#snapshot-label').textContent === 'Event at 0.0 s (kill): no player snapshot recorded.' && !/No snapshots for this event\\.|not in snapshot|no position/.test(document.querySelector('#snapshot-list').textContent) && /Victim:/.test(document.querySelector('#snapshot-list').textContent) && /Spike:/.test(document.querySelector('#snapshot-list').textContent)", 'missing snapshot display incorrect');
     await check("document.querySelector('#kills').textContent.includes('p0 Aster') && document.querySelector('#kills').textContent.includes('p1 Bramble')", 'kill feed player labels incorrect');
     await check("document.querySelector('#kills').textContent.match(/p1 Bramble/g).length === 1", 'duplicate assistant in kill feed');
     await key(' ', 'Space');
@@ -143,6 +144,8 @@ async function main() {
     await delay(150);
     await check("document.querySelector('#snapshot-label').textContent.includes('(kill)') && document.querySelector('#snapshot-list').textContent.includes('not in snapshot:') && document.querySelector('#play').textContent === 'Play'", 'snapshot selection failed');
     await check("document.querySelector('#snapshot-map-note').textContent.includes('plain schematic') && document.querySelectorAll('#snapshot-map circle').length > 0", 'snapshot schematic fallback failed');
+    await evalJS("document.querySelector('#snapshot-event').value = '3'; document.querySelector('#snapshot-event').dispatchEvent(new Event('change', {bubbles:true}))");
+    await check("['Victim','Spike'].every(name => [...document.querySelectorAll('#snapshot-map text')].some(e => e.textContent === name))", 'victim or spike marker label missing');
     const doc = await cdp('DOM.getDocument');
     const heatInput = await cdp('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#heat-files' });
     await cdp('DOM.setFileInputFiles', { nodeId: heatInput.nodeId, files: [lotus] }); await delay(150);
