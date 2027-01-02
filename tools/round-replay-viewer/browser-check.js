@@ -7,11 +7,15 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const assert = require('node:assert/strict');
 const chromePath = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const dir = __dirname;
+const source = __dirname;
+let dir;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function main() {
   if (!fs.existsSync(chromePath)) throw new Error(`Chrome not found: ${chromePath}; set CHROME_PATH`);
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'round-replay-chrome-'));
+  dir = path.join(profile, 'viewer');
+  fs.cpSync(source, dir, { recursive: true, filter: p => p !== path.join(source, 'maps') });
+  const lotusImage = pathToFileURL(path.join(dir, 'maps', `${require('./calibration').Lotus.uuid}.png`)).href;
   let chrome, socket;
   const errors = [];
   try {
@@ -36,7 +40,7 @@ async function main() {
       if (msg.id) { const p = pending.get(msg.id); if (!p) return; pending.delete(msg.id); clearTimeout(p.timer); msg.error ? p.reject(new Error(msg.error.message)) : p.resolve(msg.result); }
       if (msg.method === 'Runtime.exceptionThrown') errors.push(`Page exception: ${msg.params.exceptionDetails.text}`);
       if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') errors.push('Console error: ' + msg.params.args.map(a => a.value || a.description).join(' '));
-      if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') errors.push('Browser log: ' + msg.params.entry.text);
+      if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error' && !(msg.params.entry.url === lotusImage && msg.params.entry.text.includes('net::ERR_FILE_NOT_FOUND'))) errors.push('Browser log: ' + msg.params.entry.text);
     };
     const cdp = (method, params = {}) => new Promise((resolve, reject) => {
       const id = ++nextId, timer = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout: ${method}`)); }, 5000);
@@ -89,11 +93,19 @@ async function main() {
     await focusByTab('#play'); await key(' ', 'Space'); await check("document.querySelector('#play').textContent === 'Play'", 'Space did not pause');
     await focusByTab('#previous'); await key('Enter'); await key('Enter'); await check("document.querySelector('#time').textContent === 'Before start'", 'previous did not reach the start');
     await focusByTab('#next'); await key(' ', 'Space'); await check("document.querySelectorAll('#kills li').length === 1", 'Space did not step');
+    await check("document.querySelector('#snapshot-label').textContent === 'Event at 0.0 s (kill): no player snapshot recorded.' && !/No snapshots for this event\\.|not in snapshot|no position/.test(document.querySelector('#snapshot-list').textContent) && /Victim:/.test(document.querySelector('#snapshot-list').textContent) && /Spike:/.test(document.querySelector('#snapshot-list').textContent)", 'missing snapshot display incorrect');
     await check("document.querySelector('#kills').textContent.includes('p0 Aster') && document.querySelector('#kills').textContent.includes('p1 Bramble')", 'kill feed player labels incorrect');
     await check("document.querySelector('#kills').textContent.match(/p1 Bramble/g).length === 1", 'duplicate assistant in kill feed');
     await key(' ', 'Space');
     const previousView = await evalJS("JSON.stringify([document.querySelector('#kills').textContent, document.querySelector('#spike').textContent, document.querySelector('#time').textContent])");
     await check("document.querySelector('#spike').textContent.includes('planted') && document.querySelector('#time').textContent === '10.0 s'", 'second step did not reach plant');
+    await check("!document.querySelector('#snapshot-list').textContent.includes('Victim:')", 'plant snapshot showed a victim');
+    await evalJS("window.snapshotNode = document.querySelector('#snapshot-list').firstChild; document.querySelector('#play').click()");
+    await delay(150);
+    await check("document.querySelector('#snapshot-list').firstChild === window.snapshotNode", 'playback rebuilt an unchanged snapshot');
+    await evalJS("document.querySelector('#snapshot-event').value = ''; document.querySelector('#snapshot-event').dispatchEvent(new Event('change', {bubbles:true}))");
+    await check("document.querySelector('#time').textContent === 'Before start' && document.querySelector('#seek').value === '-1' && document.querySelector('#play').textContent === 'Play' && !document.querySelector('#kills li')", 'before start did not pause and seek');
+    await evalJS("document.querySelector('#next').click(); document.querySelector('#next').click()");
     await key(' ', 'Space');
     await check("document.querySelector('#spike').textContent.includes('defused') && document.querySelector('#time').textContent === '20.0 s'", 'third step did not reach defuse');
     await focusByTab('#previous'); await key('Enter');
@@ -119,11 +131,26 @@ async function main() {
     if (process.env.SCREENSHOT_DIR) { await evalJS("document.querySelector('#round-title').scrollIntoView({block:'start'})"); fs.writeFileSync(path.join(process.env.SCREENSHOT_DIR, 'mobile.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64')); }
     await tap('[data-round="5"]');
     await check("['play','previous','next','seek'].every(id => document.getElementById(id).disabled) && document.querySelectorAll('#unknown-events li').length === 1", 'untimed round controls or events incorrect');
+    await evalJS("document.querySelector('#snapshot-event').value = '0'; document.querySelector('#snapshot-event').dispatchEvent(new Event('change', {bubbles:true})); window.snapshotNode = document.querySelector('#snapshot-list').firstChild; RoundReplayMapView.playback({round:{events:[]}, timeMs:null})");
+    await check("document.querySelector('#snapshot-event').value === '0' && document.querySelector('#snapshot-list').firstChild === window.snapshotNode", 'untimed selection did not persist when playback index stayed unchanged');
     await check(`${economyCell('p0 Aster', 3)} === '0' && ${economyCell('p1 Bramble', 3)} === 'unknown'`, 'economy missing unknown or zero');
-    await load([path.resolve(dir, '../../contracts/round-replay/v1/unsupported-version.replay.json')]);
+    await load([path.resolve(source, '../../contracts/round-replay/v1/unsupported-version.replay.json')]);
     await check("document.querySelector('#alert').textContent.includes('unsupported_schema_version') && document.querySelector('[data-round=\"5\"]').getAttribute('aria-pressed') === 'true'", 'unsupported replay replaced match or missed error');
     await check("document.querySelector('#rounds').scrollWidth > document.querySelector('#rounds').clientWidth && new Set([...document.querySelector('#rounds').children].map(b => b.offsetTop)).size === 1", 'round strip is not a single scrollable row');
     await check('document.documentElement.scrollWidth <= window.innerWidth', 'horizontal page overflow at 390px');
+    const lotus = path.resolve(source, '../../contracts/round-replay/v1/lotus-r5-clutch.expected.json');
+    await load([lotus]);
+    await evalJS("document.querySelector('#snapshot-event').value = '0'; document.querySelector('#snapshot-event').dispatchEvent(new Event('change', {bubbles:true}))");
+    await delay(150);
+    await check("document.querySelector('#snapshot-label').textContent.includes('(kill)') && document.querySelector('#snapshot-list').textContent.includes('not in snapshot:') && document.querySelector('#play').textContent === 'Play'", 'snapshot selection failed');
+    await check("document.querySelector('#snapshot-map-note').textContent.includes('plain schematic') && document.querySelectorAll('#snapshot-map circle').length > 0", 'snapshot schematic fallback failed');
+    await evalJS("document.querySelector('#snapshot-event').value = '3'; document.querySelector('#snapshot-event').dispatchEvent(new Event('change', {bubbles:true}))");
+    await check("['Victim','Spike'].every(name => [...document.querySelectorAll('#snapshot-map text')].some(e => e.textContent === name))", 'victim or spike marker label missing');
+    const doc = await cdp('DOM.getDocument');
+    const heatInput = await cdp('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#heat-files' });
+    await cdp('DOM.setFileInputFiles', { nodeId: heatInput.nodeId, files: [lotus] }); await delay(150);
+    await check("document.querySelector('#heat-counts').textContent.includes('1 rounds') && document.querySelector('#heat-map-note').textContent.includes('plain schematic') && document.querySelectorAll('#heat-plot circle').length > 0", 'heatmap loading or schematic fallback failed');
+    await check("document.querySelector('#heat-player-note').textContent === 'Player numbers assume every file is from the same match.'", 'heatmap player assumption missing');
     assert.deepEqual(errors, [], 'page errors');
     console.log('Browser check passed.');
   } finally {

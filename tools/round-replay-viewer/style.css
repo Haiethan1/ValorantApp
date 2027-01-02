@@ -15,3 +15,10 @@ input[type=file] { max-width: 100%; } input[type=file]::file-selector-button { m
 .table-wrap { overflow-x: auto; } table { border-collapse: collapse; width: 100%; min-width: 500px; } th, td { padding: 9px 12px; text-align: left; white-space: nowrap; border-bottom: 1px solid #354453; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } ul { padding-left: 22px; } li { margin: 8px 0; } #alert { color: #ffb5ad; }
 @media (max-width: 600px) { main { padding: 12px; } .columns { grid-template-columns: 1fr; gap: 0; } }
+.map-square { position: relative; width: min(100%, 600px); aspect-ratio: 1; background: #344452; overflow: hidden; }
+.map-square img, .map-square svg { position: absolute; width: 100%; height: 100%; inset: 0; }
+.map-square img[hidden] { display: none; }
+.map-square svg { overflow: hidden; }
+select { max-width: 100%; }
+footer { color: #b7c6cd; margin: 24px 0; }
+li, p, footer { overflow-wrap: anywhere; }
