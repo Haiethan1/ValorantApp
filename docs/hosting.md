@@ -49,7 +49,7 @@ These steps are how it was installed; repeat them only to reinstall or change th
 After this, use `sudo systemctl stop|start|restart valorantapp` in place of the `nohup`/`pkill` commands above. Rollback: `sudo systemctl disable --now valorantapp`, then start with `nohup` after loading `<env-file>` (`set -a; . <env-file>; set +a`).
 
 ### Daily prod digest
-Runs as a Kubernetes `CronJob` (`digest`, namespace `shamebot`) at **12:00 UTC** (`deploy/k8s/cronjobs/digest/`), using `deploy/digest/Dockerfile` (`python:3.9-slim`, `tools/digest/post.py`). It mounts `bot-data-pvc` read-only at `/data`, reads the token from Secret `digest-github-token` (key `GITHUB_TOKEN`), and comments on the locked "Prod health" issue (#181). In the container `journalctl` is unavailable, so the `Crashes` section reports `not provided`. GitHub doesn't notify you about your own token's comments.
+Runs as a Kubernetes `CronJob` (`digest`, namespace `shamebot`) at **12:00 UTC** (`deploy/k8s/cronjobs/digest/`), using `deploy/digest/Dockerfile` (`python:3.9-slim`, `tools/digest/post.py`). It mounts `bot-data-pvc` read-only at `/data`, reads the token from Secret `digest-github-token` (key `GITHUB_TOKEN`), and comments on the locked "Prod health" issue (#181). Crashes and unplanned restarts come from `logs.txt` on the shared volume. A kill that still shuts down cleanly (such as a liveness probe restart) looks planned; a startup failure before `Starting ValorantApp` shows only as an unhandled exception. The daily-report job writes no log file. GitHub doesn't notify you about your own token's comments.
 
 Install, dry-run, and image build/import (`docker build` + `k3d image import`): see [`deploy/k8s/cronjobs/digest/README.md`](../deploy/k8s/cronjobs/digest/README.md).
 

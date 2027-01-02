@@ -1,6 +1,6 @@
 # Plan: production digest and triage loop
 
-Status: **offline digest built (#170), checked against real logs (#171), Pi dry run passed 2026-12-08; daily posting added (#180); k8s CronJob added (#262)**.
+Status: **offline digest built (#170), checked against real logs (#171), Pi dry run passed 2026-12-08; daily posting added (#180); k8s CronJob added (#262); crash and restart counts use shared logs (#203)**.
  Where #180 differs from the design below: a systemd timer instead of cron, `post.py` (Python) instead of `curl`, log rows show the
  message pattern from the source (excluded from the privacy scan, being public already), and a failed run posts a fixed line.
  In the k3d cluster (#262), the `digest` CronJob (`deploy/k8s/cronjobs/digest/`) runs `post.py` in `python:3.9-slim` (`deploy/digest/Dockerfile`), mounting `bot-data-pvc` read-only at `/data` and reading the token from Secret `digest-github-token` (`GITHUB_TOKEN`).
@@ -26,7 +26,7 @@ This mirrors Anthropic's loop: deploy, watch production, group failures by finge
 - **`ApiWarning` writes request details to `apilogs.txt`** and a generic pointer to `logs.txt`. Request paths can contain account names, tags and PUUIDs; the HTTP logger does not log response headers.
 - **The tick is not a fixed 30 s.** The timer stops during a tick and restarts afterwards (BaseValorantProgram.cs ~226-240), so the gap is 30 s plus the tick duration.
 - **The DB records no "posts sent" and stores raw API strings** for map/mode/agent, never "Unknown". The daily report only shows up as a log line.
-- Messages can span several lines; crashes and unhandled errors go to stdout (`nohup.out` before the systemd unit, the journal after it), not to `logs.txt`.
+- Messages can span several lines; unhandled exceptions are recorded in the bot log as well as console output. The daily-report job writes no log file.
 
 ## Design
 
@@ -69,7 +69,7 @@ Runs on the Pi once a day from the app directory. Reads the last 24 h of `logs*.
 | Daily report | DB, logs | ran yes/no (`daily_report_status` in the window; `Starting SendDailyReport` for older images) |
 | Matches stored | SQLite | count of stored matches that *started* in the window |
 | Content gaps | SQLite | distinct raw agent/map/mode strings seen in the window that are **not** in `known_content.json` (the "Riot shipped new content" signal) |
-| Crashes | `journalctl -u valorantapp --since <window start>` | whether it contains an unhandled-exception marker, and how many times systemd restarted the unit (yes/no and counts only). The cron user must be able to read the journal (`adm` or `systemd-journal` group) |
+| Crashes | `logs*.txt` on the shared volume; optional `--journal` for Pi rollback | counts of unhandled exceptions and starts without a clean shutdown since the previous start (or window start). No records means not provided. A clean shutdown after a kill looks planned; a failure before the startup line only shows as an unhandled exception. |
 
 ### 4. Delivery
 - A pinned issue **"Prod health"** (label `prod-health`), conversation **locked to collaborators**. Each day one comment: a fixed marker line

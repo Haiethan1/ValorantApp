@@ -74,8 +74,8 @@ class TestDigestFixtures(unittest.TestCase):
             self.assertGreater(data["ticks"]["count"], 0)
             self.assertGreaterEqual(data["log_sites"]["other_count"], 3)
             self.assertTrue(data["daily_report"]["ran"])
-            self.assertFalse(data["crashes"]["provided"])
-            self.assertIn("- not provided", md)
+            self.assertEqual(data["crashes"], {"provided": True, "unhandled_exceptions": 0, "scheduled_restarts": 0})
+            self.assertIn("- **Unplanned restarts:** 0", md)
 
             if db_env:
                 self.assertTrue(data["matches_stored"]["available"])
@@ -83,6 +83,31 @@ class TestDigestFixtures(unittest.TestCase):
 
 
 class TestDigestUnit(unittest.TestCase):
+    def test_crashes_from_logs(self) -> None:
+        cases = {
+            "crash": (["[INF] Starting ValorantApp", "[FTL] Unhandled exception, the process is exiting.\nSystem.Exception: boom\n  stack frame", "[INF] Starting ValorantApp"], 1, 1),
+            "watchdog": (["[ERR] Poll watchdog: no poll tick finished in 10 minutes. Exiting.", "[INF] Starting ValorantApp"], 0, 1),
+            "prior record": (["[INF] Polling", "[INF] Starting ValorantApp"], 0, 1),
+            "clean shutdown": (["[INF] Starting ValorantApp", "[INF] Shutdown: all running work finished.", "[INF] Starting ValorantApp"], 0, 0),
+            "first record": (["[INF] Starting ValorantApp", "[INF] ValorantApp version 1"], 0, 0),
+            "shutdown reset": (["[INF] Shutdown: finished", "[INF] Starting ValorantApp", "[INF] Starting ValorantApp"], 0, 1),
+            "exact matches": (["[ERR] Unhandled exception, the process is exiting.", "[FTL] Other Unhandled exception, the process is exiting.", "[INF] Starting ValorantApp extra"], 0, 0),
+        }
+        end = digest.parse_iso8601_utc("2026-12-03T12:00:00Z")
+        for name, (lines, exceptions, restarts) in cases.items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                logs = "\n".join(f"2026-12-03 10:{i:02d}:00.000 +00:00 {line}" for i, line in enumerate(lines))
+                (Path(tmp) / "logs.txt").write_text(logs + "\n", encoding="utf-8")
+                _, data, _ = digest.build_digest(Path(tmp), end, 24)
+                self.assertEqual(data["crashes"], {"provided": True, "unhandled_exceptions": exceptions, "scheduled_restarts": restarts})
+
+    def test_crashes_without_records_in_window(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "logs.txt").write_text("2026-12-01 10:00:00.000 +00:00 [INF] Starting ValorantApp\n", encoding="utf-8")
+            end = digest.parse_iso8601_utc("2026-12-03T12:00:00Z")
+            _, data, _ = digest.build_digest(Path(tmp), end, 24)
+            self.assertEqual(data["crashes"], {"provided": False, "unhandled_exceptions": None, "scheduled_restarts": None})
+
     def test_current_and_legacy_henrik_endpoints(self) -> None:
         endpoints = (
             "v2/account", "v3/by-puuid/mmr", "v2/by-puuid/mmr-history",

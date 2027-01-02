@@ -438,6 +438,27 @@ def analyze_journal(journal_path: Optional[Path]) -> Dict[str, Any]:
     }
 
 
+def analyze_log_crashes(records: Sequence[Tuple[datetime.datetime, str, str]]) -> Dict[str, Any]:
+    """Count fatal exceptions and starts without a preceding clean shutdown."""
+    if not records:
+        return {"provided": False, "unhandled_exceptions": None, "scheduled_restarts": None}
+
+    unhandled = 0
+    restarts = 0
+    shutdown_seen = False
+    for index, (_, level, message) in enumerate(records):
+        if level == "FTL" and message.startswith("Unhandled exception, the process is exiting."):
+            unhandled += 1
+        if message.startswith("Shutdown: "):
+            shutdown_seen = True
+        elif message == "Starting ValorantApp":
+            if index > 0 and not shutdown_seen:
+                restarts += 1
+            shutdown_seen = False
+
+    return {"provided": True, "unhandled_exceptions": unhandled, "scheduled_restarts": restarts}
+
+
 def load_messages(sites: Sequence[Dict[str, Any]]) -> Dict[str, str]:
     """group id -> message pattern, made safe for a table cell. The text comes from the committed source only."""
     out: Dict[str, str] = {}
@@ -538,7 +559,7 @@ def render_markdown(data: Dict[str, Any], messages: Optional[Dict[str, str]] = N
         lines.append("- not provided")
     else:
         lines.append(f"- **Unhandled exceptions:** {crashes['unhandled_exceptions']}")
-        lines.append(f"- **Scheduled restarts:** {crashes['scheduled_restarts']}")
+        lines.append(f"- **Unplanned restarts:** {crashes['scheduled_restarts']}")
 
     json_blob = json.dumps(data, indent=2, sort_keys=True)
     lines.extend(
@@ -585,7 +606,7 @@ def build_digest(
     matches_summary, content_gaps = analyze_database(
         resolved_db, known_content, window_start, window_end
     )
-    crashes_summary = analyze_journal(journal_path)
+    crashes_summary = analyze_journal(journal_path) if journal_path is not None else analyze_log_crashes(log_records)
     daily_report_ran = log_summary["daily_report"]["ran"] or daily_report_succeeded_in_window(
         resolved_db, window_start, window_end
     )
