@@ -5,7 +5,7 @@ def run(cmd):
     r = subprocess.run(cmd, capture_output=True, timeout=120); return r.returncode, r.stdout
 tmp = tempfile.mkdtemp(dir=sys.argv[2])
 print('## fixtures, batch 1')
-for f in sorted(glob.glob('ValorantAppTests/MockJsonResponse/*.json') + glob.glob('contracts/round-replay/v1/*.input.json')):
+for f in sorted(glob.glob('ValorantAppTests/MockJsonResponse/**/*.json', recursive=True) + glob.glob('contracts/round-replay/v1/*.input.json')):
     lst = tmp+'/list'; open(lst,'w').write(os.path.abspath(f)+'\n')
     res = {n: run([c,'batch','1',lst]) for n,c in impl.items()}
     sig = {n:(x[0], hashlib.sha256(x[1]).hexdigest()[:12], x[1].count(b'\n'), x[1][:40] if x[0] else b'') for n,x in res.items()}
@@ -24,8 +24,8 @@ cases = {
  'unpaired surrogate escape': doc(meta='{"map":"\\ud800"}'),
  'unpaired surrogate, unread field': doc(meta='{"map":"X","other":"\\ud800"}'),
  'leading byte order mark': '\ufeff'+doc(),
- 'nesting 65 levels, unread field': doc(meta='{"map":"X","d":%s}' % ('['*65+']'*65)),
- 'nesting 60 levels, unread field': doc(meta='{"map":"X","d":%s}' % ('['*55+']'*55)),
+ 'nesting 65 levels, unread field': doc(meta='{"map":"X","d":%s}' % ('['*61+']'*61)),
+ 'nesting 60 levels, unread field': doc(meta='{"map":"X","d":%s}' % ('['*56+']'*56)),
  'duplicate key, last wins': doc(meta='{"map":"X","map":"Y"}'),
  'invalid UTF-8 in unread field': None,
 }

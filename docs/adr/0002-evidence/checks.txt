@@ -1,0 +1,24 @@
+$ python3 -I RoundReplayCli/conformance.py tools/bin/rr-sens-10k/build/jit/RoundReplayCli tools/bin/rr-sens-10k/build/aot/RoundReplayCli
+Conformance passed
+$ ./tools/round-replay-blood/test.sh
+ok listed=0 picked=14 executed=4 passed=14 failed=0 skipped=0 refused=0 cached=10
+ok: built round_replay.main -> <tmp>/rr
+CLI checks passed
+$ python3 -I tools/round-replay-bench/test_bench.py
+......
+----------------------------------------------------------------------
+Ran 6 tests in 11.124s
+
+OK
+# From tools/round-replay-blood, <tmp> being an empty directory. The output file name changes the hash on macOS.
+$ blood build round_replay.main --release -o <tmp>/r1/blood
+$ BLOOD_OBJ_CACHE=0 blood build round_replay.main --release -o <tmp>/r2/blood
+$ BLOOD_OBJ_CACHE=0 blood build round_replay.main --release -o <tmp>/r3/other
+$ shasum -a 256 <tmp>/r1/blood <tmp>/r2/blood <tmp>/r3/other <repo>/tools/bin/rr-*/build/blood
+c8ee6dfe0aa0f48cdd30c5fad5f8b7122e7dee82c947b96b33923ebb2edcfddc  <tmp>/r1/blood
+c8ee6dfe0aa0f48cdd30c5fad5f8b7122e7dee82c947b96b33923ebb2edcfddc  <tmp>/r2/blood
+ffbaf9afc5a2d3995e3e282e813227b88c14718c4db577d71177d8e9c9cc81df  <tmp>/r3/other
+c8ee6dfe0aa0f48cdd30c5fad5f8b7122e7dee82c947b96b33923ebb2edcfddc  <repo>/tools/bin/rr-default-10k/build/blood
+c8ee6dfe0aa0f48cdd30c5fad5f8b7122e7dee82c947b96b33923ebb2edcfddc  <repo>/tools/bin/rr-default-small/build/blood
+c8ee6dfe0aa0f48cdd30c5fad5f8b7122e7dee82c947b96b33923ebb2edcfddc  <repo>/tools/bin/rr-sens-10k/build/blood
+c8ee6dfe0aa0f48cdd30c5fad5f8b7122e7dee82c947b96b33923ebb2edcfddc  <repo>/tools/bin/rr-sens-small/build/blood
