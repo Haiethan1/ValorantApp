@@ -73,9 +73,8 @@ Each item is a GitHub issue. Order: #141 → #77 → #177; outbox → cursor →
 - **Telemetry (#176).** `System.Diagnostics.Metrics` instruments exposed on a dedicated `/metrics` port (scrape only, internal).
   Metrics: tick duration and time since last tick, HenrikDev responses by status code, Discord send failures, matches processed,
   process memory. Prometheus and Grafana run in the cluster, with an alert on a stalled poller (the failure in #158).
-- **Digest (#203).** `tools/digest/post.py` reads `logs.txt`, `apilogs.txt` and `journalctl -u valorantapp`. A pod has no journal, so
-  the log source (shared log volume vs `kubectl logs` through a read-only service account) and the crash/restart signal have to
-  be replaced. It stays a 12:00 UTC job with the token from a Secret, keeps `privacy.py` and the dry-run path.
+- **Digest (#203).** The 12:00 UTC job reads the shared log volume for crashes and unplanned restarts, without a service account.
+  It keeps the token from a Secret, `privacy.py` and the dry-run path.
 - **Poller hardening (#160-#164)** is separate work that already reduces the risk: typed HTTP client, async end to end, lock scope
   and per-tick deadline, per-user failure isolation with a shared rate budget, fewer requests. Do not duplicate it in the new phases.
 
@@ -214,6 +213,7 @@ them without committing to them.
 3. **Default `VALORANTAPP_ENV` when unset (#141):** `Development` (proposed) or refuse to start.
 4. **Postgres vs reusing SQL Server (#205).** Default: Postgres (free, light on NAS RAM, the usual Kubernetes choice). Record the
    decision on #205.
-5. **Digest log source (#203):** shared log volume or `kubectl logs` with a read-only service account.
+5. **Digest log source (#203): decided.** Use the shared log volume, already mounted by the CronJob, without a service account.
+   `kubectl logs` needs RBAC and an API token and loses history when the pod is replaced.
 6. **Metrics library (#176):** the `OpenTelemetry` packages already referenced or `prometheus-net`.
 7. **Phase 4 at all.** It is proposed, not committed. Poller HA (#206) needs Postgres (#205), which needs #195 first.
