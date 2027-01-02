@@ -1,0 +1,46 @@
+== default-small 2027-01-02T05:35:54Z load: 4.39 3.87 3.46
+size 100: estimated input 12390530 output 10954900 peak disk 23345430 bytes, timed runs about 149 s (rough upper bound, excludes generation)
+size 100: longest process about 9 s (warm, all passes), --timeout 3600 s
+size 1000: estimated input 123905300 output 109549000 peak disk 233454300 bytes, timed runs about 1499 s (rough upper bound, excludes generation)
+size 1000: longest process about 90 s (warm, all passes), --timeout 3600 s
+status: success
+matches  implementation  cold  warm  end_to_end (ratios vs dotnet)
+    100  blood           11.26  1.90  8.67
+    100  dotnet          1.00  1.00  1.00
+    100  aot             7.22  0.81  3.79
+   1000  blood           4.84  1.95  3.36
+   1000  dotnet          1.00  1.00  1.00
+   1000  aot             6.47  0.82  1.42
+== end default-small 2027-01-02T05:40:52Z load: 3.50 3.62 3.41
+== sens-small 2027-01-02T05:40:52Z load: 3.50 3.62 3.41
+size 100: estimated input 12390530 output 10954900 peak disk 23345430 bytes, timed runs about 147 s (rough upper bound, excludes generation)
+size 100: longest process about 9 s (warm, all passes), --timeout 3600 s
+size 1000: estimated input 123905300 output 109549000 peak disk 233454300 bytes, timed runs about 1479 s (rough upper bound, excludes generation)
+size 1000: longest process about 89 s (warm, all passes), --timeout 3600 s
+status: success
+matches  implementation  cold  warm  end_to_end (ratios vs dotnet)
+    100  blood           11.72  1.87  8.52
+    100  dotnet          1.00  1.00  1.00
+    100  aot             7.17  0.79  3.64
+   1000  blood           10.92  1.93  3.10
+   1000  dotnet          1.00  1.00  1.00
+   1000  aot             4.76  0.76  1.28
+== end sens-small 2027-01-02T05:45:54Z load: 5.48 3.94 3.56
+== default-10k 2027-01-02T05:45:54Z load: 5.48 3.94 3.56
+size 10000: estimated input 1239053000 output 1095490000 peak disk 2334543000 bytes, timed runs about 15375 s (rough upper bound, excludes generation)
+size 10000: longest process about 923 s (warm, all passes), --timeout 3600 s
+status: success
+matches  implementation  cold  warm  end_to_end (ratios vs dotnet)
+  10000  blood           5.16  1.85  2.13
+  10000  dotnet          1.00  1.00  1.00
+  10000  aot             2.59  0.77  0.79
+== end default-10k 2027-01-02T06:28:58Z load: 2.86 2.98 3.28
+== sens-10k 2027-01-02T06:28:58Z load: 2.86 2.98 3.28
+size 10000: estimated input 1239053000 output 1095490000 peak disk 2334543000 bytes, timed runs about 18931 s (rough upper bound, excludes generation)
+size 10000: longest process about 1136 s (warm, all passes), --timeout 3600 s
+status: success
+matches  implementation  cold  warm  end_to_end (ratios vs dotnet)
+  10000  blood           4.60  1.98  2.23
+  10000  dotnet          1.00  1.00  1.00
+  10000  aot             2.85  0.83  0.94
+== end sens-10k 2027-01-02T07:11:56Z load: 1.89 2.94 3.28
