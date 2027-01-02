@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "synthetic": true,
+  "players": [
+    {
+      "id": "r1",
+      "name": "Red 1",
+      "team": "red"
+    },
+    {
+      "id": "r2",
+      "name": "Red 2",
+      "team": "red"
+    },
+    {
+      "id": "b1",
+      "name": "Blue 1",
+      "team": "blue"
+    },
+    {
+      "id": "b2",
+      "name": "Blue 2",
+      "team": "blue"
+    },
+    {
+      "id": "r3",
+      "name": "Red 3",
+      "team": "red"
+    },
+    {
+      "id": "b3",
+      "name": "Blue 3",
+      "team": "blue"
+    }
+  ],
+  "events": [
+    {
+      "id": "kill-1",
+      "timeMs": 12000,
+      "killerId": "r1",
+      "victimId": "b1",
+      "victimPosition": {
+        "x": 500,
+        "y": 0
+      },
+      "snapshots": [
+        {
+          "playerId": "r1",
+          "team": "red",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "facing": 0
+        },
+        {
+          "playerId": "r2",
+          "team": "red",
+          "position": {
+            "x": -400,
+            "y": 0
+          },
+          "facing": null
+        },
+        {
+          "playerId": "b2",
+          "team": "blue",
+          "position": {
+            "x": 500,
+            "y": -300
+          },
+          "facing": 3.14
+        }
+      ]
+    },
+    {
+      "id": "kill-2",
+      "timeMs": 28000,
+      "killerId": "b2",
+      "victimId": "r2",
+      "victimPosition": {
+        "x": -400,
+        "y": -300
+      },
+      "snapshots": [
+        {
+          "playerId": "b2",
+          "team": "blue",
+          "position": {
+            "x": 400,
+            "y": -300
+          },
+          "facing": null
+        },
+        {
+          "playerId": "b3",
+          "team": "blue",
+          "position": {
+            "x": 600,
+            "y": 0
+          },
+          "facing": 3.14
+        },
+        {
+          "playerId": "r1",
+          "team": "red",
+          "position": null,
+          "facing": null
+        }
+      ]
+    },
+    {
+      "id": "kill-3",
+      "timeMs": 47000,
+      "killerId": "r1",
+      "victimId": "b2",
+      "victimPosition": null,
+      "snapshots": [
+        {
+          "playerId": "r1",
+          "team": "red",
+          "position": {
+            "x": -400,
+            "y": 200
+          },
+          "facing": 1.2
+        },
+        {
+          "playerId": "r3",
+          "team": "red",
+          "position": {
+            "x": -600,
+            "y": 0
+          },
+          "facing": 0
+        },
+        {
+          "playerId": "b3",
+          "team": "blue",
+          "position": {
+            "x": 400,
+            "y": 400
+          },
+          "facing": null
+        }
+      ]
+    }
+  ]
+}
